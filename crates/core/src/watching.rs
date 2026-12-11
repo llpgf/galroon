@@ -80,7 +80,7 @@ fn top_level_diff(root:&Path,previous:&TopSnapshot,current:&TopSnapshot)->Vec<Pa
  for name in previous.keys(){if !current.contains_key(name){paths.push(root.join(name));}}
  paths
 }
-struct Attached<W:Watcher>{_watcher:W,rx:mpsc::Receiver<notify::Result<notify::Event>>,overflow:Arc<AtomicBool>,revision:i64,path:String,top_snapshot:TopSnapshot,next_top_check:Instant}
+struct Attached<W:Watcher>{_watcher:W,rx:mpsc::Receiver<notify::Result<notify::Event>>,overflow:Arc<AtomicBool>,revision:i64,path:String,top_snapshot:TopSnapshot,next_top_check:Instant,failure:Option<String>}
 struct Polling{revision:i64,next:Instant}
 struct Runtime<W:Watcher>{attached:BTreeMap<String,Attached<W>>,retries:BTreeMap<String,(i64,Instant)>,polling:BTreeMap<String,Polling>}
 impl<W:Watcher> Runtime<W>{fn new()->Self{Self{attached:BTreeMap::new(),retries:BTreeMap::new(),polling:BTreeMap::new()}}}
@@ -103,7 +103,22 @@ fn attach<W:Watcher>(cfg:&Config)->notify::Result<Attached<W>>{
  let root=Path::new(&cfg.path);
  watcher.watch(root,RecursiveMode::Recursive)?;
  let top_snapshot=top_level_snapshot(root).unwrap_or_default();
- Ok(Attached{_watcher:watcher,rx,overflow,revision:cfg.revision,path:cfg.path.clone(),top_snapshot,next_top_check:Instant::now()+Duration::from_secs(60)})
+ Ok(Attached{_watcher:watcher,rx,overflow,revision:cfg.revision,path:cfg.path.clone(),top_snapshot,next_top_check:Instant::now()+Duration::from_secs(60),failure:None})
+}
+/// Moves queued notifications into the saved hints. A backend error is kept for the loop to switch to polling.
+fn drain_events<W:Watcher>(app:&App,cfg:&Config,a:&mut Attached<W>)->R<()>{
+ let root=Path::new(&cfg.path);let mut changed=Vec::new();let mut missed=a.overflow.swap(false,Ordering::SeqCst);
+ for result in a.rx.try_iter().take(256){match result{Ok(e)=>{if e.need_rescan()||e.paths.is_empty(){missed=true;}for hint in hints(root,&e.paths,&cfg.exclude,&app.state_dir){merge(&mut changed,hint);}},Err(e)=>{missed=true;a.failure.get_or_insert(e.to_string());}}}
+ let c=app.db.lock().map_err(|e|e.to_string())?;if missed{gap(&c,&cfg.id,"Some file notifications were missed. Run a manual scan.")?;}save_hints(&c,cfg,changed)
+}
+/// Waits for an automatic scan while still draining every attached watcher, so a long scan (a large NAS source)
+/// does not overflow the bounded notification channels and force another full rescan.
+fn wait_draining<W:Watcher>(app:&App,configs:&[Config],runtime:&mut Runtime<W>,worker:thread::JoinHandle<()>){
+ while !worker.is_finished(){
+  for(id,a)in runtime.attached.iter_mut(){if let Some(cfg)=configs.iter().find(|c|&c.id==id&&c.revision==a.revision&&c.path==a.path){if let Err(error)=drain_events(app,cfg,a){eprintln!("Source watcher: {error}");}}}
+  thread::sleep(Duration::from_millis(100));
+ }
+ let _=worker.join();
 }
 fn polling<W:Watcher>(app:&App,cfg:&Config,runtime:&mut Runtime<W>,options:&Options,reason:&str)->R<()>{
  let seconds=options.poll_interval.as_secs();let interval=if seconds>0&&seconds.is_multiple_of(60){format!("{} minutes",seconds/60)}else{format!("{seconds} seconds")};
@@ -128,7 +143,7 @@ fn tick<W:Watcher>(app:&App,stop:&AtomicBool,runtime:&mut Runtime<W>,options:&Op
  let configs={let c=app.db.lock().map_err(|e|e.to_string())?;ensure(&c)?;
   sql(c.execute("UPDATE source_watch SET path=(SELECT path FROM roots WHERE id=root_id),pending='[]',job_id=NULL,revision=revision+1,needs_scan=1,status='starting' WHERE path!=(SELECT path FROM roots WHERE id=root_id)",[]))?;
   let mut s=sql(c.prepare("SELECT root_id,path,enabled,exclude,revision FROM source_watch ORDER BY last_event,root_id"))?;let rows=sql(sql(s.query_map([],|r|Ok(Config{id:r.get(0)?,path:r.get(1)?,enabled:r.get(2)?,exclude:serde_json::from_str(&r.get::<_,String>(3)?).unwrap_or_default(),revision:r.get(4)?})))?.collect::<rusqlite::Result<Vec<_>>>())?;rows};
- runtime.attached.retain(|id,_|configs.iter().any(|c|&c.id==id));runtime.retries.retain(|id,_|configs.iter().any(|c|&c.id==id));runtime.polling.retain(|id,_|configs.iter().any(|c|&c.id==id));
+ let all=configs.clone();runtime.attached.retain(|id,_|configs.iter().any(|c|&c.id==id));runtime.retries.retain(|id,_|configs.iter().any(|c|&c.id==id));runtime.polling.retain(|id,_|configs.iter().any(|c|&c.id==id));
  for cfg in configs{
   if stop.load(Ordering::SeqCst){break;}
   if !cfg.enabled{runtime.attached.remove(&cfg.id);runtime.retries.remove(&cfg.id);runtime.polling.remove(&cfg.id);let c=app.db.lock().map_err(|e|e.to_string())?;sql(c.execute("UPDATE source_watch SET status='disabled' WHERE root_id=?1",[&cfg.id]))?;continue;}
@@ -143,8 +158,7 @@ fn tick<W:Watcher>(app:&App,stop:&AtomicBool,runtime:&mut Runtime<W>,options:&Op
    },Err(e)=>{runtime.retries.insert(cfg.id.clone(),(cfg.revision,Instant::now()+options.retry_interval));polling(app,&cfg,runtime,options,&e.to_string())?;}}
   }
   if let Some(a)=runtime.attached.get_mut(&cfg.id){
-   let mut changed=Vec::new();let mut missed=a.overflow.swap(false,Ordering::SeqCst);let mut backend_failed=None;
-   for result in a.rx.try_iter().take(256){match result{Ok(e)=>{if e.need_rescan()||e.paths.is_empty(){missed=true;}for hint in hints(root,&e.paths,&cfg.exclude,&app.state_dir){merge(&mut changed,hint);}},Err(e)=>{missed=true;backend_failed=Some(e.to_string());}}}
+   drain_events(app,&cfg,a)?;let backend_failed=a.failure.take();let mut changed=Vec::new();
    // Lightweight top-level sweep catches moves/downloads if native inotify misses an event (e.g. NAS/Btrfs).
    if Instant::now()>=a.next_top_check{
     a.next_top_check=Instant::now()+options.top_check_interval;
@@ -154,7 +168,7 @@ fn tick<W:Watcher>(app:&App,stop:&AtomicBool,runtime:&mut Runtime<W>,options:&Op
      for hint in hints(root,&diff,&cfg.exclude,&app.state_dir){merge(&mut changed,hint);}
     }
    }
-   {let c=app.db.lock().map_err(|e|e.to_string())?;if missed{gap(&c,&cfg.id,"Some file notifications were missed. Run a manual scan.")?;}save_hints(&c,&cfg,changed)?;}
+   {let c=app.db.lock().map_err(|e|e.to_string())?;save_hints(&c,&cfg,changed)?;}
    if let Some(reason)=backend_failed{runtime.attached.remove(&cfg.id);runtime.retries.insert(cfg.id.clone(),(cfg.revision,Instant::now()+options.retry_interval));polling(app,&cfg,runtime,options,&reason)?;}
   }
   {let c=app.db.lock().map_err(|e|e.to_string())?;
@@ -165,7 +179,8 @@ fn tick<W:Watcher>(app:&App,stop:&AtomicBool,runtime:&mut Runtime<W>,options:&Op
   let full=runtime.polling.get(&cfg.id).is_some_and(|p|Instant::now()>=p.next);
   // Share admission with manual scans, transfer/file plans and Core shutdown.
   if (full||runtime.attached.contains_key(&cfg.id))&&!stop.load(Ordering::SeqCst){if let Some(job)=enqueue(app,&cfg,stop,full)?{
-   scan::run(app.db.clone(),job);
+   let db=app.db.clone();let worker=thread::Builder::new().name("galroon-watch-scan".into()).spawn(move||scan::run(db,job)).map_err(|e|e.to_string())?;
+   wait_draining(app,&all,runtime,worker);
    // A busy admission leaves the deadline due. Retrying native watching never resets it.
    if let Some(p)=runtime.polling.get_mut(&cfg.id){p.next=Instant::now()+options.poll_interval;}
   }}
@@ -205,6 +220,16 @@ fn tick<W:Watcher>(app:&App,stop:&AtomicBool,runtime:&mut Runtime<W>,options:&Op
   tick(&app,&stop,&mut runtime,&options,&mut create).unwrap();assert_eq!(runtime.polling[&cfg.id].next,future);assert!(future>deadline);
   runtime.retries.clear();tick(&app,&stop,&mut runtime,&options,&mut create).unwrap();assert!(runtime.polling.is_empty());assert_eq!(attempts,3);
   assert_eq!(status(&app.db.lock().unwrap(),&cfg.id).unwrap()["status"],"watching");
+ }
+ #[test]fn notifications_are_drained_while_an_automatic_scan_runs(){
+  let(_t,app,cfg)=fixture();let mut runtime=Runtime::<notify::NullWatcher>::new();
+  let mut a=attach::<notify::NullWatcher>(&cfg).unwrap();let(tx,rx)=mpsc::sync_channel(4);a.rx=rx;runtime.attached.insert(cfg.id.clone(),a);
+  app.db.lock().unwrap().execute("UPDATE source_watch SET status='watching',message=''",[]).unwrap();
+  // Stands in for a long scan: it sends far more events than the channel holds, which only completes if the loop drains.
+  let root=PathBuf::from(&cfg.path);let worker=thread::spawn(move||{for _ in 0..50{tx.send(Ok(notify::Event::new(EventKind::Any).add_path(root.join("A/a.bin")))).unwrap();}});
+  let(done_tx,done_rx)=mpsc::channel();let configs=vec![cfg.clone()];
+  thread::scope(|scope|{scope.spawn(||{wait_draining(&app,&configs,&mut runtime,worker);done_tx.send(()).unwrap();});done_rx.recv_timeout(Duration::from_secs(10)).expect("Notifications must be drained during the scan");});
+  let c=app.db.lock().unwrap();let s=status(&c,&cfg.id).unwrap();assert_eq!(s["pending"],1);assert_eq!(s["message"],"");
  }
  #[test]fn backend_failure_enters_polling_with_reason(){
   let(_t,app,cfg)=fixture();let mut runtime=Runtime::<notify::NullWatcher>::new();let options=short_options(false);let stop=AtomicBool::new(false);

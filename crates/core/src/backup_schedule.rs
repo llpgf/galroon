@@ -40,6 +40,8 @@ impl Schedule{
  }
  fn configure(&self,a:&App,v:Settings)->R<()>{let _gate=self.gate.try_lock().map_err(|_|"A backup is already running. Retry in a moment.")?;let mut state=self.state.lock().unwrap();let mut next=state.stored.clone();next.configure(v);next.validate()?;next.destination=destination(a,Path::new(&next.destination))?.to_string_lossy().into();save(&self.path,&next)?;state.stored=next;state.pending=None;state.observed=(self.clock)();Ok(())}
  fn tick(&self,a:&App)->R<Option<PathBuf>>{self.run(a,None)}
+ /// Resolves once no backup is being written.
+ pub(crate) async fn idle(&self){let _=self.gate.lock().await;}
  fn run(&self,a:&App,role:Option<&str>)->R<Option<PathBuf>>{
   let _gate=match self.gate.try_lock(){Ok(g)=>g,Err(_) if role.is_none()=>return Ok(None),Err(_)=>return Err("A backup is already running. Retry in a moment.".into())};let now=(self.clock)();
   let settings={let mut state=self.state.lock().unwrap();let s=&state.stored;
@@ -84,7 +86,9 @@ fn folder_manifest(path:&Path,library:&str,origin:Origin)->R<backup::Manifest>{
  if m.format!="galroon-catalog-backup"||!(1..=4).contains(&m.version)||m.origin!=origin||m.library.as_ref().is_none_or(|l|l.id!=library){return Err("Backup origin or library does not match".into());}Ok(m)
 }
 fn library_id(a:&App)->R<String>{Ok(crate::context::library(&*a.db.lock().map_err(|e|e.to_string())?).map_err(|e|e.to_string())?.id)}
-fn retain(a:&App,path:&Path,keep:u8,newest:Option<&Path>)->R<()>{let path=destination(a,path)?;let library=library_id(a)?;let mut candidates=Vec::new();for entry in fs::read_dir(path).map_err(|e|e.to_string())?{let path=entry.map_err(|e|e.to_string())?.path();if let Ok(m)=folder_manifest(&path,&library,Origin::Scheduled){let latest=newest==Some(path.as_path());candidates.push((m.created,latest,path));}}candidates.sort_by(|a,b|b.cmp(a));for (_,_,path) in candidates.into_iter().skip(keep as usize){folder_manifest(&path,&library,Origin::Scheduled)?;destination(a,&path)?;fs::remove_dir_all(&path).map_err(|e|e.to_string())?;mark_deleted(a,&path)?;}Ok(())}
+// The backup just made is never deleted, and neither is one dated in the future (clock skew, or another Core
+// sharing the destination): ordering by a skewed date could otherwise evict the newest copy.
+fn retain(a:&App,path:&Path,keep:u8,newest:Option<&Path>)->R<()>{let path=destination(a,path)?;let library=library_id(a)?;let now=db::now();let newest=newest.map(|p|p.canonicalize().unwrap_or_else(|_|p.to_path_buf()));let mut candidates=Vec::new();for entry in fs::read_dir(path).map_err(|e|e.to_string())?{let path=entry.map_err(|e|e.to_string())?.path();if let Ok(m)=folder_manifest(&path,&library,Origin::Scheduled){let latest=newest.as_deref().is_some_and(|n|path.canonicalize().unwrap_or_else(|_|path.clone())==n);candidates.push((m.created,latest,path));}}candidates.sort_by(|a,b|b.cmp(a));for (created,latest,path) in candidates.into_iter().skip(keep as usize){if latest||created>now{continue;}folder_manifest(&path,&library,Origin::Scheduled)?;destination(a,&path)?;fs::remove_dir_all(&path).map_err(|e|e.to_string())?;mark_deleted(a,&path)?;}Ok(())}
 fn mark_deleted(a:&App,path:&Path)->R<()>{a.db.lock().map_err(|e|e.to_string())?.execute("UPDATE backup_history SET deleted=1 WHERE path=?1",[path.to_string_lossy().as_ref()]).map_err(|e|e.to_string())?;Ok(())}
 fn delete_manual(a:&App,id:&str)->R<()>{
  let _gate=a.backup_schedule.gate.try_lock().map_err(|_|"A backup is already running. Retry in a moment.")?;
@@ -156,6 +160,14 @@ pub async fn delete(State(a):State<App>,h:HeaderMap,ApiPath(id):ApiPath<String>)
   assert_eq!(backup::history(&f.app.db).unwrap(),json!([]));retain(&f.app,&f.target,3,None).unwrap();for (i,path) in own.iter().enumerate(){assert_eq!(path.exists(),i>=2);}for path in [manual,other,unrelated,broken,file]{assert!(path.exists());}
   #[cfg(unix)]{assert!(fs::symlink_metadata(f.target.join("Galroon-backup-link")).unwrap().file_type().is_symlink());assert!(f.target.join("Galroon-backup-linked-manifest").is_dir());}
  }
+ #[test]fn retention_never_deletes_the_new_backup_or_future_dated_ones(){
+  let f=Fixture::new();let library=library_id(&f.app).unwrap();let now=db::now();
+  // Two other Cores (or a skewed clock) wrote backups dated ahead of ours.
+  let future:Vec<_>=(0..3).map(|i|sample(&f,&format!("Galroon-backup-future-{i}"),now+DAY+i,Origin::Scheduled,&library)).collect();
+  let old=sample(&f,"Galroon-backup-old",now-DAY,Origin::Scheduled,&library);let newest=sample(&f,"Galroon-backup-new",now-10,Origin::Scheduled,&library);
+  retain(&f.app,&f.target,2,Some(&newest)).unwrap();
+  assert!(newest.exists());for path in &future{assert!(path.exists());}assert!(!old.exists());
+ }
  #[test]fn successful_run_prunes_to_keep_and_marks_existing_history_deleted(){
   let f=Fixture::new();for i in 0..4{f.time(i*DAY+60);assert!(f.tick().unwrap().unwrap().exists());}assert_eq!(f.count(),3);let h=backup::history(&f.app.db).unwrap();assert_eq!(h.as_array().unwrap().len(),4);assert_eq!(h.as_array().unwrap().iter().filter(|v|v["deleted"]==true).count(),1);assert!(f.app.backup_schedule.snapshot()["last_error"].is_null());
  }
@@ -170,6 +182,7 @@ pub async fn delete(State(a):State<App>,h:HeaderMap,ApiPath(id):ApiPath<String>)
   #[cfg(unix)]{let target=f.target.join("do-not-change");fs::write(&target,b"untouched").unwrap();fs::remove_file(&path).unwrap();std::os::unix::fs::symlink(&target,&path).unwrap();assert!(!Schedule::load(&f.app.device_dir).state.lock().unwrap().stored.enabled);assert!(loaded.configure(&f.app,f.config()).is_err());assert_eq!(fs::read(target).unwrap(),b"untouched");}
  }
  #[tokio::test]async fn stop_interrupts_minute_wait_immediately(){let f=Fixture::new();let worker=start(f.app.clone());tokio::task::yield_now().await;worker.request_stop();tokio::time::timeout(Duration::from_secs(1),async{while !worker.task.is_finished(){tokio::task::yield_now().await;}}).await.unwrap();assert_eq!(f.count(),0);}
+ #[tokio::test]async fn idle_waits_for_a_backup_in_progress(){let f=Fixture::new();let guard=f.app.backup_schedule.gate.clone().try_lock_owned().unwrap();let schedule=f.app.backup_schedule.clone();let waiter=tokio::spawn(async move{schedule.idle().await});tokio::time::sleep(Duration::from_millis(50)).await;assert!(!waiter.is_finished());drop(guard);tokio::time::timeout(Duration::from_secs(1),waiter).await.unwrap().unwrap();}
  #[test]fn manual_and_scheduled_exports_share_one_gate(){let f=Fixture::new();let _guard=f.app.backup_schedule.gate.try_lock().unwrap();assert!(f.app.backup_schedule.export(&f.app,&f.target,Mode::Portable).unwrap_err().contains("already running"));assert!(f.app.backup_schedule.run(&f.app,Some("owner")).unwrap_err().contains("already running"));f.time(60);assert!(f.tick().unwrap().is_none());assert_eq!(f.count(),0);drop(_guard);assert!(f.tick().unwrap().is_some());}
  fn credentials(a:&App,role:&str)->(&'static str,String){
   use sha2::{Digest,Sha256};let token=format!("{}{}",db::id(),db::id());let hash=hex::encode(Sha256::digest(token.as_bytes()));a.db.lock().unwrap().execute("INSERT INTO sessions(token_hash,role,created,id,expires) VALUES(?1,?2,0,?3,?4)",rusqlite::params![hash,role,db::id(),db::now()+3600]).unwrap();if role=="desktop"{("Authorization",format!("Bearer {token}"))}else{let hash=hex::encode(Sha256::digest(a.state_dir.to_string_lossy().as_bytes()));("Cookie",format!("galroon_sid_{}={token}",&hash[..16]))}

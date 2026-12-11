@@ -71,7 +71,8 @@ fn error(db:&Db,jid:&str,path:&str,message:&str) {
         })();if saved.is_ok(){let _=tx.commit();}
     }}
 }
-pub fn run(db:Db,jid:String) {
+pub fn run(db:Db,jid:String) {crate::core_host::guard_job(&db.clone(),&jid.clone(),move||run_unguarded(db,jid))}
+fn run_unguarded(db:Db,jid:String) {
     if let Err(e)=run_inner(&db,&jid) {crate::diagnostics::record("error","scan.failed",&e,Some(&jid));if let Ok(c)=db.lock(){let _=c.execute("UPDATE jobs SET state='failed',message=?2,updated=?3 WHERE id=?1",params![jid,e,now()]);}}
 }
 fn run_inner(db:&Db,jid:&str)->Result<(),String> {

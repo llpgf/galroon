@@ -99,6 +99,11 @@ pub fn organize(db:&Db,rid:&str,destination:&str)->R<Value>{
     let source=Path::new(&root).join(&relative);let source=scan::canonical(&source)?;
     let manual:bool=db.lock().map_err(|e|e.to_string())?.query_row("SELECT manual_group FROM resources WHERE id=?1",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
     if !manual&&dest.starts_with(&source){return Err("Managed folder must not be inside the resource".into());}
+    if !manual&&source.is_dir(){
+        let (root_path,exclude):(String,String)={let c=db.lock().map_err(|e|e.to_string())?;c.query_row("SELECT rt.path,coalesce((SELECT exclude FROM source_watch WHERE root_id=rt.id),'[]') FROM resources r JOIN roots rt ON rt.id=r.root_id WHERE r.id=?1",[rid],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?};
+        let exclude:Vec<String>=serde_json::from_str(&exclude).unwrap_or_default();
+        if let Some(found)=uncatalogued(db,&scan::canonical(Path::new(&root_path))?,&source,&exclude)?{return Err(format!("{} appeared after the last scan. Scan this source first so it moves with the resource.",found.display()));}
+    }
     let folder=format!("{} [{}]",safe_name(&original),safe_name(external.as_deref().unwrap_or(&workid)));
     let release_folder=if let Some(edition)=edition_id{format!("{} [{}]/{rid}",safe_name(&release),edition)}else if role.as_deref()==Some("extra"){format!("Extras/{rid}")}else{format!("{} [{}]",safe_name(&release),&rid[..8])};let mut items=Vec::new();
     for (fid,p) in files {let p=scan::canonical(Path::new(&p))?;validate_chain(&p)?;let suffix=if source.is_dir(){p.strip_prefix(&source).map_err(|_|"Resource member is outside its folder")?.to_path_buf()}else{PathBuf::from(p.file_name().ok_or("Invalid filename")?)};
@@ -113,6 +118,24 @@ pub fn organize(db:&Db,rid:&str,destination:&str)->R<Value>{
     tx.execute("INSERT INTO plan_locations(plan_id,resource_id,root_path,relative_path) VALUES(?1,?2,?3,?4)",params![plan["id"].as_str().unwrap(),rid,dest.to_string_lossy(),Path::new(&folder).join(&release_folder).to_string_lossy()]).map_err(|e|e.to_string())?;
     tx.commit().map_err(|e|e.to_string())?;Ok(plan)
 }
+/// Organize moves catalogued files only. A file the scanner would catalogue but has not (it appeared after the last
+/// scan) would stay behind, so the first one found is reported. Entries the scanner skips are skipped here too.
+fn uncatalogued(db:&Db,root:&Path,folder:&Path,exclude:&[String])->R<Option<PathBuf>>{
+    let mut pending=vec![folder.to_path_buf()];
+    while let Some(dir)=pending.pop(){
+        if crate::backup::protected_path(&dir){continue;}
+        for entry in fs::read_dir(&dir).map_err(|e|e.to_string())?{
+            let entry=entry.map_err(|e|e.to_string())?;let path=entry.path();
+            let Some(name)=entry.file_name().to_str().map(str::to_owned) else{return Ok(Some(path));};
+            if crate::backup::protected_path(&path)||scan::system_entry(&name){continue;}
+            let rel=path.strip_prefix(root).map_err(|e|e.to_string())?.to_path_buf();if exclude.iter().any(|ex|rel.starts_with(Path::new(ex))){continue;}
+            let meta=fs::symlink_metadata(&path).map_err(|e|e.to_string())?;if scan::link(&meta){continue;}
+            if meta.is_dir(){pending.push(path);continue;}if !meta.is_file(){continue;}
+            let known:bool=db.lock().map_err(|e|e.to_string())?.query_row("SELECT EXISTS(SELECT 1 FROM files WHERE path=?1)",[path.to_string_lossy()],|r|r.get(0)).map_err(|e|e.to_string())?;
+            if !known{return Ok(Some(path));}
+        }
+    }Ok(None)
+}
 pub fn require_resource_available(db:&Db,rid:&str)->R<()>{let c=db.lock().map_err(|e|e.to_string())?;let n:i64=c.query_row("SELECT count(*) FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 AND f.availability!='present'",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;if n>0{return Err("This resource contains missing or unverified files. Reconnect its source and scan it before continuing.".into());}Ok(())}
 pub fn approve(db:&Db,pid:&str,digest:&str)->R<()> {let mut c=db.lock().map_err(|e|e.to_string())?;let tx=c.transaction().map_err(|e|e.to_string())?;let n=tx.execute("UPDATE plans SET state='approved',approved=?3 WHERE id=?1 AND digest=?2 AND state='ready'",params![pid,digest,now()]).map_err(|e|e.to_string())?;if n!=1{return Err("Plan has changed or is not awaiting approval".into());}crate::managed_root::select_plan(&tx,pid)?;tx.commit().map_err(|e|e.to_string())?;Ok(())}
 fn verify(p:&Path,item:&Item)->R<()> {validate_chain(p)?;let (size,h)=hash(p)?;if size!=item.size||h!=item.sha256{return Err("File content changed since preview. Create a new plan.".into());}Ok(())}
@@ -124,8 +147,15 @@ pub fn execute(db:&Db,pid:&str)->R<Value>{
         if kind=="undo_organize"{crate::undo::validate(&c,pid,&items)?;}
         crate::managed_root::select_plan(&c,pid)?;
         c.execute("UPDATE plans SET state='executing' WHERE id=?1",[pid]).map_err(|e|e.to_string())?;(kind,items)};
+    // An error or panic after this point must not leave the plan executing, which blocks all work until restart.
+    // Partial is the recovery state startup already uses: a retry re-verifies completed items.
+    let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||run_items(db,pid,&kind,&items))).unwrap_or_else(|panic|Err(format!("File plan stopped unexpectedly: {}",crate::core_host::panic_message(&*panic))));
+    if let Err(error)=&result{crate::diagnostics::record("error","plan.failed",error,Some(pid));let c=db.lock().unwrap_or_else(|e|e.into_inner());let _=c.execute("UPDATE plans SET state='partial' WHERE id=?1 AND state='executing'",[pid]);drop(c);db.clear_poison();}
+    result
+}
+fn run_items(db:&Db,pid:&str,kind:&str,items:&[Item])->R<Value>{
     let mut failed=0;
-    for item in &items {
+    for item in items {
         let result=(||->R<()>{
             let state:Option<String>={let c=db.lock().map_err(|e|e.to_string())?;c.query_row("SELECT state FROM operations WHERE id=?1",[&item.id],|r|r.get(0)).optional().map_err(|e|e.to_string())?};
             if state.as_deref()==Some("completed"){return verify(Path::new(&item.target),item);}
@@ -150,14 +180,20 @@ pub fn execute(db:&Db,pid:&str)->R<Value>{
     }
     let mut c=db.lock().map_err(|e|e.to_string())?;let tx=c.transaction().map_err(|e|e.to_string())?;
     let state=if failed==0{"completed"}else{"partial"};
-    if failed==0&&["organize","undo_organize"].contains(&kind.as_str()) {
+    if failed==0&&["organize","undo_organize"].contains(&kind) {
         tx.execute("UPDATE resources SET revision=revision+1,root_id=(SELECT rt.id FROM plan_locations l JOIN roots rt ON rt.path=l.root_path WHERE l.plan_id=?1),relative_path=(SELECT relative_path FROM plan_locations WHERE plan_id=?1) WHERE id=(SELECT resource_id FROM plan_locations WHERE plan_id=?1)",[pid]).map_err(|e|e.to_string())?;
     }
     tx.execute("UPDATE plans SET state=?2 WHERE id=?1",params![pid,state]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())?;Ok(json!({"id":pid,"state":state,"failed":failed,"total":items.len()}))
 }
 pub fn isolate(db:&Db,fid:&str,keep:&str,dest:&str)->R<Value>{
     if fid==keep{return Err("Choose a different copy to retain".into());}
-    let (source,retained)={let c=db.lock().map_err(|e|e.to_string())?;let query=|id:&str|c.query_row("SELECT path FROM files WHERE id=?1 AND availability='present'",[id],|r|r.get::<_,String>(0)).map_err(|e|e.to_string());(query(fid)?,query(keep)?)};
+    let (source,retained)={let c=db.lock().map_err(|e|e.to_string())?;let query=|id:&str|c.query_row("SELECT path FROM files WHERE id=?1 AND availability='present'",[id],|r|r.get::<_,String>(0)).map_err(|e|e.to_string());let paths=(query(fid)?,query(keep)?);
+        // The retained copy must stay where it is: otherwise quarantining A for B, then B for A, isolates both.
+        let quarantined:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM files f JOIN roots rt ON rt.id=f.root_id WHERE f.id=?1 AND rt.role='quarantine') OR EXISTS(SELECT 1 FROM quarantine WHERE current=?2 AND state='isolated')",params![keep,paths.1],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if quarantined{return Err("The copy to retain is itself in quarantine. Restore it first or choose another copy.".into());}
+        let pending:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM plans p,json_each(p.items) i WHERE p.state IN ('approved','executing','partial') AND json_extract(i.value,'$.file_id')=?1)",[keep],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if pending{return Err("The copy to retain is part of another file plan. Finish that plan first, or choose another copy.".into());}
+        paths};
     let src=scan::canonical(Path::new(&source))?;let retained=scan::canonical(Path::new(&retained))?;if src==retained{return Err("Both entries refer to the same path".into());}
     let (size,sha256)=hash(&src)?;let (kbytes,khash)=hash(&retained)?;if size!=kbytes||sha256!=khash{return Err("Copies do not have identical content".into());}
     let dest=scan::canonical(Path::new(dest))?;validate_chain(&dest)?;if !dest.is_dir(){return Err("Choose a quarantine folder".into());}if !same_volume(&src,&dest)?{return Err("Quarantine must be on the same volume".into());}
@@ -186,6 +222,32 @@ pub fn restore(db:&Db,qid:&str)->R<Value>{
         assert_eq!(execute(&db,pid).unwrap()["failed"],0);
         let stored:String=db.lock().unwrap().query_row("SELECT path FROM files WHERE id=?1",[&a],|r|r.get(0)).unwrap();assert_eq!(stored,item.target);
         assert_eq!(fs::read(&stored).unwrap(),b"identical content");
+    }
+    #[test]fn final_catalog_error_leaves_plan_partial_and_retry_completes(){
+        let(t,db,a,_)=fixture();let dest=t.path().join("managed");fs::create_dir(&dest).unwrap();
+        let rid:String={let c=db.lock().unwrap();c.execute("INSERT INTO works(id,title,original_title) VALUES('w','Test','Original')",[]).unwrap();let rid:String=c.query_row("SELECT resource_id FROM resource_files WHERE file_id=?1",[&a],|r|r.get(0)).unwrap();c.execute("UPDATE resources SET work_id='w' WHERE id=?1",[&rid]).unwrap();rid};
+        let p=organize(&db,&rid,dest.to_str().unwrap()).unwrap();let pid=p["id"].as_str().unwrap();approve(&db,pid,p["digest"].as_str().unwrap()).unwrap();
+        db.lock().unwrap().execute_batch("CREATE TRIGGER fail_resource BEFORE UPDATE OF relative_path ON resources BEGIN SELECT RAISE(ABORT,'generated failure'); END;").unwrap();
+        assert!(execute(&db,pid).unwrap_err().contains("generated failure"));
+        let state=|db:&Db|db.lock().unwrap().query_row("SELECT state FROM plans WHERE id=?1",[pid],|r|r.get::<_,String>(0)).unwrap();assert_eq!(state(&db),"partial");
+        // The plan no longer blocks other work, and a retry finishes it.
+        crate::roots::require_idle(&db.lock().unwrap()).unwrap();
+        db.lock().unwrap().execute_batch("DROP TRIGGER fail_resource;").unwrap();assert_eq!(execute(&db,pid).unwrap()["failed"],0);assert_eq!(state(&db),"completed");
+    }
+    #[test]fn retained_copy_must_not_be_quarantined_or_pending(){
+        let(t,db,a,b)=fixture();let q=t.path().join("quarantine");fs::create_dir(&q).unwrap();
+        let p=isolate(&db,&a,&b,q.to_str().unwrap()).unwrap();let pid=p["id"].as_str().unwrap();
+        approve(&db,pid,p["digest"].as_str().unwrap()).unwrap();assert!(isolate(&db,&b,&a,q.to_str().unwrap()).unwrap_err().contains("another file plan"));
+        assert_eq!(execute(&db,pid).unwrap()["failed"],0);
+        assert!(isolate(&db,&b,&a,q.to_str().unwrap()).unwrap_err().contains("in quarantine"));assert!(t.path().join("source/b.zip").is_file());
+    }
+    #[test]fn organize_refuses_files_added_after_the_last_scan(){
+        let t=tempfile::tempdir().unwrap();let root=t.path().join("source");let game=root.join("Game");fs::create_dir_all(&game).unwrap();fs::write(game.join("game.bin"),b"game").unwrap();fs::write(game.join("Thumbs.db"),b"system").unwrap();
+        let dest=t.path().join("managed");fs::create_dir(&dest).unwrap();let db=crate::db::open(&t.path().join("state/db.sqlite")).unwrap();db.lock().unwrap().execute("INSERT INTO roots(id,path,label) VALUES('r',?1,'Test')",[root.to_str().unwrap()]).unwrap();
+        let rescan=||{let j=scan::create(&db,scan::ScanSpec{root_id:"r".into(),scope:"".into(),exclude:vec![]}).unwrap();scan::run(db.clone(),j);};rescan();
+        let rid:String={let c=db.lock().unwrap();c.execute("INSERT INTO works(id,title,original_title) VALUES('w','Test','Original')",[]).unwrap();let rid:String=c.query_row("SELECT id FROM resources WHERE title='Game'",[],|r|r.get(0)).unwrap();c.execute("UPDATE resources SET work_id='w' WHERE id=?1",[&rid]).unwrap();rid};
+        fs::write(game.join("patch.bin"),b"new").unwrap();assert!(organize(&db,&rid,dest.to_str().unwrap()).unwrap_err().contains("patch.bin"));
+        rescan();let p=organize(&db,&rid,dest.to_str().unwrap()).unwrap();assert_eq!(p["items"].as_array().unwrap().len(),2);
     }
     #[test]fn organized_resource_can_be_organized_again(){
         let(t,db,a,_)=fixture();let first=t.path().join("managed-one");let second=t.path().join("managed-two");fs::create_dir(&first).unwrap();fs::create_dir(&second).unwrap();
