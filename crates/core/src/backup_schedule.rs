@@ -84,7 +84,9 @@ fn folder_manifest(path:&Path,library:&str,origin:Origin)->R<backup::Manifest>{
  if m.format!="galroon-catalog-backup"||!(1..=4).contains(&m.version)||m.origin!=origin||m.library.as_ref().is_none_or(|l|l.id!=library){return Err("Backup origin or library does not match".into());}Ok(m)
 }
 fn library_id(a:&App)->R<String>{Ok(crate::context::library(&*a.db.lock().map_err(|e|e.to_string())?).map_err(|e|e.to_string())?.id)}
-fn retain(a:&App,path:&Path,keep:u8,newest:Option<&Path>)->R<()>{let path=destination(a,path)?;let library=library_id(a)?;let mut candidates=Vec::new();for entry in fs::read_dir(path).map_err(|e|e.to_string())?{let path=entry.map_err(|e|e.to_string())?.path();if let Ok(m)=folder_manifest(&path,&library,Origin::Scheduled){let latest=newest==Some(path.as_path());candidates.push((m.created,latest,path));}}candidates.sort_by(|a,b|b.cmp(a));for (_,_,path) in candidates.into_iter().skip(keep as usize){folder_manifest(&path,&library,Origin::Scheduled)?;destination(a,&path)?;fs::remove_dir_all(&path).map_err(|e|e.to_string())?;mark_deleted(a,&path)?;}Ok(())}
+// The backup just made is never deleted, and neither is one dated in the future (clock skew, or another Core
+// sharing the destination): ordering by a skewed date could otherwise evict the newest copy.
+fn retain(a:&App,path:&Path,keep:u8,newest:Option<&Path>)->R<()>{let path=destination(a,path)?;let library=library_id(a)?;let now=db::now();let newest=newest.map(|p|p.canonicalize().unwrap_or_else(|_|p.to_path_buf()));let mut candidates=Vec::new();for entry in fs::read_dir(path).map_err(|e|e.to_string())?{let path=entry.map_err(|e|e.to_string())?.path();if let Ok(m)=folder_manifest(&path,&library,Origin::Scheduled){let latest=newest.as_deref().is_some_and(|n|path.canonicalize().unwrap_or_else(|_|path.clone())==n);candidates.push((m.created,latest,path));}}candidates.sort_by(|a,b|b.cmp(a));for (created,latest,path) in candidates.into_iter().skip(keep as usize){if latest||created>now{continue;}folder_manifest(&path,&library,Origin::Scheduled)?;destination(a,&path)?;fs::remove_dir_all(&path).map_err(|e|e.to_string())?;mark_deleted(a,&path)?;}Ok(())}
 fn mark_deleted(a:&App,path:&Path)->R<()>{a.db.lock().map_err(|e|e.to_string())?.execute("UPDATE backup_history SET deleted=1 WHERE path=?1",[path.to_string_lossy().as_ref()]).map_err(|e|e.to_string())?;Ok(())}
 fn delete_manual(a:&App,id:&str)->R<()>{
  let _gate=a.backup_schedule.gate.try_lock().map_err(|_|"A backup is already running. Retry in a moment.")?;
@@ -155,6 +157,14 @@ pub async fn delete(State(a):State<App>,h:HeaderMap,ApiPath(id):ApiPath<String>)
   // Retention scans manifests even when the restored history has no corresponding rows.
   assert_eq!(backup::history(&f.app.db).unwrap(),json!([]));retain(&f.app,&f.target,3,None).unwrap();for (i,path) in own.iter().enumerate(){assert_eq!(path.exists(),i>=2);}for path in [manual,other,unrelated,broken,file]{assert!(path.exists());}
   #[cfg(unix)]{assert!(fs::symlink_metadata(f.target.join("Galroon-backup-link")).unwrap().file_type().is_symlink());assert!(f.target.join("Galroon-backup-linked-manifest").is_dir());}
+ }
+ #[test]fn retention_never_deletes_the_new_backup_or_future_dated_ones(){
+  let f=Fixture::new();let library=library_id(&f.app).unwrap();let now=db::now();
+  // Two other Cores (or a skewed clock) wrote backups dated ahead of ours.
+  let future:Vec<_>=(0..3).map(|i|sample(&f,&format!("Galroon-backup-future-{i}"),now+DAY+i,Origin::Scheduled,&library)).collect();
+  let old=sample(&f,"Galroon-backup-old",now-DAY,Origin::Scheduled,&library);let newest=sample(&f,"Galroon-backup-new",now-10,Origin::Scheduled,&library);
+  retain(&f.app,&f.target,2,Some(&newest)).unwrap();
+  assert!(newest.exists());for path in &future{assert!(path.exists());}assert!(!old.exists());
  }
  #[test]fn successful_run_prunes_to_keep_and_marks_existing_history_deleted(){
   let f=Fixture::new();for i in 0..4{f.time(i*DAY+60);assert!(f.tick().unwrap().unwrap().exists());}assert_eq!(f.count(),3);let h=backup::history(&f.app.db).unwrap();assert_eq!(h.as_array().unwrap().len(),4);assert_eq!(h.as_array().unwrap().iter().filter(|v|v["deleted"]==true).count(),1);assert!(f.app.backup_schedule.snapshot()["last_error"].is_null());
