@@ -8,6 +8,7 @@ export function mockReact<T extends Record<string,any>>(actual:T):T{
   useState:(initial:unknown)=>{if(!hooks.intercept)return actual.useState(initial);const i=hooks.cursor++;if(!(i in hooks.values))hooks.values[i]=typeof initial==='function'?(initial as ()=>unknown)():initial;return [hooks.values[i],(value:unknown)=>{hooks.values[i]=typeof value==='function'?(value as (prev:unknown)=>unknown)(hooks.values[i]):value;}];},
   useEffect:(effect:()=>void|(()=>void),deps?:unknown[])=>{if(!hooks.intercept)return actual.useEffect(effect,deps);hooks.effects.push(effect);},
   useCallback:(fn:unknown,deps:unknown[])=>hooks.intercept?fn:actual.useCallback(fn,deps),
+  useContext:(context:{_currentValue:unknown})=>hooks.intercept?context._currentValue:actual.useContext(context),
   useRef:(initial:unknown)=>{if(!hooks.intercept)return actual.useRef(initial);const i=hooks.refCursor++;if(!(i in hooks.refs))hooks.refs[i]={current:initial};return hooks.refs[i];},
  };
 }
