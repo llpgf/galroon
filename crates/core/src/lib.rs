@@ -268,9 +268,12 @@ pub fn router_for(app:App,transport:Transport)->Router {
     .layer(axum::middleware::from_fn(diagnostics::requests))
     .layer(CorsLayer::new().allow_credentials(true).allow_origin(origins).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::DELETE]).allow_headers([axum::http::header::CONTENT_TYPE,axum::http::header::AUTHORIZATION,axum::http::HeaderName::from_static("x-galroon-library"),axum::http::HeaderName::from_static("x-galroon-device")]).expose_headers([axum::http::HeaderName::from_static("x-galroon-library"),axum::http::HeaderName::from_static("x-galroon-device")]))
     .layer(axum::middleware::from_fn_with_state((app.clone(),transport),access::transport_host))
+    .layer(panic_layer())
     .layer(axum::middleware::from_fn(access::response_headers))
     .with_state(app)
 }
+/// A panicking handler answers 500 instead of dropping the connection; the panic message is not sent to clients.
+fn panic_layer()->tower_http::catch_panic::CatchPanicLayer<fn(Box<dyn std::any::Any+Send>)->Response>{tower_http::catch_panic::CatchPanicLayer::custom(|_|(StatusCode::INTERNAL_SERVER_ERROR,Json(json!({"error":"Internal error"}))).into_response())}
 pub async fn serve(app:App,port:u16)->std::result::Result<(),String>{let listener=tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).await.map_err(|e|e.to_string())?;serve_listener(app,listener).await}
 pub async fn serve_listener(app:App,listener:tokio::net::TcpListener)->std::result::Result<(),String>{let listeners=configured_listeners(&app,listener).await?;let _services=Services::start(app.clone())?;serve_tls_listeners(app,listeners,std::future::pending()).await}
 /// Serve a shared App until shutdown, then gracefully stop and await every listener.
@@ -473,6 +476,14 @@ async fn prefer_edition(State(a):State<App>,h:HeaderMap,Path(wid):Path<String>,J
   let started=std::time::Instant::now();let health=tokio::spawn(router.clone().oneshot(request("/api/health"))).await.unwrap().unwrap();
   assert!(started.elapsed()<std::time::Duration::from_millis(700)&&!holder.is_finished(),"health must answer while the database is busy");
   assert_eq!(health.status(),StatusCode::OK);for poll in polls{assert_eq!(poll.await.unwrap().unwrap().status(),StatusCode::OK);}holder.join().unwrap();
+ }
+}
+#[cfg(test)]mod panic_tests{
+ use super::*;use tower::ServiceExt;
+ #[tokio::test]async fn a_panicking_handler_answers_500_without_the_message(){
+  let router:Router=Router::new().fallback(||async{if true{panic!("secret detail");}""}).layer(panic_layer());
+  let response=router.oneshot(axum::http::Request::builder().uri("/boom").body(axum::body::Body::empty()).unwrap()).await.unwrap();
+  assert_eq!(response.status(),StatusCode::INTERNAL_SERVER_ERROR);let body=axum::body::to_bytes(response.into_body(),1024).await.unwrap();assert_eq!(&body[..],br#"{"error":"Internal error"}"#);
  }
 }
 #[cfg(test)]mod play_status_tests{
