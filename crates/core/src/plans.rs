@@ -164,7 +164,13 @@ fn run_items(db:&Db,pid:&str,kind:&str,items:&[Item])->R<Value>{
 }
 pub fn isolate(db:&Db,fid:&str,keep:&str,dest:&str)->R<Value>{
     if fid==keep{return Err("Choose a different copy to retain".into());}
-    let (source,retained)={let c=db.lock().map_err(|e|e.to_string())?;let query=|id:&str|c.query_row("SELECT path FROM files WHERE id=?1 AND availability='present'",[id],|r|r.get::<_,String>(0)).map_err(|e|e.to_string());(query(fid)?,query(keep)?)};
+    let (source,retained)={let c=db.lock().map_err(|e|e.to_string())?;let query=|id:&str|c.query_row("SELECT path FROM files WHERE id=?1 AND availability='present'",[id],|r|r.get::<_,String>(0)).map_err(|e|e.to_string());let paths=(query(fid)?,query(keep)?);
+        // The retained copy must stay where it is: otherwise quarantining A for B, then B for A, isolates both.
+        let quarantined:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM files f JOIN roots rt ON rt.id=f.root_id WHERE f.id=?1 AND rt.role='quarantine') OR EXISTS(SELECT 1 FROM quarantine WHERE current=?2 AND state='isolated')",params![keep,paths.1],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if quarantined{return Err("The copy to retain is itself in quarantine. Restore it first or choose another copy.".into());}
+        let pending:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM plans p,json_each(p.items) i WHERE p.state IN ('approved','executing','partial') AND json_extract(i.value,'$.file_id')=?1)",[keep],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if pending{return Err("The copy to retain is part of another file plan. Finish that plan first, or choose another copy.".into());}
+        paths};
     let src=scan::canonical(Path::new(&source))?;let retained=scan::canonical(Path::new(&retained))?;if src==retained{return Err("Both entries refer to the same path".into());}
     let (size,sha256)=hash(&src)?;let (kbytes,khash)=hash(&retained)?;if size!=kbytes||sha256!=khash{return Err("Copies do not have identical content".into());}
     let dest=scan::canonical(Path::new(dest))?;validate_chain(&dest)?;if !dest.is_dir(){return Err("Choose a quarantine folder".into());}if !same_volume(&src,&dest)?{return Err("Quarantine must be on the same volume".into());}
@@ -204,6 +210,13 @@ pub fn restore(db:&Db,qid:&str)->R<Value>{
         // The plan no longer blocks other work, and a retry finishes it.
         crate::roots::require_idle(&db.lock().unwrap()).unwrap();
         db.lock().unwrap().execute_batch("DROP TRIGGER fail_resource;").unwrap();assert_eq!(execute(&db,pid).unwrap()["failed"],0);assert_eq!(state(&db),"completed");
+    }
+    #[test]fn retained_copy_must_not_be_quarantined_or_pending(){
+        let(t,db,a,b)=fixture();let q=t.path().join("quarantine");fs::create_dir(&q).unwrap();
+        let p=isolate(&db,&a,&b,q.to_str().unwrap()).unwrap();let pid=p["id"].as_str().unwrap();
+        approve(&db,pid,p["digest"].as_str().unwrap()).unwrap();assert!(isolate(&db,&b,&a,q.to_str().unwrap()).unwrap_err().contains("another file plan"));
+        assert_eq!(execute(&db,pid).unwrap()["failed"],0);
+        assert!(isolate(&db,&b,&a,q.to_str().unwrap()).unwrap_err().contains("in quarantine"));assert!(t.path().join("source/b.zip").is_file());
     }
     #[test]fn organized_resource_can_be_organized_again(){
         let(t,db,a,_)=fixture();let first=t.path().join("managed-one");let second=t.path().join("managed-two");fs::create_dir(&first).unwrap();fs::create_dir(&second).unwrap();
