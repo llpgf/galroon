@@ -1,5 +1,7 @@
 //! Persistent device certificate and concurrent TLS-only acceptance.
-use std::{fs,io::Write,net::SocketAddr,path::Path,sync::Arc,time::Duration};
+use std::{fs,io::Write,net::{IpAddr,SocketAddr},path::Path,pin::Pin,sync::Arc,task::{Context,Poll},time::Duration};
+use tokio::io::{AsyncRead,AsyncWrite,ReadBuf};
+use crate::LockExt;
 use rustls::{pki_types::{CertificateDer,PrivateKeyDer,pem::PemObject},server::ParsedCertificate};
 use sha2::{Digest,Sha256};
 use tokio::{net::{TcpListener,TcpStream},task::JoinSet};
@@ -59,15 +61,40 @@ pub fn format_spki_fingerprint(fingerprint:&[u8;32])->String{
 }
 pub fn certificate_fingerprint(cert_der:&[u8])->String{Sha256::digest(cert_der).iter().map(|b|format!("{b:02X}")).collect::<Vec<_>>().join(":")}
 
-pub(crate) struct TlsListener{listener:TcpListener,acceptor:TlsAcceptor,pending:JoinSet<Option<(TlsStream<TcpStream>,SocketAddr)>>}
-impl TlsListener{pub(crate) fn new(listener:TcpListener,config:Arc<rustls::ServerConfig>)->Self{Self{listener,acceptor:TlsAcceptor::from(config),pending:JoinSet::new()}}}
+const MAX_PENDING_HANDSHAKES:usize=256;
+const PENDING_PER_SOURCE:usize=16;
+const CONNECTIONS_PER_SOURCE:usize=64;
+const HANDSHAKE_TIMEOUT:Duration=Duration::from_secs(10);
+/// Pending handshakes and live connections per source (an IPv6 source is its /64), so one host can't fill the
+/// shared handshake slots or hold every connection; the others keep being accepted.
+#[derive(Default)]struct Sources(std::sync::Mutex<std::collections::HashMap<IpAddr,(usize,usize)>>);
+fn source_key(ip:IpAddr)->IpAddr{match ip{IpAddr::V6(v6)=>match v6.to_ipv4_mapped(){Some(v4)=>IpAddr::V4(v4),None=>IpAddr::V6((u128::from(v6)&!((1u128<<64)-1)).into())},v4=>v4}}
+impl Sources{
+ fn admit(self:&Arc<Self>,ip:IpAddr)->Option<Slot>{let ip=source_key(ip);let mut map=self.0.lock_or_recover();let entry=map.entry(ip).or_default();if entry.0>=PENDING_PER_SOURCE||entry.0+entry.1>=CONNECTIONS_PER_SOURCE{if *entry==(0,0){map.remove(&ip);}return None;}entry.0+=1;Some(Slot{sources:self.clone(),ip,live:false})}
+}
+struct Slot{sources:Arc<Sources>,ip:IpAddr,live:bool}
+impl Slot{fn connected(mut self)->Self{if let Some(entry)=self.sources.0.lock_or_recover().get_mut(&self.ip){entry.0-=1;entry.1+=1;}self.live=true;self}}
+impl Drop for Slot{fn drop(&mut self){let mut map=self.sources.0.lock_or_recover();if let Some(entry)=map.get_mut(&self.ip){if self.live{entry.1=entry.1.saturating_sub(1);}else{entry.0=entry.0.saturating_sub(1);}if *entry==(0,0){map.remove(&self.ip);}}}}
+/// A served TLS connection; its source slot is released when the connection closes.
+pub struct LanStream{inner:TlsStream<TcpStream>,_slot:Slot}
+impl AsyncRead for LanStream{fn poll_read(mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&mut ReadBuf<'_>)->Poll<std::io::Result<()>>{Pin::new(&mut self.inner).poll_read(cx,buf)}}
+impl AsyncWrite for LanStream{
+ fn poll_write(mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8])->Poll<std::io::Result<usize>>{Pin::new(&mut self.inner).poll_write(cx,buf)}
+ fn poll_write_vectored(mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[std::io::IoSlice<'_>])->Poll<std::io::Result<usize>>{Pin::new(&mut self.inner).poll_write_vectored(cx,bufs)}
+ fn is_write_vectored(&self)->bool{self.inner.is_write_vectored()}
+ fn poll_flush(mut self:Pin<&mut Self>,cx:&mut Context<'_>)->Poll<std::io::Result<()>>{Pin::new(&mut self.inner).poll_flush(cx)}
+ fn poll_shutdown(mut self:Pin<&mut Self>,cx:&mut Context<'_>)->Poll<std::io::Result<()>>{Pin::new(&mut self.inner).poll_shutdown(cx)}
+}
+/// Handshakes run in their own tasks so a silent client never blocks accept; a source over its cap is closed at once.
+pub(crate) struct TlsListener{listener:TcpListener,acceptor:TlsAcceptor,pending:JoinSet<Option<(LanStream,SocketAddr)>>,sources:Arc<Sources>}
+impl TlsListener{pub(crate) fn new(listener:TcpListener,config:Arc<rustls::ServerConfig>)->Self{Self{listener,acceptor:TlsAcceptor::from(config),pending:JoinSet::new(),sources:Default::default()}}}
 impl axum::serve::Listener for TlsListener{
- type Io=TlsStream<TcpStream>;type Addr=SocketAddr;
+ type Io=LanStream;type Addr=SocketAddr;
  async fn accept(&mut self)->(Self::Io,Self::Addr){
   loop{tokio::select!{
    result=self.pending.join_next(),if !self.pending.is_empty()=>{if let Some(Ok(Some(connection)))=result{return connection;}},
-   result=self.listener.accept(),if self.pending.len()<256=>{match result{
-    Ok((stream,peer))=>{let acceptor=self.acceptor.clone();self.pending.spawn(async move{match tokio::time::timeout(Duration::from_secs(10),acceptor.accept(stream)).await{Ok(Ok(tls))=>Some((tls,peer)),_=>None}});},
+   result=self.listener.accept(),if self.pending.len()<MAX_PENDING_HANDSHAKES=>{match result{
+    Ok((stream,peer))=>{let Some(slot)=self.sources.admit(peer.ip())else{drop(stream);continue;};let acceptor=self.acceptor.clone();self.pending.spawn(async move{match tokio::time::timeout(HANDSHAKE_TIMEOUT,acceptor.accept(stream)).await{Ok(Ok(tls))=>Some((LanStream{inner:tls,_slot:slot.connected()},peer)),_=>None}});},
     Err(_)=>tokio::time::sleep(Duration::from_millis(100)).await
    }}
   }}
@@ -96,6 +123,34 @@ impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_,TlsLi
   let a=tempfile::tempdir().unwrap();let b=tempfile::tempdir().unwrap();let settings=crate::network::NetworkSettings::for_test("192.168.1.1".parse().unwrap(),14830);
   LanTls::load_or_generate(a.path(),&settings).unwrap();LanTls::load_or_generate(b.path(),&settings).unwrap();let wrong_key=fs::read(b.path().join("lan-key.pem")).unwrap();fs::write(a.path().join("lan-key.pem"),&wrong_key).unwrap();assert!(validate_identity(&wrong_key,&fs::read(a.path().join("lan-cert.pem")).unwrap()).is_err());assert!(LanTls::load_or_generate(a.path(),&settings).is_err());assert_eq!(fs::read(a.path().join("lan-key.pem")).unwrap(),wrong_key);
   fs::remove_file(a.path().join("lan-key.pem")).unwrap();fs::create_dir(a.path().join("lan-key.pem")).unwrap();assert!(LanTls::load_or_generate(a.path(),&settings).is_err());assert!(a.path().join("lan-key.pem").is_dir());
+ }
+ #[test]fn source_slots_cap_pending_handshakes_and_connections_per_host(){
+  let sources=Arc::new(Sources::default());let host:IpAddr="192.168.1.9".parse().unwrap();
+  let pending:Vec<_>=(0..PENDING_PER_SOURCE).map(|_|sources.admit(host).unwrap()).collect();assert!(sources.admit(host).is_none());assert!(sources.admit("::ffff:192.168.1.9".parse().unwrap()).is_none());
+  assert!(sources.admit("192.168.1.10".parse().unwrap()).is_some(),"other hosts are still accepted");
+  let mut live:Vec<_>=pending.into_iter().map(Slot::connected).collect();while live.len()<CONNECTIONS_PER_SOURCE{live.push(sources.admit(host).unwrap().connected());}
+  assert!(sources.admit(host).is_none());live.pop();assert!(sources.admit(host).is_some());drop(live);assert!(sources.0.lock().unwrap().is_empty());
+  let a=sources.admit("2001:db8::1".parse().unwrap()).unwrap();assert_eq!(a.ip,source_key("2001:db8::ffff".parse().unwrap()));
+ }
+ #[tokio::test]async fn silent_clients_from_one_host_do_not_stop_the_listener(){
+  use tokio::io::{AsyncReadExt,AsyncWriteExt};
+  let t=tempfile::tempdir().unwrap();let settings=crate::network::NetworkSettings::for_test("127.0.0.1".parse().unwrap(),14830);let tls=LanTls::load_or_generate(t.path(),&settings).unwrap();
+  let tcp=TcpListener::bind("127.0.0.1:0").await.unwrap();let addr=tcp.local_addr().unwrap();
+  let server=tokio::spawn(async move{axum::serve(TlsListener::new(tcp,tls.config),axum::Router::new().route("/api/health",axum::routing::get(||async{"ok"}))).await.unwrap()});
+  let mut silent=Vec::new();for _ in 0..PENDING_PER_SOURCE{silent.push(TcpStream::connect(addr).await.unwrap());}
+  let mut refused=TcpStream::connect(addr).await.unwrap();let mut byte=[0;1];assert_eq!(tokio::time::timeout(Duration::from_secs(5),refused.read(&mut byte)).await.unwrap().unwrap_or(0),0,"over-cap source is closed at once");
+  let socket=tokio::net::TcpSocket::new_v4().unwrap();socket.bind("127.0.0.2:0".parse().unwrap()).unwrap();let stream=socket.connect(addr).await.unwrap();
+  let config=rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().unwrap().dangerous().with_custom_certificate_verifier(Arc::new(AcceptAny)).with_no_client_auth();
+  let mut tls=tokio::time::timeout(Duration::from_secs(5),tokio_rustls::TlsConnector::from(Arc::new(config)).connect("nas.local".try_into().unwrap(),stream)).await.unwrap().unwrap();
+  tls.write_all(b"GET /api/health HTTP/1.1\r\nHost: nas.local\r\nConnection: close\r\n\r\n").await.unwrap();let mut response=Vec::new();tls.read_to_end(&mut response).await.ok();assert!(String::from_utf8_lossy(&response).ends_with("ok"));
+  drop(silent);server.abort();
+ }
+ #[derive(Debug)]struct AcceptAny;
+ impl rustls::client::danger::ServerCertVerifier for AcceptAny{
+  fn verify_server_cert(&self,_:&CertificateDer<'_>,_:&[CertificateDer<'_>],_:&rustls::pki_types::ServerName<'_>,_:&[u8],_:rustls::pki_types::UnixTime)->Result<rustls::client::danger::ServerCertVerified,rustls::Error>{Ok(rustls::client::danger::ServerCertVerified::assertion())}
+  fn verify_tls12_signature(&self,_:&[u8],_:&CertificateDer<'_>,_:&rustls::DigitallySignedStruct)->Result<rustls::client::danger::HandshakeSignatureValid,rustls::Error>{Ok(rustls::client::danger::HandshakeSignatureValid::assertion())}
+  fn verify_tls13_signature(&self,_:&[u8],_:&CertificateDer<'_>,_:&rustls::DigitallySignedStruct)->Result<rustls::client::danger::HandshakeSignatureValid,rustls::Error>{Ok(rustls::client::danger::HandshakeSignatureValid::assertion())}
+  fn supported_verify_schemes(&self)->Vec<rustls::SignatureScheme>{rustls::crypto::ring::default_provider().signature_verification_algorithms.supported_schemes()}
  }
  #[tokio::test]async fn tls12_and_tls13_verify_the_generated_certificate_without_sockets(){
   use tokio::io::{AsyncReadExt,AsyncWriteExt};
