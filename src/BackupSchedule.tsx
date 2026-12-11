@@ -177,7 +177,7 @@ export function BackupSchedule({
  const load=useCallback(async(forceDraft=false)=>{
   try{
    const next=await api<BackupScheduleState>('/backups/schedule');
-   if(wasRunning.current&&!next.running){void onChanged?.();}
+   if(wasRunning.current&&!next.running){void Promise.resolve().then(()=>onChanged?.()).catch(e=>setError(e instanceof Error?e.message:String(e)));}
    wasRunning.current=next.running;
    applySchedule(next,forceDraft);
    setError('');
