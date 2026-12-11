@@ -64,7 +64,7 @@ export function TranslationPanel({onChanged}:{onChanged?:()=>Promise<void>}){
   const timer=setInterval(()=>{
    void api<BatchStatus>('/translations/batch').then(next=>{
     setBatch(next);
-    if(!next.running){void load();void onChanged?.();}
+    if(!next.running){const show=(e:unknown)=>setError(e instanceof Error?e.message:String(e));void load().catch(show);void Promise.resolve().then(()=>onChanged?.()).catch(show);}
    }).catch(()=>{});
   },1500);
   return()=>clearInterval(timer);

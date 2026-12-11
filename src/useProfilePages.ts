@@ -20,7 +20,7 @@ export function useProfilePages(kind:'person'|'character'|'company',id:string,sp
  async function providerPage(page:number,refresh=false){
   if(providerRequest.current)return;requestedPage.current=page;const token=generation.current,controller=new AbortController();providerRequest.current=controller;setLoading(true);setError('');
   const expected=page>1?providerRef.current?.data.relationship_revision:undefined;
-  try{const data=await readApi<ProfileData>(`/${endpoint}/${id}?page=${page}&spoilers=${spoilers}${refresh?'&refresh=true':''}${expected===undefined?'':`&revision=${expected}`}`,controller.signal);
+  try{const data=await readApi<ProfileData>(`/${endpoint}/${encodeURIComponent(id)}?page=${page}&spoilers=${spoilers}${refresh?'&refresh=true':''}${expected===undefined?'':`&revision=${expected}`}`,controller.signal);
    if(controller.signal.aborted||token!==generation.current||currentScope.current!==scope)return;
    if(!Array.isArray(data.works)||data.page!==page)throw new Error('listScopeIncomplete');
    if(expected!==undefined&&data.relationship_revision!==expected)throw new Error('profileRelationsChanged');

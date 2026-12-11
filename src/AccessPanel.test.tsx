@@ -125,6 +125,21 @@ describe('AccessPanel LAN management and pairing codes',()=>{
   expect(tree.some(el=>el.props.role==='status'&&textOf(el).includes('Restart Core now.'))).toBe(true);
  });
 
+ it('asks before revoking a signed-in device and can be cancelled',async()=>{
+  render(AccessPanel,{} as never);await settle();
+  let tree=render(AccessPanel,{} as never);
+  tree.find(el=>el.type==='button'&&textOf(el)==='revokeDevice')!.props.onClick();
+  tree=render(AccessPanel,{} as never);
+  expect(mockApi.api.mock.calls.some(([path])=>String(path).includes('/revoke'))).toBe(false);
+  expect(tree.map(textOf).join(' ')).toContain('revokeDeviceConfirm:{"name":"My Laptop"}');
+  tree.find(el=>el.type==='button'&&textOf(el)==='cancel')!.props.onClick();
+  tree=render(AccessPanel,{} as never);
+  expect(tree.some(el=>el.type==='button'&&textOf(el)==='revokeDeviceYes')).toBe(false);
+  tree.find(el=>el.type==='button'&&textOf(el)==='revokeDevice')!.props.onClick();
+  tree=render(AccessPanel,{} as never);
+  tree.find(el=>el.type==='button'&&textOf(el)==='revokeDeviceYes')!.props.onClick();await settle();
+  expect(mockApi.api).toHaveBeenCalledWith('/access/devices/dev-1/revoke',{});
+ });
  it('creates pairing code with selected role, copies pairing string, and revokes pending codes',async()=>{
   const writeText=vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator',{clipboard:{writeText}});

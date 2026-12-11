@@ -2,7 +2,7 @@ vi.mock('./clientDiagnostics',()=>({reportClientError:vi.fn()}));
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 const native=vi.hoisted(()=>({invoke:vi.fn()}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:native.invoke,isTauri:()=>true}));
-import {api,computeRules,previewRules,restoreCore,setSession,SessionChangedError,sessionChanging,ConnectionLostError,UncertainOperationError,connectionSnapshot,connect,stopCore,CollectionChangedError,CompatibilityError,collectionStorageKey,selectConnection} from './api';
+import {api,computeRules,previewRules,restoreCore,setSession,SessionChangedError,sessionChanging,ConnectionLostError,UncertainOperationError,connectionSnapshot,connect,stopCore,CollectionChangedError,CompatibilityError,collectionStorageKey,selectConnection,RequestTimeoutError,ApiRequestError,signOut} from './api';
 function deferred<T>(){let resolve!:(value:T)=>void,reject!:(error:unknown)=>void;const promise=new Promise<T>((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
 const first={url:'http://127.0.0.1:41001',token:'synthetic-first',library_id:'library-a',device_id:'device-a',api_min:1,api_max:1},second={url:'http://127.0.0.1:41002',token:'synthetic-second',library_id:'library-a',device_id:'device-a',api_min:1,api_max:1};
 describe('collection connection transitions',()=>{
@@ -81,8 +81,38 @@ describe('collection connection transitions',()=>{
  });
  it('bounds hanging reads and leaves long writes under the caller control',async()=>{
   const fetch=vi.fn().mockImplementation((_url,options)=>new Promise((_resolve,reject)=>options.signal?.addEventListener('abort',()=>reject(new DOMException('Read timed out','AbortError')))));vi.stubGlobal('fetch',fetch);
+  const slow=api('/jobs');const slowCheck=expect(slow).rejects.toBeInstanceOf(RequestTimeoutError);await vi.advanceTimersByTimeAsync(15000);await slowCheck;expect(connectionSnapshot().phase).toBe('connected');expect(native.invoke).not.toHaveBeenCalled();
   const read=api('/jobs');const checked=expect(read).rejects.toBeInstanceOf(ConnectionLostError);await vi.advanceTimersByTimeAsync(15000);await checked;expect(connectionSnapshot().phase).toBe('offline');
-  setSession(first);const write=deferred<Response>();fetch.mockReturnValueOnce(write.promise);const operation=api('/plans/p/execute',{});await vi.advanceTimersByTimeAsync(16000);expect(fetch.mock.calls[1][1].signal).toBeUndefined();expect(native.invoke).not.toHaveBeenCalled();write.resolve(new Response('{"ok":true}'));await expect(operation).resolves.toEqual({ok:true});
+  setSession(first);const write=deferred<Response>();fetch.mockReturnValueOnce(write.promise);const operation=api('/plans/p/execute',{});await vi.advanceTimersByTimeAsync(16000);expect(fetch.mock.calls[2][1].signal).toBeUndefined();expect(native.invoke).not.toHaveBeenCalled();write.resolve(new Response('{"ok":true}'));await expect(operation).resolves.toEqual({ok:true});
+ });
+ it('a successful answer between two slow reads keeps the connection online',async()=>{
+  const hang=(_url:string,options:{signal?:AbortSignal})=>new Promise<Response>((_resolve,reject)=>options.signal?.addEventListener('abort',()=>reject(new DOMException('Read timed out','AbortError'))));
+  const fetch=vi.fn().mockImplementationOnce(hang).mockResolvedValueOnce(new Response('[]')).mockImplementationOnce(hang);vi.stubGlobal('fetch',fetch);
+  const first=expect(api('/jobs')).rejects.toBeInstanceOf(RequestTimeoutError);await vi.advanceTimersByTimeAsync(15000);await first;
+  await expect(api('/jobs')).resolves.toEqual([]);
+  const again=expect(api('/jobs')).rejects.toBeInstanceOf(RequestTimeoutError);await vi.advanceTimersByTimeAsync(15000);await again;
+  expect(connectionSnapshot().phase).toBe('connected');expect(native.invoke).not.toHaveBeenCalled();
+ });
+ it('counts parallel reads that time out together as one failure',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockImplementation((_url,options)=>new Promise((_resolve,reject)=>options.signal?.addEventListener('abort',()=>reject(new DOMException('Read timed out','AbortError'))))));
+  const batch=Promise.allSettled([api('/roots'),api('/jobs'),api('/changes')]);await vi.advanceTimersByTimeAsync(15000);
+  expect((await batch).map(r=>r.status==='rejected'&&r.reason instanceof RequestTimeoutError)).toEqual([true,true,true]);expect(connectionSnapshot().phase).toBe('connected');
+  const next=expect(api('/roots')).rejects.toBeInstanceOf(ConnectionLostError);await vi.advanceTimersByTimeAsync(15000);await next;expect(connectionSnapshot().phase).toBe('offline');
+ });
+ it('reports a plain-text 413 as a request error without going offline',async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce(new Response('Failed to buffer the request body: length limit exceeded',{status:413,headers:{'content-type':'text/plain'}})).mockResolvedValueOnce(new Response('upstream broke',{status:502})).mockResolvedValueOnce(new Response('',{status:200})).mockResolvedValueOnce(new Response('<html>',{status:200}));vi.stubGlobal('fetch',fetch);
+  const upload=api('/works/w/cover',{data_base64:'AAAA'});await expect(upload).rejects.toBeInstanceOf(ApiRequestError);await expect(upload).rejects.toMatchObject({status:413});
+  await expect(api('/jobs')).rejects.toMatchObject({status:502,message:'upstream broke'});
+  await expect(api('/works/w/notes',{notes:''})).resolves.toBeNull();
+  await expect(api('/jobs')).rejects.toBeInstanceOf(ApiRequestError);
+  expect(connectionSnapshot().phase).toBe('connected');await vi.advanceTimersByTimeAsync(60000);expect(native.invoke).not.toHaveBeenCalled();
+ });
+ it('keeps the session when sign-out fails and clears search history once it succeeds',async()=>{
+  const store=new Map([['galroon.library-a.device-a.search-history','["secret"]'],['galroon.other.browser.search-history','["x"]'],['galroon.theme','dark']]);
+  vi.stubGlobal('localStorage',{get length(){return store.size;},key:(i:number)=>[...store.keys()][i]??null,getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)});vi.stubGlobal('window',{dispatchEvent:vi.fn()});
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(new Response('{"error":"Database is busy"}',{status:500})).mockResolvedValueOnce(new Response('{"signed_out":true}')));
+  await expect(signOut()).rejects.toThrow('Database is busy');expect(store.size).toBe(3);expect(collectionStorageKey('search-history')).toContain('library-a');
+  await signOut();expect([...store.keys()]).toEqual(['galroon.theme']);expect(collectionStorageKey('search-history')).toBe('galroon.unidentified.browser.search-history');
  });
  it('does not restart Core after an explicit stop request, including failed stop confirmation',async()=>{
   native.invoke.mockRejectedValueOnce(new Error('stop confirmation unavailable')).mockResolvedValueOnce(second);vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new TypeError('offline')));await expect(api('/jobs')).rejects.toBeInstanceOf(ConnectionLostError);await expect(stopCore()).rejects.toThrow('stop confirmation');await vi.advanceTimersByTimeAsync(60000);expect(native.invoke).toHaveBeenCalledTimes(1);expect(connectionSnapshot().phase).toBe('stopped');await connect();expect(connectionSnapshot().phase).toBe('connected');expect(native.invoke.mock.calls[1][0]).toBe('core_session');

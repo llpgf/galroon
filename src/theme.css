@@ -100,6 +100,7 @@ button:disabled{opacity:.42;cursor:not-allowed;transform:none}
 button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
 button svg{flex-shrink:0}
 .primary{background:var(--accent);color:var(--on-accent);font-weight:600}
+.plan-execute{background:var(--danger);color:#fff;font-weight:600}
 .primary:hover{background:var(--accent-hover);filter:none}
 .text-button{border:0;background:none;color:var(--accent);padding:0 2px;min-height:28px}
 .text-button:hover{background:none;filter:none;color:var(--accent-hover)}

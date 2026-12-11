@@ -34,6 +34,7 @@ export function AccessPanel(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
+ const [revoking,setRevoking]=useState<string|null>(null);
  const reload=async(syncNetwork=false)=>{
   const [status,list,pending,net]=await Promise.all([
    api<{configured:boolean}>('/access/status'),
@@ -182,7 +183,7 @@ export function AccessPanel(){
       <small>{t('lastUsed')}: {new Date(d.last_used*1000).toLocaleString()}</small>
      </div>
      {d.role==='desktop'&&!d.revoked&&!isExpired(d)&&<label>{t('pairPermission')}<select value={d.permission??'bypass'} disabled={busy} onChange={e=>{const permission=e.target.value as Permission;void act(async()=>{await api(`/access/devices/${encodeURIComponent(d.id)}/permission`,{permission});await reload();setMessage(t('permissionSaved'));});}}>{PERMISSIONS.map(p=><option key={p} value={p}>{t(`permission_${p}`)}</option>)}</select></label>}
-     {!d.revoked&&!isExpired(d)&&<button disabled={busy} onClick={()=>void act(async()=>{await api(`/access/devices/${d.id}/revoke`,{});await reload();setMessage(t('deviceRevoked'));})}>{t('revokeDevice')}</button>}
+     {!d.revoked&&!isExpired(d)&&(revoking===d.id?<div className="inline" role="group" aria-label={t('revokeDeviceConfirm',{name:d.name})}><span>{t('revokeDeviceConfirm',{name:d.name})}</span><button className="plan-execute" disabled={busy} onClick={()=>void act(async()=>{await api(`/access/devices/${encodeURIComponent(d.id)}/revoke`,{});setRevoking(null);await reload();setMessage(t('deviceRevoked'));})}>{t('revokeDeviceYes')}</button><button disabled={busy} onClick={()=>setRevoking(null)}>{t('cancel')}</button></div>:<button disabled={busy} onClick={()=>setRevoking(d.id)}>{t('revokeDevice')}</button>)}
     </div>)}
    </>}
   </>}

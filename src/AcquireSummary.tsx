@@ -7,7 +7,7 @@ export type TransferSelection={resourceId:string;sourceFolder:string;file_ids:st
 export function AcquireSummary({resource,onSelection,disabled=false}:{resource:Resource;disabled?:boolean;onSelection:(selection:TransferSelection|null)=>void}){
  const {t}=useTranslation();const [summary,setSummary]=useState<Summary|null>(null),[selected,setSelected]=useState<string[]>([]),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  const update=(s:Summary,ids:string[])=>{setSelected(ids);onSelection({resourceId:resource.id,sourceFolder:s.source_folder,file_ids:ids,manifest_digest:s.manifest_digest,hasArchive:s.files.some(f=>ids.includes(f.id)&&f.archive_entry)});};
- useEffect(()=>{let current=true;onSelection(null);setSummary(null);setSelected([]);setError('');api<Summary>(`/resources/${resource.id}/acquire-preview`).then(s=>{if(current){setSummary(s);update(s,s.files.map(f=>f.id));}}).catch(e=>{if(current)setError(e.message);});return()=>{current=false;};},[resource.id,revision]);
+ useEffect(()=>{let current=true;onSelection(null);setSummary(null);setSelected([]);setError('');api<Summary>(`/resources/${encodeURIComponent(resource.id)}/acquire-preview`).then(s=>{if(current){setSummary(s);update(s,s.files.map(f=>f.id));}}).catch(e=>{if(current)setError(e.message);});return()=>{current=false;};},[resource.id,revision]);
  const toggle=(file:File,checked:boolean)=>{if(!summary)return;const group=summary.volume_groups.find(g=>g.members.includes(file.path));const ids=summary.files.filter(f=>group?group.members.includes(f.path):f.id===file.id).map(f=>f.id);update(summary,checked?[...new Set([...selected,...ids])]:selected.filter(id=>!ids.includes(id)));};
  return <section className="acquire-summary">
   {summary?<>

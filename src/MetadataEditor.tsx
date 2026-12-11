@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
+import type {TFunction} from 'i18next';
 import {Check,Copy,ExternalLink,ImagePlus,RefreshCw,RotateCcw,Sparkles,Upload,X} from 'lucide-react';
-import {api,type Work} from './api';
+import {api,bytes,type Work} from './api';
 import {CachedImage} from './CachedImage';
 const fields=['title','original_title','description','cover','developer','released','tags','aliases'] as const;
 const textFields=['title','original_title','developer','released','description','tags','aliases'] as const;
@@ -50,6 +51,17 @@ function fileToBase64(file:File):Promise<string>{
   };
   reader.readAsDataURL(file);
  });
+}
+// Core accepts at most 24 MiB of JSON body for a cover upload (about 18 MiB of image once base64 adds a third)
+// and stores at most 16 MiB of decoded image, so the smaller limit applies.
+const COVER_BODY_LIMIT=24*1024*1024,COVER_IMAGE_LIMIT=16*1024*1024;
+export const MAX_COVER_BYTES=Math.min(COVER_IMAGE_LIMIT,Math.floor((COVER_BODY_LIMIT-64)/4)*3);
+const coverTypes=['image/png','image/jpeg','image/webp'];
+/** Explains why a chosen cover file cannot be uploaded, or returns null when it can. */
+export function coverFileProblem(file:{size:number;type:string;name:string},t:TFunction):string|null{
+ if(file.type?!coverTypes.includes(file.type):!/\.(png|jpe?g|webp)$/i.test(file.name))return t('metadataCoverWrongType');
+ if(file.size>MAX_COVER_BYTES)return t('metadataCoverTooLarge',{size:bytes(file.size),limit:bytes(MAX_COVER_BYTES)});
+ return null;
 }
 export type MetadataDraft={prefs:Record<Field,PrefValue>;manual:Record<Field,string>};
 /** Builds the editor draft from a server snapshot. Fields in `edited` keep the values from
@@ -100,14 +112,14 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
  };
 
  useEffect(()=>{
-  api<MetadataSnapshot>(`/works/${work.id}/metadata`).then(hydrate).catch(e=>setError(e instanceof Error?e.message:String(e)));
+  api<MetadataSnapshot>(`/works/${encodeURIComponent(work.id)}/metadata`).then(hydrate).catch(e=>setError(e instanceof Error?e.message:String(e)));
  },[work.id]);
 
  const fetchProvider=async(source:ProviderKey,rawId:string)=>{
   if(!snapshot||!rawId.trim())return;
   setFetching(source);setError('');setNotice('');
   try{
-   const updated=await api<MetadataSnapshot>(`/works/${work.id}/metadata/fetch-source`,{
+   const updated=await api<MetadataSnapshot>(`/works/${encodeURIComponent(work.id)}/metadata/fetch-source`,{
     source,id:rawId.trim(),revision:snapshot.revision,apply_empty:applyEmpty
    });
    hydrate(updated);
@@ -122,10 +134,12 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
 
  const handleUpload=async(file:File|undefined)=>{
   if(!file)return;
+  const problem=coverFileProblem(file,t);
+  if(problem){setNotice('');setError(problem);if(fileInput.current)fileInput.current.value='';return;}
   setUploading(true);setError('');setNotice('');
   try{
    const data_base64=await fileToBase64(file);
-   const res=await api<{url:string}>(`/works/${work.id}/cover`,{data_base64});
+   const res=await api<{url:string}>(`/works/${encodeURIComponent(work.id)}/cover`,{data_base64});
    setManual(prev=>({...prev,cover:res.url}));
    setPrefs(prev=>({...prev,cover:'manual'}));
    setNotice(t('metadataCoverUploaded'));
@@ -159,7 +173,9 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
      patch[f]=['tags','aliases'].includes(f)?manual[f].split('\n').map(x=>x.trim()).filter(Boolean):manual[f];
     }
    }
-   await api(`/works/${work.id}/metadata`,{revision:snapshot.revision,patch,reset:[],preferences});
+   const saved=await api<{revision?:number}>(`/works/${encodeURIComponent(work.id)}/metadata`,{revision:snapshot.revision,patch,reset:[],preferences});
+   // Keep the saved revision even if refreshing the collection fails, so Save again does not conflict with itself.
+   if(typeof saved?.revision==='number'){const revision=saved.revision;setSnapshot(old=>old&&{...old,revision});}
    await onSaved();
    onClose();
   }catch(e){

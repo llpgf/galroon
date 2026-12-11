@@ -384,6 +384,19 @@ describe('Overdue banner and schedule status',()=>{
  });
 });
 
+describe('Backup completion refresh',()=>{
+ it('shows an error when refreshing after a finished backup fails',async()=>{
+  resetHooks(true);
+  const running=makeSchedule({running:true}),done=makeSchedule({running:false});
+  apiMock.api.mockReset();apiMock.api.mockResolvedValue(done);
+  const onChanged=vi.fn().mockRejectedValue(new Error('Refresh failed'));
+  const renderSchedule=()=>{hooks.cursor=0;hooks.refCursor=0;hooks.effects=[];return nodes(BackupSchedule({isOwner:true,onChanged,initialSchedule:running,timezoneOffsetMinutes:0,nowSeconds:NOW}));};
+  renderSchedule();const cleanups=hooks.effects.map(effect=>effect());await settle();for(const cleanup of cleanups)if(typeof cleanup==='function')cleanup();
+  expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(renderSchedule().some(el=>el.props.role==='alert'&&textOf(el).includes('Refresh failed'))).toBe(true);
+ });
+});
+
 describe('Backup history badges and manual delete',()=>{
  it('renders origin/mode badges and shows Delete only for non-deleted manual backups',async()=>{
   const records:BackupRecord[]=[

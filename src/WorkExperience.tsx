@@ -33,7 +33,7 @@ export function WorkExperience({canWrite=false,backLabel="myCollection",initialS
  const [frames,setFrames]=useState<{view:Profile;y:number;origin:HTMLElement|null}[]>(()=>initialSearch?[{view:{kind:'search',query:initialSearch},y:0,origin:null}]:[]);
  const [editingRelations,setEditingRelations]=useState(false);const relationRevision=useRelationshipRevision();
  const rootScroll=useRef(0),container=useRef<HTMLDivElement>(null);
- const {data,error,loading,attempt,refresh}=useWorkExploration(`/works/${work.id}/exploration`,spoilers,relationRevision);
+ const {data,error,loading,attempt,refresh}=useWorkExploration(`/works/${encodeURIComponent(work.id)}/exploration`,spoilers,relationRevision);
  const ownership=useOwnedWorks((data?.vn?.relations||[]).map(work=>work.id),frames.length===0);const works=ownership.works;
  function open(next:Profile){const y=window.scrollY,origin=navigationOrigin(container.current);if(!frames.length)rootScroll.current=y;setFrames(previous=>[...previous.map((frame,index)=>index===previous.length-1?{...frame,y}:frame),{view:next,y:0,origin}]);requestAnimationFrame(()=>window.scrollTo(0,0));}
  function back(){if(initialSearch&&frames.length===1){onBack();return;}const y=frames.length>1?frames[frames.length-2].y:rootScroll.current,origin=frames.at(-1)?.origin||null;setFrames(previous=>previous.slice(0,-1));requestAnimationFrame(()=>{window.scrollTo(0,y);restoreNavigationFocus(origin,container.current);});}

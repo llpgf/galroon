@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import i18n from 'i18next';
 import {isDesktop} from './api';
 import {APP_VERSION} from './version';
 import {applyCoreUpdate,applyDesktopUpdate,checkUpdates,compareSemver,readUpdates,setUpdateSettings,waitForCoreRestart,type UpdateState} from './updates';
@@ -11,6 +12,8 @@ export type UpdateProgress={
  totalSteps?:1|2;
 };
 const IDLE:UpdateProgress={phase:'idle'};
+/** Longest a Core update may stay downloading, verifying or staging before the app stops waiting. */
+export const CORE_UPDATE_TIMEOUT_MS=30*60*1000;
 export function useUpdates(core:string|null,coreVersion?:string){
  const [state,setState]=useState<UpdateState|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [progress,setProgress]=useState<UpdateProgress>(IDLE),[needsForceConfirm,setNeedsForceConfirm]=useState(false);
@@ -35,6 +38,7 @@ export function useUpdates(core:string|null,coreVersion?:string){
     setProgress({phase:'core_downloading',targetVersion:state.latest.version,downloaded:0,total:null,step:1,totalSteps});
     let latestState=await applyCoreUpdate(force);
     setState(latestState);
+    const deadline=Date.now()+CORE_UPDATE_TIMEOUT_MS;
     while(latestState.apply&&['downloading','verifying','staging'].includes(latestState.apply.state)){
      const s=latestState.apply;
      setProgress({
@@ -45,6 +49,7 @@ export function useUpdates(core:string|null,coreVersion?:string){
       step:1,
       totalSteps
      });
+     if(Date.now()>=deadline)throw new Error(i18n.t('coreUpdateTimedOut',{minutes:CORE_UPDATE_TIMEOUT_MS/60000}));
      await new Promise(r=>setTimeout(r,600));
      try{latestState=await readUpdates();setState(latestState);}catch{break;}
     }
