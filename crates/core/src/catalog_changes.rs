@@ -22,5 +22,5 @@ pub fn migrate(c:&Connection)->rusqlite::Result<()>{
 }
 pub fn bump(c:&Connection)->rusqlite::Result<()>{c.execute("UPDATE catalog_change_state SET seq=seq+1 WHERE singleton=1",[])?;Ok(())}
 pub fn seq(c:&Connection)->rusqlite::Result<i64>{c.query_row("SELECT seq FROM catalog_change_state WHERE singleton=1",[],|r|r.get(0))}
-pub async fn read(State(a):State<crate::App>,h:HeaderMap)->crate::Result<Value>{crate::auth(&a,&h)?;let c=a.db.lock().unwrap();Ok(Json(json!({"seq":seq(&c)?,"library_id":crate::context::library(&c)?.id})))}
+pub async fn read(State(a):State<crate::App>,h:HeaderMap)->crate::Result<Value>{crate::blocking_read(&a,&h,|c|Ok(Json(json!({"seq":seq(c)?,"library_id":crate::context::library(c)?.id})))).await}
 #[cfg(test)]mod tests;

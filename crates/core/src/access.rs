@@ -112,13 +112,16 @@ pub async fn guard(State(a):State<App>,mut request:Request,next:Next)->Response{
   if !origin_allowed(request.headers(),transport){return (StatusCode::FORBIDDEN,Json(json!({"error":"Origin not allowed"}))).into_response();}return next.run(request).await;}
  let web;
  let route=request.extensions().get::<axum::extract::MatchedPath>().map(|v|v.as_str()).unwrap_or("").to_owned();
- match authenticate(&a,request.headers()){
+ // Session and library lookups wait on the shared connection; do it on a blocking thread so a busy
+ // database can't occupy every async worker (and stall /api/health and shutdown).
+ let(identity,library)={let(app,headers)=(a.clone(),request.headers().clone());match tokio::task::spawn_blocking(move||{let who=authenticate(&app,&headers);let library=crate::context::library(&app.db.lock_or_recover()).map_err(|e|e.to_string());(who,library)}).await{Ok(v)=>v,Err(e)=>return ApiError(e.to_string()).into_response()}};
+ match identity{
   Err(error)=>return ApiError(error).into_response(),
   Ok(who)=>{web=who.role=="web";if web&&!route.is_empty()&&crate::web_projection::access(&route)==crate::web_projection::WebAccess::Deny&&matches!(*request.method(),axum::http::Method::GET|axum::http::Method::HEAD){return crate::web_projection::denied();}
    if who.role=="web"&&request.method()!=axum::http::Method::GET&&request.method()!=axum::http::Method::HEAD&&path!="/api/access/logout"{return (StatusCode::FORBIDDEN,Json(json!({"error":"This browser session is read-only"}))).into_response();}
    if matches!(who.role.as_str(),"web"|"web_owner")&&!matches!(*request.method(),axum::http::Method::GET|axum::http::Method::HEAD)&&!origin_allowed(request.headers(),transport){return (StatusCode::FORBIDDEN,Json(json!({"error":"Origin not allowed"}))).into_response();}}
  }
- let library=match crate::context::library(&a.db.lock_or_recover()){Ok(v)=>v,Err(e)=>return ApiError(e.to_string()).into_response()};
+ let library=match library{Ok(v)=>v,Err(e)=>return ApiError(e).into_response()};
  for (key,expected) in [("x-galroon-library",library.id.as_str()),("x-galroon-device",a.device.id.as_str())] {
   if request.headers().get(key).is_some_and(|v|v.to_str().ok()!=Some(expected)){
    return (StatusCode::CONFLICT,Json(json!({"error":"Collection connection changed","code":"collection_changed"}))).into_response();

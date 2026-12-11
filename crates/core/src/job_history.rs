@@ -35,22 +35,22 @@ pub fn page(c: &Connection, before: Option<&str>) -> std::result::Result<Value, 
 }
 
 pub async fn list(State(a): State<crate::App>, h: HeaderMap, Query(query): Query<PageQuery>) -> crate::Result<Value> {
-    crate::auth(&a,&h)?;
-    if query.before.is_some() && !query.paged { return Err(crate::ApiError("Task cursor requires paged=true".into())); }
-    let c = a.db.lock().map_err(|e|crate::ApiError(e.to_string()))?;
-    let result = page(&c,query.before.as_deref()).map_err(crate::ApiError)?;
-    // Existing clients keep the array response; new clients opt into paging.
-    Ok(Json(if query.paged {result} else {result["items"].clone()}))
+    if query.before.is_some() && !query.paged { crate::auth(&a,&h)?; return Err(crate::ApiError("Task cursor requires paged=true".into())); }
+    crate::blocking_read(&a,&h,move|c|{
+        let result = page(c,query.before.as_deref()).map_err(crate::ApiError)?;
+        // Existing clients keep the array response; new clients opt into paging.
+        Ok(Json(if query.paged {result} else {result["items"].clone()}))
+    }).await
 }
 
 pub async fn detail(State(a):State<crate::App>, h:HeaderMap, Path(id):Path<String>)->crate::Result<Value>{
-    crate::auth(&a,&h)?;
-    let c=a.db.lock().map_err(|e|crate::ApiError(e.to_string()))?;
+    crate::blocking_read(&a,&h,move|c|{
     let mut item=c.query_row("SELECT id,kind,state,processed,discovered,bytes,errors,current_path,message,created,updated,coalesce(json_extract(spec,'$.automatic'),0),coalesce(json_extract(spec,'$.reuse_existing'),0) FROM jobs WHERE id=?1",[id],|r|Ok(json!({
         "id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"processed":r.get::<_,i64>(3)?,"discovered":r.get::<_,i64>(4)?,"bytes":r.get::<_,i64>(5)?,"errors":r.get::<_,i64>(6)?,"current_path":r.get::<_,String>(7)?,"message":r.get::<_,String>(8)?,"created":r.get::<_,i64>(9)?,"updated":r.get::<_,i64>(10)?,"automatic":r.get::<_,bool>(11)?,"reuse_existing":r.get::<_,bool>(12)?
     })))?;
-    item["summary"]=crate::job_summary::read(&c,item["id"].as_str().unwrap())?;
+    item["summary"]=crate::job_summary::read(c,item["id"].as_str().unwrap())?;
     Ok(Json(item))
+    }).await
 }
 
 #[cfg(test)]

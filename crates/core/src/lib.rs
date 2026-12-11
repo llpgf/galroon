@@ -108,6 +108,11 @@ impl From<rusqlite::Error> for ApiError {fn from(e:rusqlite::Error)->Self{Self(e
 impl From<String> for ApiError {fn from(e:String)->Self{Self(e)}}
 type Result<T> = std::result::Result<Json<T>,ApiError>;
 fn auth(a:&App,h:&HeaderMap)->std::result::Result<(),ApiError>{access::authenticate(a,h)?;Ok(())}
+/// Authenticate and read on a blocking thread. Waiting for the shared connection then holds a blocking
+/// thread instead of a tokio worker, so frequently polled routes can't starve /api/health or shutdown.
+pub(crate) async fn blocking_read<T:Send+'static>(a:&App,h:&HeaderMap,read:impl FnOnce(&rusqlite::Connection)->std::result::Result<T,ApiError>+Send+'static)->std::result::Result<T,ApiError>{
+ let(a,h)=(a.clone(),h.clone());tokio::task::spawn_blocking(move||{auth(&a,&h)?;let c=a.db.lock_or_recover();read(&c)}).await.map_err(|e|ApiError(e.to_string()))?
+}
 impl App{
  /// Record another server directory (such as the owner control socket's) that sources and destinations must stay clear of.
  pub fn protect_dir(&self,dir:&std::path::Path){self.protected_dirs.lock_or_recover().push(dir.to_path_buf());}
@@ -299,8 +304,10 @@ pub async fn serve_tls_listeners(app:App,listeners:Vec<Listener>,shutdown:impl s
  }}
  match error{Some(e)=>Err(e),None=>Ok(())}
 }
-async fn dashboard(State(a):State<App>,h:HeaderMap)->Result<Value>{auth(&a,&h)?;let c=a.db.lock_or_recover();let count=|table:&str|c.query_row(&format!("SELECT count(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap_or(0);let bytes:i64=c.query_row("SELECT coalesce(sum(size),0) FROM files WHERE availability='present'",[],|r|r.get(0))?;let unassigned:i64=c.query_row("SELECT count(*) FROM resources r WHERE work_id IS NULL AND EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id)",[],|r|r.get(0))?;Ok(Json(json!({"works":c.query_row("SELECT count(*) FROM works WHERE merged_into IS NULL",[],|r|r.get::<_,i64>(0))?,"revision":c.query_row("SELECT revision FROM smart_catalog_state WHERE singleton=1",[],|r|r.get::<_,i64>(0))?,"files":count("files"),"resources":c.query_row("SELECT count(*) FROM resources r WHERE EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id)",[],|r|r.get::<_,i64>(0))?,"roots":count("roots"),"bytes":bytes,"unassigned":unassigned})))}
-async fn roots(State(a):State<App>,h:HeaderMap)->Result<Value>{auth(&a,&h)?;let mut rows={let c=a.db.lock_or_recover();let mut s=c.prepare("SELECT rt.id,rt.path,rt.label,rt.role,(SELECT count(*) FROM files f WHERE f.root_id=rt.id AND f.availability='missing'),(SELECT count(*) FROM files f WHERE f.root_id=rt.id AND f.availability='unverified') FROM roots rt ORDER BY label")?;let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?,"role":r.get::<_,String>(3)?,"missing":r.get::<_,i64>(4)?,"unverified":r.get::<_,i64>(5)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;rows};for row in &mut rows{row["online"]=json!(std::fs::metadata(row["path"].as_str().unwrap()).map(|m|m.is_dir()).unwrap_or(false));}Ok(Json(json!(rows)))}
+async fn dashboard(State(a):State<App>,h:HeaderMap)->Result<Value>{blocking_read(&a,&h,|c|{let count=|table:&str|c.query_row(&format!("SELECT count(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap_or(0);let bytes:i64=c.query_row("SELECT coalesce(sum(size),0) FROM files WHERE availability='present'",[],|r|r.get(0))?;let unassigned:i64=c.query_row("SELECT count(*) FROM resources r WHERE work_id IS NULL AND EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id)",[],|r|r.get(0))?;Ok(Json(json!({"works":c.query_row("SELECT count(*) FROM works WHERE merged_into IS NULL",[],|r|r.get::<_,i64>(0))?,"revision":c.query_row("SELECT revision FROM smart_catalog_state WHERE singleton=1",[],|r|r.get::<_,i64>(0))?,"files":count("files"),"resources":c.query_row("SELECT count(*) FROM resources r WHERE EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id)",[],|r|r.get::<_,i64>(0))?,"roots":count("roots"),"bytes":bytes,"unassigned":unassigned})))}).await}
+async fn roots(State(a):State<App>,h:HeaderMap)->Result<Value>{let mut rows=blocking_read(&a,&h,|c|{let mut s=c.prepare("SELECT rt.id,rt.path,rt.label,rt.role,(SELECT count(*) FROM files f WHERE f.root_id=rt.id AND f.availability='missing'),(SELECT count(*) FROM files f WHERE f.root_id=rt.id AND f.availability='unverified') FROM roots rt ORDER BY label")?;let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?,"role":r.get::<_,String>(3)?,"missing":r.get::<_,i64>(4)?,"unverified":r.get::<_,i64>(5)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;Ok(rows)}).await?;
+ // An offline NAS share can block metadata for seconds; keep it off the async workers.
+ rows=tokio::task::spawn_blocking(move||{for row in &mut rows{row["online"]=json!(std::fs::metadata(row["path"].as_str().unwrap_or_default()).map(|m|m.is_dir()).unwrap_or(false));}rows}).await.map_err(|e|ApiError(e.to_string()))?;Ok(Json(json!(rows)))}
 async fn add_root(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let p=v["path"].as_str().ok_or(ApiError("Choose a source folder".into()))?.to_owned();let protected=a.protected();let p=tokio::task::spawn_blocking(move||{let p=scan::canonical(std::path::Path::new(&p))?;if !p.is_dir(){return Err("Source must be a folder".to_owned());}refuse_protected(&p,&protected)?;Ok(p)}).await.map_err(|e|ApiError(e.to_string()))??;let label=v["label"].as_str().filter(|x|!x.is_empty()).unwrap_or("Source");let c=a.db.lock_or_recover();let rid=db::id();c.execute("INSERT INTO roots(id,path,label) VALUES(?1,?2,?3)",params![rid,p.to_string_lossy(),label])?;watching::ensure(&c)?;Ok(Json(json!({"id":rid})))}
 async fn start_scan(State(a):State<App>,h:HeaderMap,Json(spec):Json<scan::ScanSpec>)->Result<Value>{auth(&a,&h)?;let jid={let _lock=a.mutation_lock.lock().map_err(|e|ApiError(e.to_string()))?;scan::create(&a.db,spec)?};let db=a.db.clone();let run=jid.clone();tokio::task::spawn_blocking(move||scan::run(db,run));Ok(Json(json!({"id":jid})))}
 
@@ -452,6 +459,20 @@ async fn prefer_edition(State(a):State<App>,h:HeaderMap,Path(wid):Path<String>,J
   assert_eq!(a.db.lock().unwrap().query_row("SELECT count(*) FROM roots",[],|r|r.get::<_,i64>(0)).unwrap(),0);
   let _=add_root(State(a.clone()),h.clone(),Json(json!({"path":games.join("inner")}))).await.map_err(|e|e.0).unwrap();
   assert!(refuse_protected(&scan::canonical(&games).unwrap(),&a.protected()).is_ok());
+ }
+}
+#[cfg(test)]mod blocking_tests{
+ use super::*;use tower::ServiceExt;
+ #[tokio::test(flavor="multi_thread",worker_threads=2)]async fn busy_database_does_not_starve_health_checks(){
+  let t=tempfile::tempdir().unwrap();let a=initialize(t.path().join("state")).unwrap();let router=router(a.clone());
+  let request=|path:&str|axum::http::Request::builder().uri(path).header("Host","localhost").header("Authorization",format!("Bearer {}",a.token)).body(axum::body::Body::empty()).unwrap();
+  let held=a.db.clone();let(locked,ready)=std::sync::mpsc::channel();let holder=std::thread::spawn(move||{let _c=held.lock().unwrap();locked.send(()).unwrap();std::thread::sleep(std::time::Duration::from_millis(1500));});ready.recv().unwrap();
+  let mut polls=Vec::new();for _ in 0..3{for path in ["/api/dashboard","/api/changes","/api/jobs","/api/roots"]{polls.push(tokio::spawn(router.clone().oneshot(request(path))));}}
+  tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+  // Timers run on the same workers, so measure with the wall clock rather than tokio::time::timeout.
+  let started=std::time::Instant::now();let health=tokio::spawn(router.clone().oneshot(request("/api/health"))).await.unwrap().unwrap();
+  assert!(started.elapsed()<std::time::Duration::from_millis(700)&&!holder.is_finished(),"health must answer while the database is busy");
+  assert_eq!(health.status(),StatusCode::OK);for poll in polls{assert_eq!(poll.await.unwrap().unwrap().status(),StatusCode::OK);}holder.join().unwrap();
  }
 }
 #[cfg(test)]mod play_status_tests{
