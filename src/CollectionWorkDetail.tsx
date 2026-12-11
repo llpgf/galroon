@@ -36,8 +36,8 @@ export function CollectionWorkDetail({roots,busy,act,refresh,onEdit,onGroup,onRe
  const [openError,setOpenError]=useState('');
  const [copiedHero,setCopiedHero]=useState(false);
 
- const resolve=(item:Conflict,useProvider:boolean)=>void act(async()=>{let revision=conflicts!.revision;if(useProvider)revision=(await api<{revision:number}>(`/works/${work.id}/metadata`,{revision,reset:[item.field]})).revision;const items=conflicts!.items.filter(c=>c.field!==item.field);setConflicts(items.length?{revision,items}:null);await refresh();});
- const update=(patch:object)=>void act(()=>api(`/works/${work.id}`,{revision:work.revision,...patch}));
+ const resolve=(item:Conflict,useProvider:boolean)=>void act(async()=>{let revision=conflicts!.revision;if(useProvider)revision=(await api<{revision:number}>(`/works/${encodeURIComponent(work.id)}/metadata`,{revision,reset:[item.field]})).revision;const items=conflicts!.items.filter(c=>c.field!==item.field);setConflicts(items.length?{revision,items}:null);await refresh();});
+ const update=(patch:object)=>void act(()=>api(`/works/${encodeURIComponent(work.id)}`,{revision:work.revision,...patch}));
 
  const savedRatingStr=work.personal_rating==null?'':String(work.personal_rating/10);
  const ratingDirty=rating.trim()!==savedRatingStr;
@@ -125,17 +125,17 @@ export function CollectionWorkDetail({roots,busy,act,refresh,onEdit,onGroup,onRe
   <AddToListButton member={{work_key:'local:'+work.id,title:work.title}}/>
   <details className="toolbar-menu"><summary aria-label={t('moreOptions')} title={t('moreOptions')}><MoreHorizontal size={18}/></summary><div className="toolbar-menu-panel">
    <button disabled={busy} onClick={()=>onEdit(work)}><PencilLine size={15}/>{t('editMetadata')}</button><button disabled={busy} onClick={()=>onGroup(work)}><Combine size={15}/>{t('groupingTitle')}</button>
-   {work.vndb_id&&<button disabled={busy} onClick={()=>void act(async()=>{const result=await api<{revision:number;conflicts?:Conflict[]}>(`/works/${work.id}/refresh`,{revision:work.revision});setConflicts(result.conflicts?.length?{revision:result.revision,items:result.conflicts}:null);})}><RefreshCw size={15}/>{t('refreshMetadata')}</button>}
+   {work.vndb_id&&<button disabled={busy} onClick={()=>void act(async()=>{const result=await api<{revision:number;conflicts?:Conflict[]}>(`/works/${encodeURIComponent(work.id)}/refresh`,{revision:work.revision});setConflicts(result.conflicts?.length?{revision:result.revision,items:result.conflicts}:null);})}><RefreshCw size={15}/>{t('refreshMetadata')}</button>}
   </div></details>
  </fieldset>:<span className="pill">{t(work.status)}</span>}>
-  {!!work.same_work?.length&&<section className="section same-work"><h2>{t('sameWorkCards')}</h2><p>{t('sameWorkHint')}</p><div className="inline">{work.same_work.map(other=><button key={other.id} disabled={busy} onClick={()=>void act(async()=>experience.onWork(await api<Work>(`/works/${other.id}`)))}>{other.original_title||other.title}{other.released?` · ${other.released}`:''}{other.vndb_release?` · ${t('remakeCard')}`:''}</button>)}</div></section>}
+  {!!work.same_work?.length&&<section className="section same-work"><h2>{t('sameWorkCards')}</h2><p>{t('sameWorkHint')}</p><div className="inline">{work.same_work.map(other=><button key={other.id} disabled={busy} onClick={()=>void act(async()=>experience.onWork(await api<Work>(`/works/${encodeURIComponent(other.id)}`)))}>{other.original_title||other.title}{other.released?` · ${other.released}`:''}{other.vndb_release?` · ${t('remakeCard')}`:''}</button>)}</div></section>}
   {conflicts&&<section className="section refresh-conflicts" role="region" aria-label={t('refreshConflicts')}><h2>{t('refreshConflicts')}</h2><p>{t('refreshConflictsHint')}</p>{conflicts.items.map(item=><div className="plan-item" key={item.field}><strong>{t('field_'+item.field)}</strong><p>{t('conflictMine')}: {shown(item.mine)}</p><p>{t('conflictProvider')}: {shown(item.provider)}</p><div className="inline"><button disabled={busy} onClick={()=>resolve(item,false)}>{t('keepMine')}</button><button className="primary" disabled={busy} onClick={()=>resolve(item,true)}>{t('useProvider')}</button></div></div>)}</section>}
   <EditionsPanel readOnly={!canWrite} work={work} roots={roots} assets={assets} mapVersion={mapVersion} onMapChanged={()=>setMapVersion(v=>v+1)} onPreferenceChanged={refresh} onChanged={refresh} onReferences={onReferences} onAcquire={onAcquire} onOrganize={onOrganize}/>
   <section id="work-notes" className="section notes-section">
    <div className="section-title"><h2>{t('notes')}</h2>{notesDirty&&<span className="pill notes-dirty">{t('unsavedChanges')}</span>}</div>
    <div className="notes-card">
     <textarea aria-label={t('notes')} readOnly={!canWrite} placeholder={t('notesPlaceholder')} value={draft?.notes??work.notes} onChange={e=>setDraft({notes:e.target.value,revision:draft?.revision??work.revision})}/>
-    {canWrite&&<div className="inline notes-actions"><button className={notesDirty?'primary':undefined} disabled={busy||!notesDirty} onClick={()=>void act(async()=>{await api(`/works/${work.id}`,{revision:draft?.revision??work.revision,notes:draft?.notes??work.notes});setDraft(null);})}>{t('save')}</button>{notesDirty&&<button disabled={busy} onClick={()=>setDraft(null)}>{t('cancel')}</button>}</div>}
+    {canWrite&&<div className="inline notes-actions"><button className={notesDirty?'primary':undefined} disabled={busy||!notesDirty} onClick={()=>void act(async()=>{await api(`/works/${encodeURIComponent(work.id)}`,{revision:draft?.revision??work.revision,notes:draft?.notes??work.notes});setDraft(null);})}>{t('save')}</button>{notesDirty&&<button disabled={busy} onClick={()=>setDraft(null)}>{t('cancel')}</button>}</div>}
    </div>
   </section>
   {canWrite&&!work.vndb_id&&work.resources===0&&<VndbPairing key={work.id+':pair:'+work.revision} work={work} onChanged={refresh}/>}
