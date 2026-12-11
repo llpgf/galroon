@@ -110,7 +110,7 @@ fn finish(db:&Db,jid:&str,spec:&Spec)->R<()> {
     let selected=if spec.source_file_count>spec.files.len(){format!("Selected {} of {} source files. ",spec.files.len(),spec.source_file_count)}else{String::new()};
     let c=db.lock().map_err(|e|e.to_string())?;c.execute("UPDATE jobs SET state='completed',message=?2,current_path='',updated=?3 WHERE id=?1",params![jid,format!("{selected}{} {}",if spec.reuse_existing{"Using existing files at"}else{"Ready at"},spec.final_folder),now()]).map_err(|e|e.to_string())?;Ok(())
 }
-pub fn run(db:Db,jid:String,password:Option<String>){if let Err(e)=inner(&db,&jid,password.as_deref()){crate::diagnostics::record("error","acquire.failed",&e,Some(&jid));if let Ok(c)=db.lock(){let _=c.execute("UPDATE jobs SET state='failed',message=?2,errors=errors+1,updated=?3 WHERE id=?1 AND state='running'",params![jid,e,now()]);}}}
+pub fn run(db:Db,jid:String,password:Option<String>){if let Err(e)=inner(&db,&jid,password.as_deref()){crate::diagnostics::record("error","acquire.failed",&e,Some(&jid));if let Ok(c)=db.lock(){let _=c.execute("UPDATE jobs SET state=CASE state WHEN 'pausing' THEN 'paused' WHEN 'cancelling' THEN 'cancelled' ELSE 'failed' END,message=?2,errors=errors+1,updated=?3 WHERE id=?1 AND state IN ('running','pausing','cancelling')",params![jid,e,now()]);}}}
 fn inner(db:&Db,jid:&str,password:Option<&str>)->R<()> {
     let spec:Spec={let c=db.lock().map_err(|e|e.to_string())?;let spec:String=c.query_row("SELECT spec FROM jobs WHERE id=?1 AND state='queued'",[jid],|r|r.get(0)).map_err(|e|e.to_string())?;c.execute("UPDATE jobs SET state='running',message='' WHERE id=?1",[jid]).map_err(|e|e.to_string())?;serde_json::from_str(&spec).map_err(|e|e.to_string())?};
     if spec.reuse_existing {
@@ -356,5 +356,18 @@ fn verify_volume_group(db:&Db,jid:&str,path:&Path,password:Option<&str>)->R<()>{
   fs::remove_dir(second.join("7zz")).unwrap();make(&second.join("7zz"),0o755);assert_eq!(helper(),Some(second.join("7zz")));
   make(&first.join("7zz"),0o755);assert_eq!(helper(),Some(first.join("7zz")));assert_eq!(capability()["available"],true);
   let override_path=t.path().join("override");make(&override_path,0o755);std::env::set_var("GALROON_7ZIP",&override_path);assert_eq!(helper(),Some(override_path));
+ }
+}
+#[cfg(test)]mod failure_tests{
+ use super::*;
+ #[test]fn a_failure_while_pausing_or_cancelling_still_settles_the_task(){
+  let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();
+  for (id,state) in [("running","running"),("pausing","pausing"),("cancelling","cancelling")]{
+   app.db.lock().unwrap().execute("INSERT INTO jobs(id,kind,state,spec,created,updated) VALUES(?1,'acquire',?2,'{}',0,0)",params![id,state]).unwrap();
+   // The job is no longer queued, so the worker fails before touching any file.
+   run(app.db.clone(),id.to_owned(),None);
+  }
+  let state=|id:&str|app.db.lock().unwrap().query_row("SELECT state FROM jobs WHERE id=?1",[id],|r|r.get::<_,String>(0)).unwrap();
+  assert_eq!(state("running"),"failed");assert_eq!(state("pausing"),"paused");assert_eq!(state("cancelling"),"cancelled");
  }
 }

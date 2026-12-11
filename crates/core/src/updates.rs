@@ -236,7 +236,7 @@ impl Updates{
   });if let Err(e)=task.await{crate::diagnostics::record("error","updates.check",&e.to_string(),None);}self.snapshot()
  }
  fn set_apply(&self,f:impl FnOnce(&mut ApplyStatus)){let mut s=self.apply.lock().unwrap();f(&mut s);}
- pub(crate) async fn apply_release(self:&Arc<Self>,rt:PathBuf,dl_base:String,pubkey:String,target_version:String,current_version:String,restart_tx:Option<tokio::sync::oneshot::Sender<()>>,restart_delay:Duration)->R<()>{
+ pub(crate) async fn apply_release(self:&Arc<Self>,rt:PathBuf,dl_base:String,pubkey:String,target_version:String,current_version:String,restart_tx:&mut Option<tokio::sync::oneshot::Sender<()>>,restart_delay:Duration)->R<()>{
   let result=self.apply_release_inner(&rt,&dl_base,&pubkey,&target_version,&current_version,restart_tx,restart_delay).await;
   if let Err(err)=&result{
    crate::diagnostics::record("error","updates.apply",err,None);
@@ -244,7 +244,7 @@ impl Updates{
   }
   result
  }
- async fn apply_release_inner(&self,rt:&Path,dl_base:&str,pubkey:&str,target_version:&str,current_version:&str,restart_tx:Option<tokio::sync::oneshot::Sender<()>>,restart_delay:Duration)->R<()>{
+ async fn apply_release_inner(&self,rt:&Path,dl_base:&str,pubkey:&str,target_version:&str,current_version:&str,restart_tx:&mut Option<tokio::sync::oneshot::Sender<()>>,restart_delay:Duration)->R<()>{
   if !valid_version_segment(target_version)||!is_newer_version(target_version,current_version){
    return Err("Target version must be a newer full release".into());
   }
@@ -334,7 +334,8 @@ impl Updates{
   self.set_apply(|s|{s.state="restarting";});
   crate::diagnostics::record("info","updates.apply",&format!("Staged verified update {manifest_ver}; requesting graceful restart"),None);
   if !restart_delay.is_zero(){tokio::time::sleep(restart_delay).await;}
-  if let Some(tx)=restart_tx{let _=tx.send(());}
+  // Only a staged release consumes the restart request; a failure leaves it with the caller.
+  if let Some(tx)=restart_tx.take(){let _=tx.send(());}
   Ok(())
  }
  fn startup_delay(&self,startup:Duration)->Duration{let state=self.stored.lock().unwrap();startup.max(Duration::from_secs(state.last_checked.map(|t|t.saturating_add(DAY).saturating_sub(crate::db::now()).max(0) as u64).unwrap_or(0)))}
@@ -394,12 +395,15 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   let state=a.updates.stored.lock().unwrap();
   state.latest.as_ref().filter(|r|newer(r)).map(|r|r.version.clone())
  }.ok_or_else(||ApiError("No newer release is available".into()))?;
- let restart_tx=a.self_update_restart.lock().map_err(|e|ApiError(e.to_string()))?.take();
+ let restart_slot=a.self_update_restart.clone();
+ let mut restart_tx=restart_slot.lock().map_err(|e|ApiError(e.to_string()))?.take();
  a.updates.set_apply(|s|{s.state="downloading";s.target_version=Some(target.clone());s.downloaded_bytes=0;s.total_bytes=None;s.error=None;});
  let updates=a.updates.clone();
  let dl_base=download_base();
  tokio::spawn(async move{
-  let _=updates.apply_release(rt,dl_base,UPDATE_PUBKEY.into(),target,env!("CARGO_PKG_VERSION").into(),restart_tx,Duration::from_millis(250)).await;
+  let _=updates.apply_release(rt,dl_base,UPDATE_PUBKEY.into(),target,env!("CARGO_PKG_VERSION").into(),&mut restart_tx,Duration::from_millis(250)).await;
+  // Give an unused restart request back so a later attempt can still restart Core.
+  if let Some(tx)=restart_tx.take(){if let Ok(mut slot)=restart_slot.lock(){if slot.is_none(){*slot=Some(tx);}}}
  });
  Ok(Json(a.updates.snapshot()))
 }
@@ -554,12 +558,18 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   assert!(rt.join("releases/0.2.0").exists());
   assert!(!rt.join("releases/0.1.0").exists());
  }
+ #[tokio::test]async fn failed_apply_leaves_the_restart_request_unused(){
+  let t=tempfile::tempdir().unwrap();let updates=Updates::load(t.path());
+  let (tx,mut rx)=tokio::sync::oneshot::channel();let mut restart=Some(tx);
+  assert!(updates.apply_release(t.path().join("runtime"),"http://127.0.0.1:1".into(),UPDATE_PUBKEY.into(),"9.9.9".into(),env!("CARGO_PKG_VERSION").into(),&mut restart,Duration::ZERO).await.is_err());
+  assert!(restart.is_some());assert!(rx.try_recv().is_err());
+ }
  #[tokio::test]async fn apply_rejects_downgrade_bad_sha_untrusted_url_and_bad_signature(){
   let t=tempfile::tempdir().unwrap();
   let updates=Updates::load(t.path());
   let rt=t.path().join("runtime");
   // Downgrade rejected before any network call
-  let err=updates.apply_release(rt.clone(),"http://127.0.0.1:1".into(),UPDATE_PUBKEY.into(),"0.0.1".into(),env!("CARGO_PKG_VERSION").into(),None,Duration::ZERO).await.unwrap_err();
+  let err=updates.apply_release(rt.clone(),"http://127.0.0.1:1".into(),UPDATE_PUBKEY.into(),"0.0.1".into(),env!("CARGO_PKG_VERSION").into(),&mut None,Duration::ZERO).await.unwrap_err();
   assert!(err.contains("newer"),"{err}");
   // Mock HTTP server serving valid tar.gz but tampered signature
   let archive_bytes=b"not-a-valid-signed-archive".to_vec();
@@ -576,7 +586,7 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
    .route("/v9.9.9/galroon-nas-x86_64.tar.gz",get(move||async move{b_bytes.clone()}))
    .route("/v9.9.9/galroon-nas-x86_64.tar.gz.sig",get(move||async move{s_bytes.clone()}));
   let srv=tokio::spawn(async move{axum::serve(listener,router).await.unwrap()});
-  let err=updates.apply_release(rt.clone(),base,UPDATE_PUBKEY.into(),"9.9.9".into(),env!("CARGO_PKG_VERSION").into(),None,Duration::ZERO).await.unwrap_err();
+  let err=updates.apply_release(rt.clone(),base,UPDATE_PUBKEY.into(),"9.9.9".into(),env!("CARGO_PKG_VERSION").into(),&mut None,Duration::ZERO).await.unwrap_err();
   assert!(err.to_lowercase().contains("signature"),"{err}");
   assert!(!rt.join("pending").exists());
   assert_eq!(updates.snapshot()["apply"]["state"],"failed");

@@ -113,6 +113,9 @@ fn save_settings(device_dir:&Path,settings:&StoredSettings)->R<()>{
  result.map_err(|e|e.to_string())
 }
 
+const KEY_FOR_NEW_ENDPOINT:&str="Enter the API key again to use a different provider or base URL";
+fn effective_endpoint(s:&StoredSettings)->&str{if s.base_url.is_empty(){s.provider.default_endpoint()}else{&s.base_url}}
+fn same_endpoint(a:&StoredSettings,b:&StoredSettings)->bool{a.provider==b.provider&&effective_endpoint(a)==effective_endpoint(b)}
 pub fn normalize_base_url(raw:&str)->R<String>{
  let trimmed=raw.trim();
  if trimmed.is_empty(){return Ok(String::new());}
@@ -381,6 +384,7 @@ pub struct SettingsPatch{
 pub async fn save_settings_route(State(a):State<App>,h:HeaderMap,Json(patch):Json<SettingsPatch>)->crate::Result<Value>{
  require_writable(&a,&h)?;
  let mut settings=load_settings(&a.device_dir);
+ let before=settings.clone();
  if let Some(p)=patch.provider{settings.provider=p;}
  if let Some(url)=patch.base_url{settings.base_url=normalize_base_url(&url)?;}
  if let Some(model)=patch.model{
@@ -396,6 +400,10 @@ pub async fn save_settings_route(State(a):State<App>,h:HeaderMap,Json(patch):Jso
   settings.system_prompt=prompt.trim().to_owned();
  }
  if let Some(keep)=patch.keep_original_names{settings.keep_original_names=keep;}
+ let new_key=patch.api_key.as_deref().is_some_and(|k|!k.trim().is_empty());
+ if !patch.clear_api_key&&!new_key&&settings.credential_id.is_some()&&!same_endpoint(&before,&settings){
+  return Err(ApiError(KEY_FOR_NEW_ENDPOINT.into()));
+ }
  if patch.clear_api_key{
   if let Some(old_id)=settings.credential_id.take(){let _=cred_delete(&a.device_dir,&old_id);}
  }else if let Some(key)=patch.api_key{
@@ -424,7 +432,8 @@ pub struct TestRequest{
 
 pub async fn test_connection(State(a):State<App>,h:HeaderMap,Json(req):Json<TestRequest>)->crate::Result<Value>{
  require_writable(&a,&h)?;
- let mut settings=load_settings(&a.device_dir);
+ let stored=load_settings(&a.device_dir);
+ let mut settings=stored.clone();
  if let Some(p)=req.provider{settings.provider=p;}
  if let Some(url)=req.base_url{settings.base_url=normalize_base_url(&url)?;}
  if let Some(m)=req.model{settings.model=m.trim().to_owned();}
@@ -432,7 +441,11 @@ pub async fn test_connection(State(a):State<App>,h:HeaderMap,Json(req):Json<Test
  if let Some(keep)=req.keep_original_names{settings.keep_original_names=keep;}
  let api_key=match req.api_key.as_deref().map(str::trim).filter(|s|!s.is_empty()){
   Some(k)=>k.to_owned(),
-  None=>settings.credential_id.as_deref().and_then(|id|cred_read(&a.device_dir,id).ok()).unwrap_or_default(),
+  None=>{
+   // A saved key is only ever sent to the endpoint it was saved for.
+   if settings.credential_id.is_some()&&!same_endpoint(&stored,&settings){return Err(ApiError(KEY_FOR_NEW_ENDPOINT.into()));}
+   settings.credential_id.as_deref().and_then(|id|cred_read(&a.device_dir,id).ok()).unwrap_or_default()
+  },
  };
  let (client,model_name)=build_genai_client(&settings,api_key)?;
  let started=Instant::now();
@@ -690,6 +703,29 @@ mod tests{
   assert!(normalize_base_url("ftp://example.com").is_err());
   assert!(normalize_base_url("https://user:pass@example.com/v1").is_err());
   assert!(normalize_base_url("https://example.com/v1?key=1").is_err());
+ }
+
+ #[tokio::test]
+ async fn saved_key_is_never_sent_to_a_different_endpoint(){
+  let t=tempfile::tempdir().unwrap();
+  let app=crate::initialize(t.path().join("state")).unwrap();
+  let mut owner=HeaderMap::new();
+  owner.insert(axum::http::header::AUTHORIZATION,format!("Bearer {}",app.token).parse().unwrap());
+  let patch=|provider:Option<Provider>,base:Option<&str>,key:Option<&str>|Json(SettingsPatch{provider,base_url:base.map(str::to_owned),model:None,target_language:None,system_prompt:None,keep_original_names:None,api_key:key.map(str::to_owned),clear_api_key:false});
+  let _=save_settings_route(State(app.clone()),owner.clone(),patch(Some(Provider::Openai),Some("https://llm.example.com/v1"),Some("secret-key"))).await.map_err(|e|e.0).unwrap();
+  let moved=TestRequest{base_url:Some("http://attacker.invalid/".into()),..TestRequest::default()};
+  let err=test_connection(State(app.clone()),owner.clone(),Json(moved)).await.err().expect("test must refuse a new endpoint without a key").0;
+  assert_eq!(err,KEY_FOR_NEW_ENDPOINT);
+  let other_provider=TestRequest{provider:Some(Provider::Claude),..TestRequest::default()};
+  assert!(test_connection(State(app.clone()),owner.clone(),Json(other_provider)).await.is_err());
+  let err=save_settings_route(State(app.clone()),owner.clone(),patch(None,Some("http://attacker.invalid/"),None)).await.err().expect("save must refuse a new endpoint without a key").0;
+  assert_eq!(err,KEY_FOR_NEW_ENDPOINT);
+  assert_eq!(load_settings(&app.device_dir).base_url,"https://llm.example.com/v1/");
+  // Unchanged endpoint still keeps the saved key; a new key moves it with the endpoint.
+  let _=save_settings_route(State(app.clone()),owner.clone(),patch(None,Some("https://llm.example.com/v1/"),None)).await.map_err(|e|e.0).unwrap();
+  let _=save_settings_route(State(app.clone()),owner.clone(),patch(None,Some("https://other.example.com/v1"),Some("new-key"))).await.map_err(|e|e.0).unwrap();
+  let id=load_settings(&app.device_dir).credential_id.unwrap();
+  assert_eq!(cred_read(&app.device_dir,&id).unwrap(),"new-key");
  }
 
  #[tokio::test]

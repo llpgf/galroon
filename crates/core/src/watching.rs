@@ -244,6 +244,9 @@ fn tick<W:Watcher>(app:&App,stop:&AtomicBool,runtime:&mut Runtime<W>,options:&Op
   let folder=Path::new(&cfg.path).join("Dropped Game");std::fs::create_dir(&folder).unwrap();std::fs::write(folder.join("game.rar"),b"rar").unwrap();
   runtime.attached.get_mut(&cfg.id).unwrap().next_top_check=Instant::now()-Duration::from_secs(1);
   tick(&app,&stop,&mut runtime,&options,&mut attach::<notify::NullWatcher>).unwrap();
+  // The sweep found the folder. Hold the next sweep off so a late timestamp update
+  // (NTFS refreshes a parent's copy of a child's times lazily) cannot restart the quiet window.
+  runtime.attached.get_mut(&cfg.id).unwrap().next_top_check=Instant::now()+Duration::from_secs(3600);
   // Quiet window elapses -> drain both parent check and scoped recursive folder scan.
   app.db.lock().unwrap().execute("UPDATE source_watch SET last_event=0 WHERE root_id=?1",[&cfg.id]).unwrap();
   tick(&app,&stop,&mut runtime,&options,&mut attach::<notify::NullWatcher>).unwrap();
