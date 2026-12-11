@@ -80,7 +80,7 @@ fn local(a:&App,h:&HeaderMap)->Result<(),ApiError>{if authenticate(a,h)?.role!="
 fn origin_allowed(h:&HeaderMap,transport:Transport)->bool{
  let Some(origin)=h.get(header::ORIGIN).and_then(|v|v.to_str().ok())else{return false};let host=h.get(header::HOST).and_then(|v|v.to_str().ok()).unwrap_or("");
  if transport==Transport::Lan{return !host.is_empty()&&origin==format!("https://{host}");}
- (!host.is_empty()&&origin==format!("http://{host}"))||matches!(origin,"http://127.0.0.1:1420"|"http://localhost:1420"|"http://tauri.localhost"|"tauri://localhost")
+ (!host.is_empty()&&origin==format!("http://{host}"))||crate::APP_ORIGINS.contains(&origin)
 }
 pub async fn response_headers(request:Request,next:Next)->Response{
  let api=request.uri().path().starts_with("/api/");let mut response=next.run(request).await;let h=response.headers_mut();

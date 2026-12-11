@@ -140,11 +140,14 @@ pub fn initialize_with_device(dir:PathBuf,device_dir:&std::path::Path)->std::res
     issues::refresh(&*db.lock().map_err(|e|e.to_string())?)?;
     Ok(App{vndb_sync_task:Default::default(),vndb_sync_gate:Default::default(),bangumi_gate:Default::default(),updates:updates::Updates::load(device_dir),backup_schedule:backup_schedule::Schedule::load(device_dir),translation_batch:Default::default(),device,device_dir:device_dir.to_path_buf(),network,instance_id:db::id(),db,token,data_root:dir.clone(),state_dir:dir,process_lock:std::sync::Arc::new(lock),mutation_lock:Default::default(),login_gate:std::sync::Arc::new(tokio::sync::Semaphore::new(1)),relaunch:Default::default(),self_update_restart:Default::default(),protected_dirs:Default::default()})
 }
+/// WebView origins trusted on loopback. The Vite dev server (port 1420) is trusted only in debug builds.
+#[cfg(debug_assertions)]pub(crate) const APP_ORIGINS:&[&str]=&["http://tauri.localhost","tauri://localhost","http://localhost:1420","http://127.0.0.1:1420"];
+#[cfg(not(debug_assertions))]pub(crate) const APP_ORIGINS:&[&str]=&["http://tauri.localhost","tauri://localhost"];
 #[derive(Clone,Copy,Debug,PartialEq)]pub enum Transport{Loopback,Lan}
 pub fn router(app:App)->Router {router_for(app,Transport::Loopback)}
 pub fn router_for(app:App,transport:Transport)->Router {
     let origins=match transport{
-     Transport::Loopback=>AllowOrigin::list(["http://localhost:1420","http://127.0.0.1:1420","http://tauri.localhost","tauri://localhost"].into_iter().map(|s|s.parse().unwrap())),
+     Transport::Loopback=>AllowOrigin::list(APP_ORIGINS.iter().map(|s|s.parse().unwrap())),
      Transport::Lan=>AllowOrigin::predicate(|origin,request|request.headers.get(axum::http::header::HOST).and_then(|h|h.to_str().ok()).is_some_and(|host|origin.as_bytes()==format!("https://{host}").as_bytes()))
     };
     Router::new().route("/api/health",get(||async{Json(json!({"name":"Galroon","version":env!("CARGO_PKG_VERSION")}))}))

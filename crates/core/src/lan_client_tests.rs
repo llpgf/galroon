@@ -9,8 +9,8 @@ fn request(method:&str,path:&str)->ProxyRequest{ProxyRequest{method:method.into(
  let c=LanConnection::new("https://nas.local:14830".into(),format_spki_fingerprint(&[1;32]),"secret".into(),"library".into(),"device".into()).unwrap();
  for path in ["/api/../health","https://nas.local/api/health","//nas.local/api/health","/health","/api/%2e%2e/health","/api/x\\..\\health","/api/x#fragment","/api/%252e/x"]{assert!(validate_request(&c,&request("GET",path)).is_err(),"{path}");}
  assert!(validate_request(&c,&request("GET",&format!("/api/{}","x".repeat(2048)))).is_err());
- for method in ["DELETE","PUT","OPTIONS","get"]{assert!(validate_request(&c,&request(method,"/api/health")).is_err());}
- for method in ["GET","POST","HEAD"]{assert!(validate_request(&c,&request(method,"/api/health")).is_ok());}
+ for method in ["PUT","PATCH","OPTIONS","get","delete"]{assert!(validate_request(&c,&request(method,"/api/health")).is_err());}
+ for method in ["GET","POST","HEAD","DELETE"]{assert!(validate_request(&c,&request(method,"/api/health")).is_ok());}
  for field in ["library","device"]{let mut r=request("GET","/api/context");if field=="library"{r.library_id="other".into();}else{r.device_id="other".into();}assert!(validate_request(&c,&r).unwrap_err().starts_with("409"));}
  for raw in ["http://nas.local:123","https://8.8.8.8:123","https://127.0.0.1:123","https://[fe80::1]:123","https://bad_host:123","https://nas.local:0","https://user@nas.local:123","https://nas.local:123/path"]{assert!(endpoint(raw).is_err(),"{raw}");}
  for raw in ["https://192.168.1.2:14830","https://[fd00::1]:14830","https://nas-1.local:14830"]{assert_eq!(endpoint(raw).unwrap(),raw);}
@@ -71,11 +71,12 @@ fn conn(f:&Fixture,token:String,library_id:String,device_id:String)->LanConnecti
 #[tokio::test]async fn proxy_preserves_errors_headers_binary_and_never_retries_post(){
  let count=Arc::new(AtomicUsize::new(0));let calls=count.clone();
  let extra=Router::new().route("/api/test/{status}",post(move|axum::extract::Path(status):axum::extract::Path<u16>,r:Request<Body>|{let calls=calls.clone();async move{calls.fetch_add(1,Ordering::SeqCst);assert_eq!(r.headers()["x-galroon-library"],"library");assert_eq!(r.headers()["x-galroon-device"],"device");(StatusCode::from_u16(status).unwrap(),[("content-type","application/json"),("retry-after","7"),("x-galroon-library","library"),("x-galroon-device","device"),("set-cookie","do-not-forward")],r#"{ "code":"credential_invalid", "error":"untouched" }"#)}})).route("/api/binary",get(||async{([( "content-type","image/png")],vec![0u8,255,128,1])}));
- let f=fixture(extra).await;let c=Arc::new(conn(&f,"token".into(),"library".into(),"device".into()));
+ let f=fixture(extra.route("/api/removed",axum::routing::delete(||async{StatusCode::NO_CONTENT}))).await;let c=Arc::new(conn(&f,"token".into(),"library".into(),"device".into()));
  for status in [400,401,403,409,503]{let response=proxy(&c,request("POST",&format!("/api/test/{status}"))).await.unwrap();assert_eq!(response.status,status);assert_eq!(response.body,br#"{ "code":"credential_invalid", "error":"untouched" }"#);assert_eq!(response.headers.len(),4);assert_eq!(response.headers["retry-after"],"7");}
  for status in [400,401,403,409,503]{let result=http_proxy(c.clone(),request("POST",&format!("/api/test/{status}"))).await.unwrap();assert_eq!(result.credential_invalid,status==401);assert_eq!(result.response.status().as_u16(),status);assert_eq!(axum::body::to_bytes(result.response.into_body(),4096).await.unwrap().as_ref(),br#"{ "code":"credential_invalid", "error":"untouched" }"#);}
  assert_eq!(count.load(Ordering::SeqCst),10);let response=proxy(&c,request("GET","/api/binary")).await.unwrap();assert_eq!(response.body,[0,255,128,1]);
  assert!(proxy(&c,request("HEAD","/api/binary")).await.unwrap().body.is_empty());
+ assert_eq!(proxy(&c,request("DELETE","/api/removed")).await.unwrap().status,204);
 }
 #[tokio::test]async fn response_limits_include_chunked_bodies(){
  async fn large(axum::extract::Path(size):axum::extract::Path<usize>)->axum::response::Response{
