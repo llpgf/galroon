@@ -12,11 +12,17 @@ impl Collection {
 }
 #[derive(Clone,Deserialize,Serialize)]pub struct User{pub id:String,pub username:String,pub permissions:Vec<String>}
 #[derive(Deserialize)]struct Page<T>{results:Vec<T>,more:bool}
-pub struct Client{http:reqwest::Client,token:String,base:String}
+/// Same spacing as matching, browsing and metadata requests; local fixtures (`at`) use none.
+const VNDB_SPACING:std::time::Duration=std::time::Duration::from_millis(1600);
+pub struct Client{http:reqwest::Client,token:String,base:String,spacing:std::time::Duration}
 impl Client {
- pub fn new(token:String)->Result<Self>{Self::at(token,"https://api.vndb.org/kana".into())}
- pub(super) fn at(token:String,base:String)->Result<Self>{Ok(Self{http:reqwest::Client::builder().user_agent(concat!("Galroon/",env!("CARGO_PKG_VERSION"))).redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)).build().map_err(|_|Error("Cannot create VNDB connection".into()))?,token,base})}
+ pub fn new(token:String)->Result<Self>{Ok(Self{spacing:VNDB_SPACING,..Self::at(token,"https://api.vndb.org/kana".into())?})}
+ #[cfg(test)]pub(super) fn spacing(&self)->std::time::Duration{self.spacing}
+ /// A client for another endpoint; it does not wait on the live VNDB budget.
+ pub(super) fn at(token:String,base:String)->Result<Self>{Ok(Self{http:reqwest::Client::builder().user_agent(concat!("Galroon/",env!("CARGO_PKG_VERSION"))).redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)).build().map_err(|_|Error("Cannot create VNDB connection".into()))?,token,base,spacing:std::time::Duration::ZERO})}
  async fn send(&self,method:reqwest::Method,path:&str,body:Option<Value>)->Result<reqwest::Response>{
+  // Share the process-wide VNDB budget with matching and browsing, so automatic sync can't exceed it.
+  crate::vndb_rate::wait(self.spacing).await;
   let mut request=self.http.request(method,format!("{}{path}",self.base)).header("Authorization",format!("Token {}",self.token));if let Some(body)=body{request=request.json(&body);}
   let response=request.send().await.map_err(|_|Error("VNDB is unavailable. Retry sync later.".into()))?;
   match response.status().as_u16(){200..=299=>Ok(response),401|403=>Err(Error("VNDB authorization failed. Reconnect with listread and listwrite permissions.".into())),429=>Err(Error("VNDB rate limit reached. Retry sync later.".into())),code=>Err(Error(format!("VNDB request failed ({code}). Retry sync later.")))}

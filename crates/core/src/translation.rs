@@ -6,7 +6,7 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{collections::{HashMap,HashSet,VecDeque},fs,io::Write,path::{Path,PathBuf},sync::{atomic::{AtomicBool,Ordering},Arc,Mutex},time::{Duration,Instant}};
-use crate::{db,plans,ApiError,App};
+use crate::{db,plans,ApiError,App,LockExt};
 
 type R<T>=Result<T,String>;
 const DEFAULT_LANG:&str="zh-TW";
@@ -48,23 +48,44 @@ impl Default for StoredSettings{
 
 #[derive(Default,Clone,Debug,Serialize)]
 pub struct BatchStatus{
+ #[serde(skip)]generation:u64,
  pub running:bool,pub scope:String,pub total:usize,pub translated:usize,pub failed:usize,pub skipped:usize,
  pub current_title:Option<String>,pub last_error:Option<String>,pub started_at:Option<i64>,pub finished_at:Option<i64>,
 }
 #[derive(Default)]
 pub struct BatchRunner{state:Mutex<BatchStatus>,abort:Mutex<Vec<tokio::task::AbortHandle>>,stop_flag:Mutex<Option<Arc<AtomicBool>>>}
+// Lock order: state, then abort or stop_flag. Never take state while holding abort or stop_flag.
 impl BatchRunner{
- pub fn snapshot(&self)->BatchStatus{self.state.lock().unwrap().clone()}
+ pub fn snapshot(&self)->BatchStatus{self.state.lock_or_recover().clone()}
  pub fn cancel(&self)->bool{
-  if let Some(flag)=self.stop_flag.lock().unwrap().take(){flag.store(true,Ordering::SeqCst);}
-  let handles=std::mem::take(&mut *self.abort.lock().unwrap());
-  if !handles.is_empty(){
+  let flag=self.stop_flag.lock_or_recover().take();let had_flag=flag.is_some();
+  if let Some(flag)=flag{flag.store(true,Ordering::SeqCst);}
+  let handles=std::mem::take(&mut *self.abort.lock_or_recover());
+  if !handles.is_empty()||had_flag{
    for h in handles{h.abort();}
-   let mut s=self.state.lock().unwrap();s.running=false;s.current_title=None;s.finished_at=Some(db::now());
+   let mut s=self.state.lock_or_recover();s.running=false;s.current_title=None;s.finished_at=Some(db::now());
    true
   }else{false}
  }
+ /// Claim the runner in one critical section, so a double click can't start two worker sets.
+ fn reserve(&self,scope:&str,stop:&Arc<AtomicBool>)->Result<Reservation<'_>,ApiError>{
+  let mut s=self.state.lock_or_recover();
+  if s.running{return Err(ApiError("A batch translation is already running".into()));}
+  let generation=s.generation.wrapping_add(1);
+  *s=BatchStatus{generation,running:true,scope:scope.into(),started_at:Some(db::now()),..BatchStatus::default()};
+  self.abort.lock_or_recover().clear();*self.stop_flag.lock_or_recover()=Some(stop.clone());
+  Ok(Reservation{runner:self,generation,armed:true})
+ }
+ /// Finish the batch `generation` if it is still the current one; a stale worker must not end a newer batch.
+ fn finish(&self,generation:u64){
+  let mut s=self.state.lock_or_recover();if s.generation!=generation||!s.running{return;}
+  s.running=false;s.current_title=None;s.finished_at=Some(db::now());
+  self.abort.lock_or_recover().clear();*self.stop_flag.lock_or_recover()=None;
+ }
 }
+/// Releases a reserved runner if starting the batch fails before workers own it.
+struct Reservation<'a>{runner:&'a BatchRunner,generation:u64,armed:bool}
+impl Drop for Reservation<'_>{fn drop(&mut self){if self.armed{self.runner.finish(self.generation);}}}
 
 pub fn migrate(c:&Connection)->rusqlite::Result<()>{
  c.execute_batch("CREATE TABLE IF NOT EXISTS translations(target_kind TEXT NOT NULL CHECK(target_kind IN ('work','character')),target_id TEXT NOT NULL,target_lang TEXT NOT NULL,source_hash TEXT NOT NULL,translated_text TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(target_kind,target_id,target_lang));")
@@ -364,7 +385,7 @@ fn validate_id(id:&str)->R<&str>{let t=id.trim();if t.is_empty()||t.len()>128||t
 pub async fn get_settings(State(a):State<App>,h:HeaderMap)->crate::Result<Value>{
  require_writable(&a,&h)?;
  let settings=load_settings(&a.device_dir);
- let counts=count_translation_targets(&a.db.lock().unwrap(),&settings.target_language);
+ let counts=count_translation_targets(&a.db.lock_or_recover(),&settings.target_language);
  Ok(Json(settings_json(&a.device_dir,&settings,&counts)))
 }
 
@@ -415,7 +436,7 @@ pub async fn save_settings_route(State(a):State<App>,h:HeaderMap,Json(patch):Jso
   }
  }
  save_settings(&a.device_dir,&settings)?;
- let counts=count_translation_targets(&a.db.lock().unwrap(),&settings.target_language);
+ let counts=count_translation_targets(&a.db.lock_or_recover(),&settings.target_language);
  Ok(Json(settings_json(&a.device_dir,&settings,&counts)))
 }
 
@@ -465,7 +486,7 @@ async fn get_translation_inner(a:App,h:HeaderMap,kind:&str,id:String,q:GetQuery)
  let settings=load_settings(&a.device_dir);
  let lang=q.lang.as_deref().map(str::trim).filter(|s|!s.is_empty()).unwrap_or(&settings.target_language).to_owned();
  let configured=is_configured(&a.device_dir,&settings);
- let c=a.db.lock().unwrap();
+ let c=a.db.lock_or_recover();
  let current_hash=if kind=="work"{
   c.query_row("SELECT description FROM works WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional()?.map(|d|source_hash(&d))
  }else{q.source_hash.clone()};
@@ -496,13 +517,13 @@ async fn translate_one_inner(a:App,h:HeaderMap,kind:&str,id:String,req:Translate
  let source_text=if let Some(text)=req.source_text.filter(|s|!s.trim().is_empty()){
   text
  }else if kind=="work"{
-  a.db.lock().unwrap().query_row("SELECT description FROM works WHERE id=?1",[&id],|r|r.get::<_,String>(0)).optional()?.ok_or_else(||ApiError("Work not found".into()))?
+  a.db.lock_or_recover().query_row("SELECT description FROM works WHERE id=?1",[&id],|r|r.get::<_,String>(0)).optional()?.ok_or_else(||ApiError("Work not found".into()))?
  }else{
   return Err(ApiError("source_text is required for character translation".into()));
  };
  let shash=source_hash(&source_text);
  if !req.force{
-  let cached=a.db.lock().unwrap().query_row(
+  let cached=a.db.lock_or_recover().query_row(
    "SELECT target_lang,source_hash,translated_text,provider,model,updated FROM translations WHERE target_kind=?1 AND target_id=?2 AND target_lang=?3 AND source_hash=?4",
    params![kind,&id,&settings.target_language,&shash],
    |r|Ok(json!({"target_kind":kind,"target_id":&id,"target_lang":r.get::<_,String>(0)?,"source_hash":r.get::<_,String>(1)?,"translated_text":r.get::<_,String>(2)?,"provider":r.get::<_,String>(3)?,"model":r.get::<_,String>(4)?,"updated":r.get::<_,i64>(5)?,"stale":false,"cached":true})),
@@ -510,13 +531,13 @@ async fn translate_one_inner(a:App,h:HeaderMap,kind:&str,id:String,req:Translate
   if let Some(hit)=cached{return Ok(Json(json!({"configured":true,"target_language":settings.target_language,"translation":hit})));}
  }
  let glossary=if settings.keep_original_names{
-  let c=a.db.lock().unwrap();
+  let c=a.db.lock_or_recover();
   if kind=="work"{work_glossary_from_db(&c,&id)}else{character_glossary_from_db(&c,&id)}
  }else{Vec::new()};
  let (translated,model_name)=execute_llm_translation(&a.device_dir,&settings,&source_text,&glossary).await?;
  let now=db::now();
  {
-  let c=a.db.lock().unwrap();
+  let c=a.db.lock_or_recover();
   c.execute(
    "INSERT INTO translations(target_kind,target_id,target_lang,source_hash,translated_text,provider,model,updated) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) \
     ON CONFLICT(target_kind,target_id,target_lang) DO UPDATE SET source_hash=excluded.source_hash,translated_text=excluded.translated_text,provider=excluded.provider,model=excluded.model,updated=excluded.updated",
@@ -542,7 +563,7 @@ async fn delete_translation_inner(a:App,h:HeaderMap,kind:&str,id:String,q:Delete
  let kind=validate_kind(kind)?;let id=validate_id(&id)?;
  let settings=load_settings(&a.device_dir);
  let lang=q.lang.as_deref().map(str::trim).filter(|s|!s.is_empty()).unwrap_or(&settings.target_language);
- let c=a.db.lock().unwrap();
+ let c=a.db.lock_or_recover();
  let deleted=c.execute("DELETE FROM translations WHERE target_kind=?1 AND target_id=?2 AND target_lang=?3",params![kind,id,lang])?;
  if deleted>0{let _=crate::catalog_changes::bump(&c);}
  Ok(Json(json!({"deleted":deleted>0})))
@@ -574,12 +595,10 @@ pub async fn start_batch(State(a):State<App>,h:HeaderMap,Json(req):Json<BatchReq
  let scope=match req.scope.trim(){""|"works"=>"works","characters"=>"characters","all"=>"all",_=>return Err(ApiError("Invalid batch scope (must be works, characters, or all)".into()))};
  let settings=load_settings(&a.device_dir);
  if !is_configured(&a.device_dir,&settings){return Err(ApiError("Configure an LLM provider and API key first".into()));}
- {
-  let s=a.translation_batch.state.lock().unwrap();
-  if s.running{return Err(ApiError("A batch translation is already running".into()));}
- }
+ let stop_flag=Arc::new(AtomicBool::new(false));
+ let mut reservation=a.translation_batch.reserve(scope,&stop_flag)?;let generation=reservation.generation;
  let items:Vec<BatchItem>={
-  let c=a.db.lock().unwrap();
+  let c=a.db.lock_or_recover();
   let mut list=Vec::new();
   if matches!(scope,"works"|"all"){
    let mut stmt=c.prepare("SELECT w.id,w.title,w.description,t.source_hash FROM works w LEFT JOIN translations t ON t.target_kind='work' AND t.target_id=w.id AND t.target_lang=?1 WHERE w.merged_into IS NULL AND trim(w.description)!='' ORDER BY w.title")?;
@@ -609,16 +628,11 @@ pub async fn start_batch(State(a):State<App>,h:HeaderMap,Json(req):Json<BatchReq
   list
  };
  let total=items.len();
- {
-  let mut s=a.translation_batch.state.lock().unwrap();
-  *s=BatchStatus{running:total>0,scope:scope.into(),total,translated:0,failed:0,skipped:0,current_title:None,last_error:None,started_at:Some(db::now()),finished_at:if total==0{Some(db::now())}else{None}};
- }
- if total==0{return Ok(Json(serde_json::to_value(a.translation_batch.snapshot()).unwrap()));}
+ {let mut s=a.translation_batch.state.lock_or_recover();if s.generation==generation{s.total=total;}}
+ if total==0||stop_flag.load(Ordering::SeqCst){drop(reservation);return Ok(Json(serde_json::to_value(a.translation_batch.snapshot()).unwrap()));}
  let queue=Arc::new(Mutex::new(VecDeque::from(items)));
- let stop_flag=Arc::new(AtomicBool::new(false));
  let remaining_workers=Arc::new(Mutex::new(BATCH_CONCURRENCY.min(total)));
  let worker_count=BATCH_CONCURRENCY.min(total);
- *a.translation_batch.stop_flag.lock().unwrap()=Some(stop_flag.clone());
  let mut handles=Vec::with_capacity(worker_count);
  for _ in 0..worker_count{
   let app=a.clone();
@@ -630,37 +644,35 @@ pub async fn start_batch(State(a):State<App>,h:HeaderMap,Json(req):Json<BatchReq
   let handle=tokio::spawn(async move{
    loop{
     if flag.load(Ordering::SeqCst){break;}
-    let item=q.lock().unwrap().pop_front();
+    let item=q.lock_or_recover().pop_front();
     let Some(item)=item else{break;};
-    {runner.state.lock().unwrap().current_title=Some(item.title.clone());}
+    {runner.state.lock_or_recover().current_title=Some(item.title.clone());}
     let shash=source_hash(&item.desc);
     match execute_llm_translation(&app.device_dir,&cfg,&item.desc,&item.glossary).await{
      Ok((translated,model_name))=>{
       if flag.load(Ordering::SeqCst){break;}
       let now=db::now();
       let saved={
-       let c=app.db.lock().unwrap();
+       let c=app.db.lock_or_recover();
        let res=c.execute("INSERT INTO translations(target_kind,target_id,target_lang,source_hash,translated_text,provider,model,updated) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(target_kind,target_id,target_lang) DO UPDATE SET source_hash=excluded.source_hash,translated_text=excluded.translated_text,provider=excluded.provider,model=excluded.model,updated=excluded.updated",params![item.kind,&item.id,&cfg.target_language,&shash,&translated,cfg.provider.as_str(),&model_name,now]);
        if res.is_ok(){let _=crate::catalog_changes::bump(&c);}
        res
       };
-      let mut s=runner.state.lock().unwrap();
+      let mut s=runner.state.lock_or_recover();
       match saved{Ok(_)=>s.translated+=1,Err(e)=>{s.failed+=1;s.last_error=Some(e.to_string());}}
      }
-     Err(e)=>{let mut s=runner.state.lock().unwrap();s.failed+=1;s.last_error=Some(e);}
+     Err(e)=>{let mut s=runner.state.lock_or_recover();s.failed+=1;s.last_error=Some(e);}
     }
     tokio::time::sleep(Duration::from_millis(BATCH_PACING_MS)).await;
    }
-   let last={let mut r=rem.lock().unwrap();*r=r.saturating_sub(1);*r==0};
-   if last{
-    let mut s=runner.state.lock().unwrap();s.running=false;s.current_title=None;s.finished_at=Some(db::now());
-    runner.abort.lock().unwrap().clear();
-    *runner.stop_flag.lock().unwrap()=None;
-   }
+   let last={let mut r=rem.lock_or_recover();*r=r.saturating_sub(1);*r==0};
+   if last{runner.finish(generation);}
   });
   handles.push(handle.abort_handle());
  }
- *a.translation_batch.abort.lock().unwrap()=handles;
+ // Workers own the batch now. Register their handles only if it is still this batch, so cancel reaches them.
+ reservation.armed=false;
+ {let s=a.translation_batch.state.lock_or_recover();if s.generation==generation&&s.running{*a.translation_batch.abort.lock_or_recover()=handles;}else{for h in handles{h.abort();}}}
  Ok(Json(serde_json::to_value(a.translation_batch.snapshot()).unwrap()))
 }
 
@@ -693,6 +705,36 @@ mod tests{
   let addr=listener.local_addr().unwrap();
   let task=tokio::spawn(async move{axum::serve(listener,app).await.unwrap()});
   (format!("http://{addr}"),task)
+ }
+
+ #[test]
+ fn batch_reservation_is_exclusive_released_on_failure_and_ignores_stale_workers(){
+  let runner=BatchRunner::default();let flag=Arc::new(AtomicBool::new(false));
+  let first=runner.reserve("works",&flag).map_err(|e|e.0).unwrap();
+  assert!(runner.reserve("works",&flag).is_err());assert!(runner.snapshot().running);
+  drop(first);assert!(!runner.snapshot().running);
+  let mut old=runner.reserve("works",&flag).map_err(|e|e.0).unwrap();old.armed=false;let stale=old.generation;drop(old);
+  assert!(runner.cancel());assert!(flag.load(Ordering::SeqCst));
+  let mut current=runner.reserve("all",&Arc::new(AtomicBool::new(false))).map_err(|e|e.0).unwrap();current.armed=false;drop(current);
+  runner.finish(stale);assert!(runner.snapshot().running,"a stale worker must not end a newer batch");
+ }
+
+ #[tokio::test(flavor="multi_thread",worker_threads=4)]
+ async fn concurrent_batch_starts_run_one_worker_set_that_cancel_stops(){
+  // A provider that accepts connections and never answers keeps the batch running.
+  let silent=std::net::TcpListener::bind("127.0.0.1:0").unwrap();let base=format!("http://{}/v1/",silent.local_addr().unwrap());
+  let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();
+  save_settings(&app.device_dir,&StoredSettings{base_url:base,model:"gpt-test".into(),..StoredSettings::default()}).unwrap();
+  app.db.lock().unwrap().execute("INSERT INTO works(id,title,original_title,description) VALUES('w1','Summer','Summer','Hello'),('w2','Winter','Winter','Cold')",[]).unwrap();
+  let mut owner=HeaderMap::new();owner.insert(axum::http::header::AUTHORIZATION,format!("Bearer {}",app.token).parse().unwrap());
+  let gate=Arc::new(tokio::sync::Barrier::new(8));let mut calls=Vec::new();
+  for _ in 0..8{let(app,owner,gate)=(app.clone(),owner.clone(),gate.clone());calls.push(tokio::spawn(async move{gate.wait().await;start_batch(State(app),owner,Json(BatchRequest::default())).await.is_ok()}));}
+  let mut started=0;for call in calls{if call.await.unwrap(){started+=1;}}
+  assert_eq!(started,1,"only one of the simultaneous starts may run");
+  assert!(app.translation_batch.snapshot().running);assert_eq!(app.translation_batch.abort.lock().unwrap().len(),2);
+  let cancelled=cancel_batch(State(app.clone()),owner.clone()).await.map_err(|e|e.0).unwrap().0;
+  assert_eq!(cancelled["cancelled"],true);assert!(!app.translation_batch.snapshot().running);assert!(app.translation_batch.abort.lock().unwrap().is_empty());
+  assert!(start_batch(State(app.clone()),owner.clone(),Json(BatchRequest::default())).await.is_ok());app.translation_batch.cancel();
  }
 
  #[test]

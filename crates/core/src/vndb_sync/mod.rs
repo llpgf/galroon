@@ -5,6 +5,7 @@ pub(crate) mod store;
 #[cfg(test)] mod tests;
 pub use store::migrate;
 use axum::{extract::State,http::HeaderMap,Json};
+use crate::LockExt;
 use rusqlite::{params,OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Value,json};
@@ -17,10 +18,10 @@ impl From<serde_json::Error> for Error {fn from(e:serde_json::Error)->Self{Self(
 impl From<Error> for ApiError {fn from(e:Error)->Self{Self(e.0)}}
 type Result<T>=std::result::Result<T,Error>;
 fn writable(a:&App,h:&HeaderMap)->std::result::Result<(),ApiError>{if crate::access::authenticate(a,h)?.role=="web"{return Err(ApiError("Desktop access required".into()));}Ok(())}
-fn connected(a:&App)->Result<Account>{store::account(&a.db.lock().unwrap())?.ok_or_else(||Error("Connect a VNDB account first".into()))}
+fn connected(a:&App)->Result<Account>{store::account(&a.db.lock_or_recover())?.ok_or_else(||Error("Connect a VNDB account first".into()))}
 fn client(a:&App,account:&Account)->Result<remote::Client>{remote::Client::new(credentials::read(&a.device_dir,&account.credential)?)}
 fn state(a:&App)->Result<Value> {
-    let c=a.db.lock().unwrap();let account=store::account(&c)?;
+    let c=a.db.lock_or_recover();let account=store::account(&c)?;
     let rows=store::rows(&c,account.as_ref().map_or("full",|a|a.mode.as_str()))?;
     Ok(json!({"account":account.as_ref().map(|a|json!({"user":a.user,"mode":a.mode,"automatic":a.automatic,"initialized":a.initialized,"last_sync":a.last_sync,"error":a.error})),"preview":account.as_ref().map(|a|&a.preview),"rows":rows,"results":account.as_ref().map(|a|&a.results),"running":a.vndb_sync_gate.try_lock().is_err()}))
 }
@@ -30,11 +31,11 @@ pub async fn connect(State(a):State<App>,h:HeaderMap,Json(input):Json<Connect>)-
     writable(&a,&h)?;let _gate=a.vndb_sync_gate.try_lock().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
     let token=input.token.trim();if token.is_empty()||token.len()>4096{return Err(ApiError("Enter a valid VNDB personal token".into()));}
     let user=remote::Client::new(token.into())?.me().await?;
-    let old=store::account(&a.db.lock().unwrap())?;
+    let old=store::account(&a.db.lock_or_recover())?;
     if old.as_ref().is_some_and(|old|old.user.id!=user.id){return Err(ApiError("Disconnect the current VNDB account before switching accounts".into()));}
     let credential=crate::db::id();credentials::write(&a.device_dir,&credential,token)?;
     let saved=(||->Result<()>{
-        let mut c=a.db.lock().unwrap();let tx=c.transaction()?;
+        let mut c=a.db.lock_or_recover();let tx=c.transaction()?;
         let account=if let Some(old)=&old{Account{user,credential:credential.clone(),error:String::new(),..old.clone()}}else{
             tx.execute("UPDATE vndb_sync_links SET base_status=NULL,base_rating=NULL",[])?;
             tx.execute("DELETE FROM vndb_sync_remote",[])?;tx.execute("DELETE FROM vndb_sync_ignored",[])?;
@@ -47,8 +48,8 @@ pub async fn connect(State(a):State<App>,h:HeaderMap,Json(input):Json<Connect>)-
 }
 pub async fn disconnect(State(a):State<App>,h:HeaderMap)->crate::Result<Value>{
     writable(&a,&h)?;let _gate=a.vndb_sync_gate.try_lock().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
-    if let Some(account)=store::account(&a.db.lock().unwrap())?{credentials::delete(&a.device_dir,&account.credential)?;}
-    let mut c=a.db.lock().unwrap();let tx=c.transaction()?;
+    if let Some(account)=store::account(&a.db.lock_or_recover())?{credentials::delete(&a.device_dir,&account.credential)?;}
+    let mut c=a.db.lock_or_recover();let tx=c.transaction()?;
     tx.execute("DELETE FROM settings WHERE key='vndb_sync.account'",[])?;tx.execute("DELETE FROM vndb_sync_remote",[])?;tx.execute("DELETE FROM vndb_sync_ignored",[])?;tx.execute("UPDATE vndb_sync_links SET base_status=NULL,base_rating=NULL",[])?;tx.commit()?;drop(c);
     Ok(Json(state(&a)?))
 }
@@ -57,16 +58,16 @@ pub async fn settings(State(a):State<App>,h:HeaderMap,Json(input):Json<Settings>
     writable(&a,&h)?;let _gate=a.vndb_sync_gate.try_lock().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
     if !["full","existing"].contains(&input.mode.as_str()){return Err(ApiError("Invalid VNDB import mode".into()));}
     let mut account=connected(&a)?;if input.automatic&&!account.initialized{return Err(ApiError("Review the first sync before enabling automatic sync".into()));}
-    account.mode=input.mode;account.automatic=input.automatic;account.preview.clear();store::save_account(&a.db.lock().unwrap(),&account)?;Ok(Json(state(&a)?))
+    account.mode=input.mode;account.automatic=input.automatic;account.preview.clear();store::save_account(&a.db.lock_or_recover(),&account)?;Ok(Json(state(&a)?))
 }
 async fn fetch(a:&App,account:&mut Account,client:&remote::Client)->Result<()> {
     let rows=client.collections(&account.user.id).await?;
-    let mut c=a.db.lock().unwrap();let tx=c.transaction()?;store::replace_remote(&tx,&rows)?;
+    let mut c=a.db.lock_or_recover();let tx=c.transaction()?;store::replace_remote(&tx,&rows)?;
     account.preview=crate::db::id();account.error.clear();store::save_account(&tx,account)?;tx.commit()?;Ok(())
 }
 pub async fn preview(State(a):State<App>,h:HeaderMap)->crate::Result<Value>{
     writable(&a,&h)?;let gate=a.vndb_sync_gate.clone().try_lock_owned().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
-    let mut account=connected(&a)?;let client=client(&a,&account)?;account.preview.clear();account.results.clear();account.error.clear();store::save_account(&a.db.lock().unwrap(),&account)?;
+    let mut account=connected(&a)?;let client=client(&a,&account)?;account.preview.clear();account.results.clear();account.error.clear();store::save_account(&a.db.lock_or_recover(),&account)?;
     let response=state(&a)?;
     background(a,account,client,gate,None);
     Ok(Json(response))
@@ -74,12 +75,12 @@ pub async fn preview(State(a):State<App>,h:HeaderMap)->crate::Result<Value>{
 #[derive(Clone,Deserialize)]#[serde(deny_unknown_fields)]pub struct Choice{subject_id:i64,field:String,fingerprint:String,action:String,work_id:Option<String>}
 #[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct Apply{preview:String,choices:Vec<Choice>}
 async fn apply_choice(a:&App,account:&Account,client:&remote::Client,choice:&Choice)->Result<()> {
-    let row=store::current(&a.db.lock().unwrap(),&account.mode,choice.subject_id,&choice.field,&choice.fingerprint)?;
+    let row=store::current(&a.db.lock_or_recover(),&account.mode,choice.subject_id,&choice.field,&choice.fingerprint)?;
     if !["local","remote","import","skip","match","same"].contains(&choice.action.as_str()){return Err(Error("Invalid VNDB sync action".into()));}
     if row.kind=="hidden"{return Err(Error("Restore this hidden card before syncing".into()));}
     if choice.action=="skip"{
         if row.work_id.is_some(){return Err(Error("Only unlinked subjects can be ignored".into()));}
-        a.db.lock().unwrap().execute("INSERT OR IGNORE INTO vndb_sync_ignored VALUES(?1)",[choice.subject_id])?;return Ok(());
+        a.db.lock_or_recover().execute("INSERT OR IGNORE INTO vndb_sync_ignored VALUES(?1)",[choice.subject_id])?;return Ok(());
     }
     // Check the selected remote field again before applying a reviewed choice. VNDB has no CAS API.
     let collection=client.collection(&account.user.id,row.subject_id).await?;
@@ -89,14 +90,14 @@ async fn apply_choice(a:&App,account:&Account,client:&remote::Client,choice:&Cho
         let status=row.local.ok_or_else(||Error("Link a local work before uploading".into()))?;
         if row.field=="status"&&status==0&&actual.is_none(){return Err(Error("No VNDB status to clear".into()));}
         let subject=if actual.is_none(){Some(client.subject(row.subject_id).await?)}else{None};
-        store::current(&a.db.lock().unwrap(),&account.mode,choice.subject_id,&choice.field,&choice.fingerprint)?;
+        store::current(&a.db.lock_or_recover(),&account.mode,choice.subject_id,&choice.field,&choice.fingerprint)?;
         client.set_value(row.subject_id,&row.field,status).await?;
         // A local edit during HTTP remains pending against the status actually uploaded.
-        let mut c=a.db.lock().unwrap();let tx=c.transaction()?;
+        let mut c=a.db.lock_or_recover();let tx=c.transaction()?;
         if let Some(subject)=subject{tx.execute("INSERT INTO vndb_sync_remote(subject_id,status,rating,subject) VALUES(?1,0,0,?2) ON CONFLICT(subject_id) DO NOTHING",params![row.subject_id,serde_json::to_string(&subject)?])?;}
         store::baseline(&tx,row.subject_id,&row.field,status)?;tx.commit()?;return Ok(());
     }
-    let mut c=a.db.lock().unwrap();let tx=c.transaction()?;
+    let mut c=a.db.lock_or_recover();let tx=c.transaction()?;
     let row=store::current(&tx,&account.mode,choice.subject_id,&choice.field,&choice.fingerprint)?;
     match choice.action.as_str(){
         "import"=>{if row.work_id.is_some(){return Err(Error("This subject already has a local card".into()));}store::import(&tx,row.subject_id)?;},
@@ -128,13 +129,13 @@ async fn apply_choices(a:&App,account:&mut Account,client:&remote::Client,choice
 
     let error=results.iter().find_map(|r|r["error"].as_str());account.error=error.unwrap_or("").into();
     if error.is_none(){account.initialized=true;account.last_sync=Some(crate::db::now());}
-    account.results=results.clone();store::save_account(&a.db.lock().unwrap(),account)?;Ok(results)
+    account.results=results.clone();store::save_account(&a.db.lock_or_recover(),account)?;Ok(results)
 }
 pub async fn apply(State(a):State<App>,h:HeaderMap,Json(input):Json<Apply>)->crate::Result<Value>{
     writable(&a,&h)?;let gate=a.vndb_sync_gate.clone().try_lock_owned().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
     let mut account=connected(&a)?;
     if input.preview.is_empty()||input.preview!=account.preview{return Err(ApiError("VNDB preview expired. Preview again.".into()));}
-    let client=client(&a,&account)?;account.results.clear();account.error.clear();store::save_account(&a.db.lock().unwrap(),&account)?;
+    let client=client(&a,&account)?;account.results.clear();account.error.clear();store::save_account(&a.db.lock_or_recover(),&account)?;
     let response=state(&a)?;
     background(a,account,client,gate,Some(input.choices));
     Ok(Json(response))
@@ -148,7 +149,7 @@ pub async fn link(State(a):State<App>,h:HeaderMap,Json(input):Json<Link>)->crate
     writable(&a,&h)?;let _gate=a.vndb_sync_gate.try_lock().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
     let account=connected(&a)?;
     let subject=if input.subject.trim().is_empty(){None}else{Some(client(&a,&account)?.subject(subject_id(&input.subject)?).await?)};
-    let mut c=a.db.lock().unwrap();let tx=c.transaction()?;
+    let mut c=a.db.lock_or_recover();let tx=c.transaction()?;
     let revision:i64=tx.query_row("SELECT revision FROM works WHERE id=?1 AND merged_into IS NULL",[&input.work_id],|r|r.get(0))?;
     if revision!=input.revision{return Err(ApiError("This work changed. Reload before editing.".into()));}
     if let Some(subject)=&subject {
@@ -169,14 +170,14 @@ pub async fn link(State(a):State<App>,h:HeaderMap,Json(input):Json<Link>)->crate
 #[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct Hide{work_id:String,hidden:bool}
 pub async fn hide(State(a):State<App>,h:HeaderMap,Json(input):Json<Hide>)->crate::Result<Value>{
     writable(&a,&h)?;let _gate=a.vndb_sync_gate.try_lock().map_err(|_|ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
-    let mut c=a.db.lock().unwrap();let tx=c.transaction()?;
+    let mut c=a.db.lock_or_recover();let tx=c.transaction()?;
     if input.hidden&&tx.query_row("SELECT EXISTS(SELECT 1 FROM resource_bindings b JOIN resource_files rf ON rf.resource_id=b.resource_id WHERE b.work_id=?1)",[&input.work_id],|r|r.get::<_,bool>(0))?{return Err(ApiError("Only cards without local resources can be hidden here".into()));}
     if tx.execute("UPDATE vndb_sync_links SET hidden=?2 WHERE work_id=?1",params![input.work_id,input.hidden])?!=1{return Err(ApiError("Work is not linked to VNDB".into()));}
     tx.execute("UPDATE works SET revision=revision+1 WHERE id=?1",[&input.work_id])?;tx.commit()?;drop(c);Ok(Json(state(&a)?))
 }
 
 pub struct Worker{task:tokio::task::JoinHandle<()>,manual:std::sync::Arc<std::sync::Mutex<Option<tokio::task::AbortHandle>>>}
-impl Worker{pub fn request_stop(&self){self.task.abort();if let Some(task)=self.manual.lock().unwrap().take(){task.abort();}}}
+impl Worker{pub fn request_stop(&self){self.task.abort();if let Some(task)=self.manual.lock_or_recover().take(){task.abort();}}}
 impl Drop for Worker{fn drop(&mut self){self.request_stop();}}
 fn automatic_choices(rows:Vec<Row>)->Vec<Choice>{rows.into_iter().filter_map(|row|{
     let action=match row.kind.as_str(){"import"=>"import","pull"=>"remote","push"=>"local","same" if row.base!=row.local=>"same",_=>return None};
@@ -187,7 +188,7 @@ async fn sync(a:&App)->Result<()> {
 }
 async fn sync_client(a:&App,client:&remote::Client)->Result<()> {
     let mut account=connected(a)?;fetch(a,&mut account,client).await?;
-    let rows=store::rows(&a.db.lock().unwrap(),&account.mode)?;
+    let rows=store::rows(&a.db.lock_or_recover(),&account.mode)?;
     apply_choices(a,&mut account,&client,&automatic_choices(rows)).await?;Ok(())
 }
 pub fn start(a:App)->Worker{
@@ -196,11 +197,11 @@ pub fn start(a:App)->Worker{
         let mut next=0;
         loop{
             if let Ok(_gate)=a.vndb_sync_gate.try_lock(){
-                let account=store::account(&a.db.lock().unwrap()).ok().flatten();
+                let account=store::account(&a.db.lock_or_recover()).ok().flatten();
                 if let Some(account)=account.filter(|a|a.automatic&&a.initialized){
-                    let dirty=store::rows(&a.db.lock().unwrap(),&account.mode).unwrap_or_default().iter().any(|r|r.kind=="push");
+                    let dirty=store::rows(&a.db.lock_or_recover(),&account.mode).unwrap_or_default().iter().any(|r|r.kind=="push");
                     if crate::db::now()>=next||(dirty&&account.error.is_empty()) {
-                        if let Err(error)=sync(&a).await{if let Ok(mut current)=connected(&a){current.error=error.0;let _=store::save_account(&a.db.lock().unwrap(),&current);}}
+                        if let Err(error)=sync(&a).await{if let Ok(mut current)=connected(&a){current.error=error.0;let _=store::save_account(&a.db.lock_or_recover(),&current);}}
                         next=crate::db::now()+300;
                     }
                 }
@@ -214,11 +215,11 @@ pub fn start(a:App)->Worker{
 pub async fn rating(State(a):State<App>,h:HeaderMap,Json(input):Json<Rating>)->crate::Result<Value>{
  writable(&a,&h)?;remote::patch("rating",input.rating.unwrap_or(0))?;
  if input.rating==Some(0){return Err(ApiError("Use null to clear a rating".into()));}
- let c=a.db.lock().unwrap();if c.execute("UPDATE works SET personal_rating=?3,revision=revision+1 WHERE id=?1 AND revision=?2 AND merged_into IS NULL",params![input.work_id,input.revision,input.rating])?!=1{return Err(ApiError("This work changed. Reload before editing.".into()));}Ok(Json(json!({"ok":true})))
+ let c=a.db.lock_or_recover();if c.execute("UPDATE works SET personal_rating=?3,revision=revision+1 WHERE id=?1 AND revision=?2 AND merged_into IS NULL",params![input.work_id,input.revision,input.rating])?!=1{return Err(ApiError("This work changed. Reload before editing.".into()));}Ok(Json(json!({"ok":true})))
 }
 
 // Requests return immediately; the owned gate keeps account mutations serialized until completion.
 fn background(a:App,mut account:Account,client:remote::Client,gate:tokio::sync::OwnedMutexGuard<()>,choices:Option<Vec<Choice>>){
- let manual=a.vndb_sync_task.clone();let task=tokio::spawn(async move{let _gate=gate;let result=match choices{Some(choices)=>apply_choices(&a,&mut account,&client,&choices).await.map(|_|()),None=>fetch(&a,&mut account,&client).await};if let Err(error)=result{account.error=error.0;let _=store::save_account(&a.db.lock().unwrap(),&account);}});
- *manual.lock().unwrap()=Some(task.abort_handle());
+ let manual=a.vndb_sync_task.clone();let task=tokio::spawn(async move{let _gate=gate;let result=match choices{Some(choices)=>apply_choices(&a,&mut account,&client,&choices).await.map(|_|()),None=>fetch(&a,&mut account,&client).await};if let Err(error)=result{account.error=error.0;let _=store::save_account(&a.db.lock_or_recover(),&account);}});
+ *manual.lock_or_recover()=Some(task.abort_handle());
 }

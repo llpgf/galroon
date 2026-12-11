@@ -1,5 +1,6 @@
 //! Single local owner, revocable desktop credentials, and browser cookies.
 use crate::{App,ApiError,db::{self,Db}};
+use crate::LockExt;
 use argon2::{Argon2,PasswordHash,PasswordHasher,PasswordVerifier,password_hash::SaltString};
 use axum::{extract::{State,Path,Request},http::{HeaderMap,StatusCode,header},middleware::Next,response::{Response,IntoResponse},Json};
 use rusqlite::{Connection,OptionalExtension,params};
@@ -46,14 +47,16 @@ fn budget_from(c:&Connection,kind:&str,source:IpAddr)->R<()>{
  let now=db::now();sql(c.execute("DELETE FROM access_attempts WHERE started<=?1-60",[now]))?;
  let source=normalize_source(source);let mut keys=vec![(format!("{kind}:ip:{source}"),10)];
  if let IpAddr::V6(ip)=source{let prefix=u128::from(ip)>>64;keys.push((format!("{kind}:v6-64:{prefix:016x}"),30));}
- keys.push((format!("{kind}:global"),100));
+ // The LAN-wide tier exists to slow distributed guessing; loopback (the owner's own machine) keeps its
+ // per-source limit but neither counts toward nor is blocked by it, so LAN floods can't lock the owner out.
+ let local=source.is_loopback();if !local{keys.push((format!("{kind}:global"),100));}
  // Reject new sources at capacity instead of evicting live budgets (which would allow rotation to reset them).
  let records:i64=sql(c.query_row("SELECT count(*) FROM access_attempts WHERE kind NOT LIKE '%:global'",[],|r|r.get(0)))?;let mut missing=0;
  for (key,limit) in &keys{let count:Option<i64>=sql(c.query_row("SELECT count FROM access_attempts WHERE kind=?1",[key],|r|r.get(0)).optional())?;
   if count.unwrap_or(0)>=*limit{return Err("Too many attempts. Wait one minute and try again.".into());}
   if count.is_none()&&!key.ends_with(":global"){missing+=1;}
  }
- if records+missing>SOURCE_RECORD_CAP{return Err("Too many attempt sources. Wait one minute and try again.".into());}
+ if !local&&records+missing>SOURCE_RECORD_CAP{return Err("Too many attempt sources. Wait one minute and try again.".into());}
  for (key,_) in keys{sql(c.execute("INSERT INTO access_attempts(kind,started,count) VALUES(?1,?2,1) ON CONFLICT(kind) DO UPDATE SET count=count+1",params![key,now]))?;}Ok(())
 }
 #[cfg(test)]fn budget(c:&Connection,kind:&str)->R<()>{budget_from(c,kind,Ipv4Addr::LOCALHOST.into())}
@@ -79,7 +82,7 @@ fn local(a:&App,h:&HeaderMap)->Result<(),ApiError>{if authenticate(a,h)?.role!="
 fn origin_allowed(h:&HeaderMap,transport:Transport)->bool{
  let Some(origin)=h.get(header::ORIGIN).and_then(|v|v.to_str().ok())else{return false};let host=h.get(header::HOST).and_then(|v|v.to_str().ok()).unwrap_or("");
  if transport==Transport::Lan{return !host.is_empty()&&origin==format!("https://{host}");}
- (!host.is_empty()&&origin==format!("http://{host}"))||matches!(origin,"http://127.0.0.1:1420"|"http://localhost:1420"|"http://tauri.localhost"|"tauri://localhost")
+ (!host.is_empty()&&origin==format!("http://{host}"))||crate::APP_ORIGINS.contains(&origin)
 }
 pub async fn response_headers(request:Request,next:Next)->Response{
  let api=request.uri().path().starts_with("/api/");let mut response=next.run(request).await;let h=response.headers_mut();
@@ -109,13 +112,16 @@ pub async fn guard(State(a):State<App>,mut request:Request,next:Next)->Response{
   if !origin_allowed(request.headers(),transport){return (StatusCode::FORBIDDEN,Json(json!({"error":"Origin not allowed"}))).into_response();}return next.run(request).await;}
  let web;
  let route=request.extensions().get::<axum::extract::MatchedPath>().map(|v|v.as_str()).unwrap_or("").to_owned();
- match authenticate(&a,request.headers()){
+ // Session and library lookups wait on the shared connection; do it on a blocking thread so a busy
+ // database can't occupy every async worker (and stall /api/health and shutdown).
+ let(identity,library)={let(app,headers)=(a.clone(),request.headers().clone());match tokio::task::spawn_blocking(move||{let who=authenticate(&app,&headers);let library=crate::context::library(&app.db.lock_or_recover()).map_err(|e|e.to_string());(who,library)}).await{Ok(v)=>v,Err(e)=>return ApiError(e.to_string()).into_response()}};
+ match identity{
   Err(error)=>return ApiError(error).into_response(),
   Ok(who)=>{web=who.role=="web";if web&&!route.is_empty()&&crate::web_projection::access(&route)==crate::web_projection::WebAccess::Deny&&matches!(*request.method(),axum::http::Method::GET|axum::http::Method::HEAD){return crate::web_projection::denied();}
    if who.role=="web"&&request.method()!=axum::http::Method::GET&&request.method()!=axum::http::Method::HEAD&&path!="/api/access/logout"{return (StatusCode::FORBIDDEN,Json(json!({"error":"This browser session is read-only"}))).into_response();}
    if matches!(who.role.as_str(),"web"|"web_owner")&&!matches!(*request.method(),axum::http::Method::GET|axum::http::Method::HEAD)&&!origin_allowed(request.headers(),transport){return (StatusCode::FORBIDDEN,Json(json!({"error":"Origin not allowed"}))).into_response();}}
  }
- let library=match crate::context::library(&a.db.lock().unwrap()){Ok(v)=>v,Err(e)=>return ApiError(e.to_string()).into_response()};
+ let library=match library{Ok(v)=>v,Err(e)=>return ApiError(e).into_response()};
  for (key,expected) in [("x-galroon-library",library.id.as_str()),("x-galroon-device",a.device.id.as_str())] {
   if request.headers().get(key).is_some_and(|v|v.to_str().ok()!=Some(expected)){
    return (StatusCode::CONFLICT,Json(json!({"error":"Collection connection changed","code":"collection_changed"}))).into_response();
@@ -127,7 +133,7 @@ pub async fn guard(State(a):State<App>,mut request:Request,next:Next)->Response{
  response.headers_mut().insert(header::HeaderName::from_static("x-galroon-device"),a.device.id.parse().unwrap());
  response.headers_mut().insert(header::CACHE_CONTROL,header::HeaderValue::from_static("no-store"));response
 }
-pub async fn status(State(a):State<App>,axum::Extension(transport):axum::Extension<Transport>)->Result<Json<Value>,ApiError>{let c=a.db.lock().unwrap();Ok(Json(json!({"configured":configured(&c)?,"transport":if transport==Transport::Lan{"lan"}else{"loopback"}})))}
+pub async fn status(State(a):State<App>,axum::Extension(transport):axum::Extension<Transport>)->Result<Json<Value>,ApiError>{let c=a.db.lock_or_recover();Ok(Json(json!({"configured":configured(&c)?,"transport":if transport==Transport::Lan{"lan"}else{"loopback"}})))}
 pub async fn me(State(a):State<App>,h:HeaderMap)->Result<Json<Value>,ApiError>{let who=authenticate(&a,&h)?;Ok(Json(json!({"id":who.id,"role":who.role,"can_write":who.role!="web","can_manage_access":who.role=="owner"})))}
 pub async fn configure(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Json<Value>,ApiError>{local(&a,&h)?;let password=crate::text(&v,"password")?;tokio::task::spawn_blocking(move||setup(&a.db,&password,false)).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!({"configured":true})))}
 pub async fn change_password(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Json<Value>,ApiError>{local(&a,&h)?;let password=crate::text(&v,"password")?;tokio::task::spawn_blocking(move||setup(&a.db,&password,true)).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!({"changed":true,"sessions_revoked":true})))}
@@ -143,13 +149,13 @@ pub async fn pairing(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Resul
 }
 pub(crate) async fn pair_from(State(a):State<App>,axum::Extension(SourceIp(source)):axum::Extension<SourceIp>,Json(v):Json<Value>)->Result<Response,ApiError>{let(token,mut value)=redeem_from(&a.db,v["code"].as_str().unwrap_or(""),"desktop",source)?;value["token"]=json!(token);Ok(([(header::CACHE_CONTROL,"no-store")],Json(value)).into_response())}
 pub(crate) async fn pair_web(State(a):State<App>,axum::Extension(SourceIp(source)):axum::Extension<SourceIp>,axum::Extension(transport):axum::Extension<Transport>,Json(v):Json<Value>)->Result<Response,ApiError>{let(token,value)=redeem_from(&a.db,v["code"].as_str().unwrap_or(""),"web",source)?;Ok(([(header::SET_COOKIE,session_cookie(&cookie_name(&a),&token,WEB_LIFETIME,transport)),(header::CACHE_CONTROL,"no-store".into())],Json(value)).into_response())}
-pub async fn pairing_codes(State(a):State<App>,h:HeaderMap)->Result<Json<Value>,ApiError>{local(&a,&h)?;let c=a.db.lock().unwrap();let mut s=c.prepare("SELECT id,name,role,expires FROM pairing_codes WHERE expires>?1 ORDER BY expires,id")?;let rows=s.query_map([db::now()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"expires":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;Ok(Json(json!(rows)))}
-pub async fn revoke_pairing_code(State(a):State<App>,h:HeaderMap,Path(id):Path<String>)->Result<Json<Value>,ApiError>{local(&a,&h)?;a.db.lock().unwrap().execute("DELETE FROM pairing_codes WHERE id=?1",[id])?;Ok(Json(json!({"revoked":true})))}
+pub async fn pairing_codes(State(a):State<App>,h:HeaderMap)->Result<Json<Value>,ApiError>{local(&a,&h)?;let c=a.db.lock_or_recover();let mut s=c.prepare("SELECT id,name,role,expires FROM pairing_codes WHERE expires>?1 ORDER BY expires,id")?;let rows=s.query_map([db::now()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"expires":r.get::<_,i64>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;Ok(Json(json!(rows)))}
+pub async fn revoke_pairing_code(State(a):State<App>,h:HeaderMap,Path(id):Path<String>)->Result<Json<Value>,ApiError>{local(&a,&h)?;a.db.lock_or_recover().execute("DELETE FROM pairing_codes WHERE id=?1",[id])?;Ok(Json(json!({"revoked":true})))}
 pub async fn network_show(State(a):State<App>,h:HeaderMap)->Result<Json<Value>,ApiError>{local(&a,&h)?;Ok(Json(crate::network::show(&a.device_dir)?))}
 pub async fn network_set(State(a):State<App>,h:HeaderMap,Json(edit):Json<crate::network::NetworkEdit>)->Result<Json<Value>,ApiError>{local(&a,&h)?;let _gate=a.mutation_lock.lock().map_err(|e|ApiError(e.to_string()))?;let settings=crate::network::save(&a.device_dir,edit)?;Ok(Json(json!({"settings":settings,"restart_required":true,"message":"Core restart is needed for network settings to take effect."})))}
-pub async fn devices(State(a):State<App>,h:HeaderMap)->Result<Json<Value>,ApiError>{local(&a,&h)?;let c=a.db.lock().unwrap();let mut s=c.prepare("SELECT id,name,role,created,expires,last_used,revoked FROM sessions WHERE id!='' ORDER BY created DESC")?;let rows=s.query_map([],|r|{let role:String=r.get(2)?;let expires:i64=r.get(4)?;let expires_json=if role=="desktop"&&expires==0{Value::Null}else{json!(expires)};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"created":r.get::<_,i64>(3)?,"expires":expires_json,"last_used":r.get::<_,i64>(5)?,"revoked":r.get::<_,bool>(6)?}))})?.collect::<rusqlite::Result<Vec<_>>>()?;Ok(Json(json!(rows)))}
-pub async fn revoke(State(a):State<App>,h:HeaderMap,Path(id):Path<String>)->Result<Json<Value>,ApiError>{local(&a,&h)?;a.db.lock().unwrap().execute("UPDATE sessions SET revoked=1 WHERE id=?1",[id])?;Ok(Json(json!({"revoked":true})))}
-pub async fn logout(State(a):State<App>,axum::Extension(transport):axum::Extension<Transport>,h:HeaderMap)->Result<Response,ApiError>{let who=authenticate(&a,&h)?;if who.role!="owner"{a.db.lock().unwrap().execute("UPDATE sessions SET revoked=1 WHERE id=?1",[who.id])?;}Ok(([(header::SET_COOKIE,session_cookie(&cookie_name(&a),"",0,transport))],Json(json!({"signed_out":true}))).into_response())}
+pub async fn devices(State(a):State<App>,h:HeaderMap)->Result<Json<Value>,ApiError>{local(&a,&h)?;let c=a.db.lock_or_recover();let mut s=c.prepare("SELECT id,name,role,created,expires,last_used,revoked FROM sessions WHERE id!='' ORDER BY created DESC")?;let rows=s.query_map([],|r|{let role:String=r.get(2)?;let expires:i64=r.get(4)?;let expires_json=if role=="desktop"&&expires==0{Value::Null}else{json!(expires)};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"created":r.get::<_,i64>(3)?,"expires":expires_json,"last_used":r.get::<_,i64>(5)?,"revoked":r.get::<_,bool>(6)?}))})?.collect::<rusqlite::Result<Vec<_>>>()?;Ok(Json(json!(rows)))}
+pub async fn revoke(State(a):State<App>,h:HeaderMap,Path(id):Path<String>)->Result<Json<Value>,ApiError>{local(&a,&h)?;a.db.lock_or_recover().execute("UPDATE sessions SET revoked=1 WHERE id=?1",[id])?;Ok(Json(json!({"revoked":true})))}
+pub async fn logout(State(a):State<App>,axum::Extension(transport):axum::Extension<Transport>,h:HeaderMap)->Result<Response,ApiError>{let who=authenticate(&a,&h)?;if who.role!="owner"{a.db.lock_or_recover().execute("UPDATE sessions SET revoked=1 WHERE id=?1",[who.id])?;}Ok(([(header::SET_COOKIE,session_cookie(&cookie_name(&a),"",0,transport))],Json(json!({"signed_out":true}))).into_response())}
 
 fn session_cookie(name:&str,token:&str,lifetime:i64,transport:Transport)->String{format!("{name}={token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age={lifetime}{}",if transport==Transport::Lan{"; Secure"}else{""})}
 #[cfg(test)]pub async fn web_login(a:State<App>,v:Json<Value>)->Result<Response,ApiError>{web_login_from(a,axum::Extension(SourceIp(Ipv4Addr::LOCALHOST.into())),axum::Extension(Transport::Loopback),v).await}
@@ -162,6 +168,16 @@ fn session_cookie(name:&str,token:&str,lifetime:i64,transport:Transport)->String
  use super::*;
  use tower::{Layer,ServiceExt};
  const PASSWORD:&str="Generated test owner password";
+ #[test]fn lan_floods_cannot_lock_out_loopback_login_or_pairing(){
+  let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();let c=app.db.lock().unwrap();
+  for kind in ["login","pair"]{
+   for i in 1..=100{budget_from(&c,kind,format!("192.168.1.{i}").parse().unwrap()).unwrap();}
+   assert!(budget_from(&c,kind,"192.168.2.1".parse().unwrap()).is_err(),"LAN-wide tier still applies to LAN sources");
+   for source in ["127.0.0.1","::1","::ffff:127.0.0.1"]{c.execute("DELETE FROM access_attempts WHERE kind LIKE '%:ip:127.0.0.1' OR kind LIKE '%:ip:::1'",[]).unwrap();budget_from(&c,kind,source.parse().unwrap()).unwrap();}
+   let global:i64=c.query_row("SELECT count FROM access_attempts WHERE kind=?1",[format!("{kind}:global")],|r|r.get(0)).unwrap();assert_eq!(global,100,"loopback attempts are not counted LAN-wide");
+   for _ in 0..9{budget_from(&c,kind,Ipv4Addr::LOCALHOST.into()).unwrap();}assert!(budget_from(&c,kind,Ipv4Addr::LOCALHOST.into()).is_err(),"loopback keeps its own limit");
+  }
+ }
  #[tokio::test]async fn transport_host_rejects_preflight_static_unknown_and_head(){
   let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();let router=crate::router(app);
   let error=json!({"error":"Core currently accepts loopback hosts only"}).to_string();
