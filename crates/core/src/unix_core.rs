@@ -119,9 +119,12 @@ async fn run_loop(dir:PathBuf,device_dir:PathBuf,control_dir:PathBuf,port:u16,sh
    Err(err)=>{if let Some(req)=pending_rollback.take(){rollback_relaunch(&data_root,&device_dir,&req,&err);continue;}return Err(err);}
   };
   enum Next{Stop(R<ExitAction>),Relaunch(crate::backup::RelaunchRequest),UpdateRestart}
+  // A dropped restart sender must only disable this branch; awaiting forever here would stop
+  // the control socket and shutdown signal from being served.
+  let mut update_restart_open=true;
   let next=loop{tokio::select!{biased;
    _=&mut shutdown=>break Next::Stop(Ok(ExitAction::Normal)),
-   res=&mut update_restart_rx=>match res{Ok(())=>break Next::UpdateRestart,Err(_)=>std::future::pending().await},
+   res=&mut update_restart_rx,if update_restart_open=>match res{Ok(())=>break Next::UpdateRestart,Err(_)=>update_restart_open=false},
    res=&mut relaunch_rx=>match res{Ok(req)=>break Next::Relaunch(req),Err(_)=>break Next::Stop(Ok(ExitAction::Normal))},
    accepted=control.listener.accept()=>match accepted{
     Ok((stream,_))=>{let _=handle(stream,&app,&session).await;},
