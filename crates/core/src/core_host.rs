@@ -34,9 +34,13 @@ impl RunningCore{
   self.services.request_stop();let _gate=self.app.mutation_lock.lock().map_err(|e|e.to_string())?;pause_jobs(&self.app.db)?;Ok(())
  }
  pub async fn shutdown(self)->R<()>{
-  let Self{app,services,http,stop}=self;
+  let Self{app,services,http,stop}=self;let started=tokio::time::Instant::now();
+  // Stopping the schedule only ends its timer loop; a backup already being written keeps running on its own
+  // thread. Wait for it so the process does not exit and leave a backup folder without a manifest.
+  services.request_stop();
   let _=stop.send(());http.await.map_err(|e|e.to_string())??;
-  let result=drain(&app.db).await;drop(services);result
+  if tokio::time::timeout(DRAIN_LIMIT,app.backup_schedule.idle()).await.is_err(){crate::diagnostics::record("warn","core.backup_timeout","A backup was still being written when shutdown stopped waiting",None);}
+  let result=drain_within(&app.db,DRAIN_LIMIT.saturating_sub(started.elapsed())).await;drop(services);result
  }
 }
 fn pause_jobs(db:&crate::db::Db)->R<i64>{
@@ -45,9 +49,16 @@ fn pause_jobs(db:&crate::db::Db)->R<i64>{
  c.execute("UPDATE jobs SET state='interrupted' WHERE state='queued'",[]).map_err(|e|e.to_string())?;
  c.query_row("SELECT (SELECT count(*) FROM jobs WHERE state IN ('running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())
 }
+pub(crate) fn panic_message(panic:&(dyn std::any::Any+Send))->String{panic.downcast_ref::<&str>().map(|s|s.to_string()).or_else(||panic.downcast_ref::<String>().cloned()).unwrap_or_else(||"internal error".into())}
+/// Runs a background job worker. A panic would otherwise leave the job active forever, blocking other work and shutdown.
+pub(crate) fn guard_job(db:&crate::db::Db,jid:&str,work:impl FnOnce()){
+ if let Err(panic)=std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)){
+  let message=format!("Task stopped unexpectedly: {}",panic_message(&*panic));crate::diagnostics::record("error","job.panicked",&message,Some(jid));
+  let c=db.lock().unwrap_or_else(|e|e.into_inner());let _=c.execute("UPDATE jobs SET state=CASE state WHEN 'pausing' THEN 'paused' WHEN 'cancelling' THEN 'cancelled' ELSE 'failed' END,message=?2,errors=errors+1,updated=?3 WHERE id=?1 AND state IN ('queued','running','pausing','cancelling')",rusqlite::params![jid,message,crate::db::now()]);drop(c);db.clear_poison();
+ }
+}
 /// Leaves room for the WAL checkpoint inside Docker's 60 second stop grace period.
 const DRAIN_LIMIT:Duration=Duration::from_secs(45);
-async fn drain(db:&crate::db::Db)->R<()>{drain_within(db,DRAIN_LIMIT).await}
 async fn drain_within(db:&crate::db::Db,limit:Duration)->R<()>{
  // Catch requests that passed authentication just before HTTP shutdown as well.
  // A row whose worker already ended (an error or a panic) never leaves its active state, so the
@@ -85,6 +96,13 @@ async fn drain_within(db:&crate::db::Db,limit:Duration)->R<()>{
   drop(db);let reopened=crate::initialize(dir).unwrap();let c=reopened.db.lock().unwrap();
   assert_eq!(c.query_row("SELECT state FROM jobs WHERE id='queued'",[],|r|r.get::<_,String>(0)).unwrap(),"interrupted");
   assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+ }
+ #[test]fn panicking_worker_settles_its_job(){
+  let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("data")).unwrap();job(&app,"running","running");job(&app,"cancelling","cancelling");
+  for id in ["running","cancelling"]{let db=app.db.clone();guard_job(&app.db,id,move||{let _c=db.lock().unwrap();panic!("generated panic")});}
+  let c=app.db.lock().expect("A worker panic must not leave the database poisoned");
+  let row=|id:&str|c.query_row("SELECT state,message FROM jobs WHERE id=?1",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap();
+  assert_eq!(row("running").0,"failed");assert!(row("running").1.contains("generated panic"));assert_eq!(row("cancelling").0,"cancelled");
  }
  #[tokio::test]async fn drain_stops_waiting_for_a_task_without_a_worker(){
   let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("data")).unwrap();job(&app,"orphan","pausing");

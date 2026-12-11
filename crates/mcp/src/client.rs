@@ -61,6 +61,10 @@ async fn decode(response: reqwest::Response) -> R<Value> {
         StatusCode::UNAUTHORIZED if body["code"] == "credential_invalid" || message == "Authentication required" => {
             "The MCP credential was revoked or expired. Create a new pairing code in Galroon and run: galroon-mcp pair <CODE>".into()
         }
+        StatusCode::FORBIDDEN if body["code"] == "permission_mode" => format!(
+            "The owner set this AI assistant to the {} permission mode in Galroon, so this change is not allowed. Tell the user what you would change; they can make it in Galroon or raise the mode in Settings > Access.",
+            body["permission"].as_str().unwrap_or("current")
+        ),
         _ if message.is_empty() => format!("Core returned HTTP {status}"),
         _ => message,
     })

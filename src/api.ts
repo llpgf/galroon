@@ -36,7 +36,7 @@ const TIMEOUTS_BEFORE_OFFLINE=2;let consecutiveTimeouts=0,lastTimeoutAt=-Infinit
 // Reads that time out together (one poll's parallel requests) count as one failure.
 function countTimeout(){const now=Date.now();if(now-lastTimeoutAt>=1000)consecutiveTimeouts++;lastTimeoutAt=now;return consecutiveTimeouts;}
 export class UncertainOperationError extends Error {constructor(){super('The connection changed before this operation was confirmed. Check Activity and the affected item before trying again; the operation was not sent again automatically.');}}
-export type AccessIdentity={id:string;role:'owner'|'desktop'|'web'|'web_owner';can_write:boolean;can_manage_access:boolean};
+export type AccessIdentity={id:string;role:'owner'|'desktop'|'web'|'web_owner';can_write:boolean;can_manage_access:boolean;permission?:'read'|'suggest'|'auto'|'bypass'|null};
 export const browserCoreUrl=()=>import.meta.env.DEV?'http://127.0.0.1:14800':window.location.origin;
 export const coreUrl=()=>session?.url||browserCoreUrl();
 export function sessionChanging(){return changing;}

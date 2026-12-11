@@ -18,6 +18,15 @@ When running the Docker launcher container (`docker/entrypoint.sh`, `GALROON_LAU
 
 Both Windows installers (`latest.json` + `*-setup.exe.sig`) and NAS bundles (`nas-latest.json` + `galroon-nas-x86_64.tar.gz.sig`) are signed with a single Minisign (Ed25519) keypair held only in GitHub Actions Secrets (`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). The matching public key is embedded in `apps/desktop/src-tauri/tauri.conf.json` and `crates/core/src/updates.rs`. The `.github/workflows/release.yml` workflow builds both targets on `v*` tags, verifies signature/keypair consistency before publishing, and uploads all signed artifacts to the GitHub Release.
 
+### Version binding
+
+A Minisign signature covers the file's bytes and a *trusted comment*, but the version number lives in the unsigned `latest.json` / `nas-latest.json`. To stop an older, validly signed release from being offered under a newer version number, each signature also names its version through the signed file name in the trusted comment (`timestamp:…<TAB>file:<name>`):
+
+- **NAS bundle**: the workflow signs a copy named `galroon-nas-x86_64-<version>.tar.gz` and publishes the signature as `galroon-nas-x86_64.tar.gz.sig`; the asset name stays the same. Core refuses an update unless the signed name is `galroon-nas-x86_64-<manifest version>.tar.gz`, checked before the download and again after the signature itself is verified.
+- **Windows installer**: Tauri already signs `Galroon_<version>_x64-setup.exe`. The workflow checks that the signed name matches the installer and carries the version, and the desktop app checks the same against `latest.json` before downloading.
+
+Releases up to 0.4.0 signed the NAS bundle under its plain name. Cores at those versions don't check the name, so they still update to newer releases; Cores with this check only accept releases signed the new way.
+
 ## Privacy and storage
 
 While automatic checks are enabled, Core contacts `api.github.com` once a day (`User-Agent: Galroon/<version>`, `Accept: application/vnd.github+json`, optional `If-None-Match`). Core sends no collection data, file paths, device IDs, passwords or access tokens. Disable **Automatically check for updates** to stop automatic requests.

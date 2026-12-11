@@ -1,7 +1,7 @@
 use rusqlite::{Connection, params};
 use std::{path::Path, sync::{Arc, Mutex}};
 pub type Db = Arc<Mutex<Connection>>;
-pub const SCHEMA_VERSION:i64=54;
+pub const SCHEMA_VERSION:i64=55;
 pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     if path.parent().is_some_and(|p|p.join("restore-incomplete").exists()) {return Err("This restore is incomplete. Restore the backup again to a new collection.".into());}
     if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
@@ -16,7 +16,8 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
         crate::plans::validate_chain(&folder)?;std::fs::create_dir_all(&folder)?;
         let snapshot=folder.join(format!("schema-{version}-{}-{}.sqlite",now(),id()));
         c.backup(rusqlite::MAIN_DB,&snapshot,None)?;
-        let saved=Connection::open(&snapshot)?;crate::backup::clean_credentials(&saved)?;
+        let saved=Connection::open(&snapshot)?;crate::backup::clean_credentials(&saved)?;drop(saved);
+        prune_migration_backups(&folder,KEEP_MIGRATION_BACKUPS);
     }
     c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;")?;
     let tx=c.transaction()?;
@@ -104,6 +105,9 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
         let integrity:String=tx.query_row("PRAGMA integrity_check",[],|r|r.get(0))?;
         if integrity!="ok" {return Err(format!("Catalog integrity validation failed during migration: {integrity}").into());}
     }
+    // Later migrations also move data, so references are checked again once every step has run.
+    let violations:i64=tx.query_row("SELECT count(*) FROM pragma_foreign_key_check",[],|r|r.get(0))?;
+    if violations!=0{return Err("Catalog foreign-key validation failed after migration".into());}
     tx.pragma_update(None,"user_version",SCHEMA_VERSION)?;
     tx.execute("INSERT INTO settings(key,value) VALUES('schema_version',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[SCHEMA_VERSION.to_string()])?;
     tx.commit()?;
@@ -111,6 +115,18 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     c.execute("UPDATE jobs SET state='interrupted',message='Core restarted. Resume when ready.' WHERE state IN ('queued','running','pausing','cancelling')", [])?;
     c.execute("UPDATE frontier SET state='pending' WHERE state='running'", [])?;
     Ok(Arc::new(Mutex::new(c)))
+}
+/// Pre-migration snapshots kept per collection. Each upgrade adds one full copy of the catalog.
+const KEEP_MIGRATION_BACKUPS:usize=5;
+/// Best effort: removes the oldest snapshots this module named schema-<version>-<time>-<id>.sqlite, nothing else.
+fn prune_migration_backups(folder:&Path,keep:usize){
+    let Ok(entries)=std::fs::read_dir(folder) else{return};
+    let mut snapshots:Vec<(i64,std::path::PathBuf)>=entries.filter_map(|e|e.ok()).filter_map(|e|{
+        let name=e.file_name().to_str()?.to_owned();let rest=name.strip_prefix("schema-")?.strip_suffix(".sqlite")?;let mut parts=rest.splitn(3,'-');
+        parts.next()?.parse::<i64>().ok()?;let created=parts.next()?.parse::<i64>().ok()?;uuid::Uuid::parse_str(parts.next()?).ok()?;
+        e.file_type().ok()?.is_file().then(||(created,e.path()))}).collect();
+    snapshots.sort();let excess=snapshots.len().saturating_sub(keep);
+    for (_,path) in snapshots.into_iter().take(excess){let _=std::fs::remove_file(path);}
 }
 pub fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64 }
 pub fn id() -> String { uuid::Uuid::new_v4().to_string() }
@@ -120,6 +136,14 @@ pub fn event(c:&Connection, job:&str, code:&str, payload:&serde_json::Value) -> 
 pub mod anyhow_result { pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>; }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn migration_snapshots_keep_only_the_newest_few(){
+ let t=tempfile::tempdir().unwrap();let folder=t.path();
+ for created in 1..=7{std::fs::write(folder.join(format!("schema-50-{created}-{}.sqlite",id())),b"x").unwrap();}
+ for other in ["notes.txt","schema-50-0-not-a-uuid.sqlite"]{std::fs::write(folder.join(other),b"keep").unwrap();}
+ prune_migration_backups(folder,5);
+ let mut names:Vec<String>=std::fs::read_dir(folder).unwrap().map(|e|e.unwrap().file_name().into_string().unwrap()).collect();names.sort();
+ assert_eq!(names.len(),7);for created in [1,2]{assert!(!names.iter().any(|n|n.starts_with(&format!("schema-50-{created}-"))));}assert!(names.contains(&"notes.txt".to_owned()));
+ }
  #[test]fn migrations_snapshot_before_changes_and_reject_newer_databases(){
  let t=tempfile::tempdir().unwrap();let path=t.path().join("state/library.sqlite");let db=open(&path).unwrap();{
  let c=db.lock().unwrap();c.execute_batch("INSERT INTO works(id,title,original_title) VALUES('w','Saved work','Saved work'); INSERT INTO sessions(token_hash,role,created) VALUES('never-back-up-this-token','owner',1); DROP TABLE root_history; PRAGMA user_version=1;").unwrap();}drop(db);
@@ -139,7 +163,7 @@ pub mod anyhow_result { pub type Result<T> = std::result::Result<T, Box<dyn std:
  #[test]fn schema_44_pairing_codes_become_desktop_with_public_ids(){
   let t=tempfile::tempdir().unwrap();let path=t.path().join("collection.sqlite");let db=open(&path).unwrap();
   {let c=db.lock().unwrap();c.execute_batch("DROP TABLE pairing_codes; CREATE TABLE pairing_codes(hash TEXT PRIMARY KEY,name TEXT NOT NULL,expires INTEGER NOT NULL); INSERT INTO pairing_codes VALUES('first-secret-hash','Old desktop',9999999999),('second-secret-hash','Other desktop',9999999999); PRAGMA user_version=44; UPDATE settings SET value='44' WHERE key='schema_version';").unwrap();}drop(db);
-  let db=open(&path).unwrap();let ids={let c=db.lock().unwrap();assert_eq!(SCHEMA_VERSION,54);assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);assert_eq!(c.query_row("SELECT value FROM settings WHERE key='schema_version'",[],|r|r.get::<_,String>(0)).unwrap(),SCHEMA_VERSION.to_string());
+  let db=open(&path).unwrap();let ids={let c=db.lock().unwrap();assert_eq!(SCHEMA_VERSION,55);assert_eq!(c.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);assert_eq!(c.query_row("SELECT value FROM settings WHERE key='schema_version'",[],|r|r.get::<_,String>(0)).unwrap(),SCHEMA_VERSION.to_string());
    let mut s=c.prepare("SELECT id,role,hash FROM pairing_codes ORDER BY name").unwrap();let rows=s.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();assert_eq!(rows.len(),2);for(id,role,hash)in &rows{assert!(!id.is_empty());assert_ne!(id,hash);assert_eq!(role,"desktop");}assert_ne!(rows[0].0,rows[1].0);rows};drop(db);
   let db=open(&path).unwrap();assert_eq!(db.lock().unwrap().query_row("SELECT id FROM pairing_codes WHERE name='Old desktop'",[],|r|r.get::<_,String>(0)).unwrap(),ids[0].0);
   let snapshots=std::fs::read_dir(t.path().join("migration-backups")).unwrap().collect::<std::io::Result<Vec<_>>>().unwrap();assert_eq!(snapshots.len(),1);let saved=Connection::open(snapshots[0].path()).unwrap();assert_eq!(saved.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),44);assert_eq!(saved.query_row("SELECT count(*) FROM pairing_codes",[],|r|r.get::<_,i64>(0)).unwrap(),0);

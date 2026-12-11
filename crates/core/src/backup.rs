@@ -164,7 +164,12 @@ pub fn restore_new(folder:&Path,destination:&Path,expected_hash:Option<&str>)->R
 pub fn restore_new_full(folder:&Path,destination:&Path,expected_hash:Option<&str>)->R<PathBuf>{restore(folder,destination,expected_hash,true)}
 fn restore(folder:&Path,destination:&Path,expected_hash:Option<&str>,full:bool)->R<PathBuf>{
  let manifest=inspect(folder)?;if full&&manifest.mode!=Mode::Full{return Err("Full restore requires a full backup".into());}if expected_hash.is_some_and(|h|h!=manifest.sha256){return Err("Backup changed since preview. Inspect it again.".into());}plans::validate_chain(destination)?;if destination.exists(){return Err("Restore requires a new, unused data directory".into());}
- fs::create_dir(destination).map_err(|e|e.to_string())?;if full{private_permissions(destination,true)?;}let marker=destination.join("restore-incomplete");new_file(&marker,full)?.sync_all().map_err(|e|e.to_string())?;let file=destination.join("library.sqlite");let mut source=fs::File::open(folder.join("collection.sqlite")).map_err(|e|e.to_string())?;let mut dest=new_file(&file,full)?;std::io::copy(&mut source,&mut dest).map_err(|e|e.to_string())?;dest.sync_all().map_err(|e|e.to_string())?;drop(dest);
+ fs::create_dir(destination).map_err(|e|e.to_string())?;
+ // This call created the directory, so a failed restore removes it rather than leaving a half-written collection.
+ let result=restore_into(folder,destination,&manifest,full);if result.is_err(){let _=fs::remove_dir_all(destination);}result
+}
+fn restore_into(folder:&Path,destination:&Path,manifest:&Manifest,full:bool)->R<PathBuf>{
+ if full{private_permissions(destination,true)?;}let marker=destination.join("restore-incomplete");new_file(&marker,full)?.sync_all().map_err(|e|e.to_string())?;let file=destination.join("library.sqlite");let mut source=fs::File::open(folder.join("collection.sqlite")).map_err(|e|e.to_string())?;let mut dest=new_file(&file,full)?;std::io::copy(&mut source,&mut dest).map_err(|e|e.to_string())?;dest.sync_all().map_err(|e|e.to_string())?;drop(dest);
  if let Some(art)=&manifest.artwork{
   let mut source=fs::File::open(folder.join(&art.file)).map_err(|e|e.to_string())?;let mut dest=new_file(&destination.join(&art.file),full)?;
   std::io::copy(&mut source,&mut dest).map_err(|e|e.to_string())?;dest.sync_all().map_err(|e|e.to_string())?;
@@ -334,7 +339,10 @@ pub fn install_identity(staged_identity_dir:&Path,device_dir:&Path,check_local_i
  }else{None};
  let mut written=Vec::new();
  for (name,bytes) in staged{
+  let existed=fs::symlink_metadata(device_dir.join(&name)).is_ok();
   if let Err(e)=write_new(&device_dir.join(&name),&bytes,true){
+   // A file this call created but could not finish writing is rolled back too; one it did not create is left alone.
+   if !existed{written.push(name);}
    let _=rollback_identity(device_dir,&written,replaced_dir.as_deref());
    return Err(e);
   }
@@ -363,15 +371,19 @@ pub fn restore_offline(from:&Path,to:&Path,full:bool,device_dir:Option<&Path>)->
 pub(crate) fn restore_offline_with(from:&Path,to:&Path,full:bool,device_dir:Option<&Path>,check_local_ip:impl Fn(std::net::IpAddr)->bool)->R<serde_json::Value>{
  let manifest=inspect(from)?;
  let restored=if full{restore_new_full(from,to,Some(&manifest.sha256))?}else{restore_new(from,to,Some(&manifest.sha256))?};
- let(lan_disabled,warning,replaced_identity)=if full{
-  let target_device=device_dir.unwrap_or(&restored);
+ let target_device=device_dir.unwrap_or(&restored);
+ let installed=if full{
   let staged=restored.join("identity");
   match install_identity(&staged,target_device,check_local_ip){
-   Ok(installed)=>{let _=fs::remove_dir_all(&staged);(installed.lan_disabled,installed.warning,installed.replaced_dir)}
+   Ok(installed)=>{let _=fs::remove_dir_all(&staged);Some(installed)}
    Err(e)=>{let _=fs::remove_dir_all(&restored);return Err(e);}
   }
- }else{(false,None,None)};
- let(works,resources,files,roots)=catalog_counts(&restored.join("library.sqlite"))?;
+ }else{None};
+ let(works,resources,files,roots)=match catalog_counts(&restored.join("library.sqlite")){Ok(v)=>v,Err(e)=>{
+  if let Some(i)=&installed{let _=rollback_identity(target_device,&i.installed_files,i.replaced_dir.as_deref());}
+  let _=fs::remove_dir_all(&restored);return Err(e);
+ }};
+ let(lan_disabled,warning,replaced_identity)=installed.map_or((false,None,None),|i|(i.lan_disabled,i.warning,i.replaced_dir));
  Ok(serde_json::json!({
   "restored":restored,"mode":if full{"full"}else{"portable"},"sha256":manifest.sha256,
   "works":works,"resources":resources,"files":files,"roots":roots,
@@ -430,6 +442,14 @@ pub(crate) fn perform_first_run_restore_with(app:&crate::App,folder:&Path,expect
  use serde_json::{json,Value};
  const PASSWORD:&str="Generated backup owner password";
  fn full()->Options{Options{mode:Mode::Full,..Default::default()}}
+ #[test]fn failed_restore_removes_the_directory_it_created(){
+  let t=tempfile::tempdir().unwrap();let db=crate::db::open(&t.path().join("state/library.sqlite")).unwrap();
+  // A trigger in the backed-up catalog makes the restore's job reset fail after files were written.
+  db.lock().unwrap().execute_batch("INSERT INTO jobs(id,kind,state,spec,created,updated) VALUES('j','scan','running','{}',0,0); CREATE TRIGGER reject_reset BEFORE UPDATE ON jobs BEGIN SELECT RAISE(ABORT,'generated failure'); END;").unwrap();
+  let backup=export(&db,t.path()).unwrap();let target=t.path().join("restored");
+  assert!(restore_new(&backup,&target,None).unwrap_err().contains("generated failure"));assert!(!target.exists());
+  assert!(restore_offline_with(&backup,&target,false,None,|_|true).is_err());assert!(!target.exists());
+ }
  fn save_manifest(folder:&Path,manifest:&Manifest){fs::write(folder.join("manifest.json"),serde_json::to_vec(manifest).unwrap()).unwrap();}
  fn verify_sums(folder:&Path){
   let sums=fs::read_to_string(folder.join("SHA256SUMS")).unwrap();assert!(sums.ends_with('\n'));let mut paths=Vec::new();
