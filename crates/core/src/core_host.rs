@@ -34,9 +34,13 @@ impl RunningCore{
   self.services.request_stop();let _gate=self.app.mutation_lock.lock().map_err(|e|e.to_string())?;pause_jobs(&self.app.db)?;Ok(())
  }
  pub async fn shutdown(self)->R<()>{
-  let Self{app,services,http,stop}=self;
+  let Self{app,services,http,stop}=self;let started=tokio::time::Instant::now();
+  // Stopping the schedule only ends its timer loop; a backup already being written keeps running on its own
+  // thread. Wait for it so the process does not exit and leave a backup folder without a manifest.
+  services.request_stop();
   let _=stop.send(());http.await.map_err(|e|e.to_string())??;
-  let result=drain(&app.db).await;drop(services);result
+  if tokio::time::timeout(DRAIN_LIMIT,app.backup_schedule.idle()).await.is_err(){crate::diagnostics::record("warn","core.backup_timeout","A backup was still being written when shutdown stopped waiting",None);}
+  let result=drain_within(&app.db,DRAIN_LIMIT.saturating_sub(started.elapsed())).await;drop(services);result
  }
 }
 fn pause_jobs(db:&crate::db::Db)->R<i64>{
@@ -55,7 +59,6 @@ pub(crate) fn guard_job(db:&crate::db::Db,jid:&str,work:impl FnOnce()){
 }
 /// Leaves room for the WAL checkpoint inside Docker's 60 second stop grace period.
 const DRAIN_LIMIT:Duration=Duration::from_secs(45);
-async fn drain(db:&crate::db::Db)->R<()>{drain_within(db,DRAIN_LIMIT).await}
 async fn drain_within(db:&crate::db::Db,limit:Duration)->R<()>{
  // Catch requests that passed authentication just before HTTP shutdown as well.
  // A row whose worker already ended (an error or a panic) never leaves its active state, so the

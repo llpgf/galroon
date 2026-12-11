@@ -40,6 +40,8 @@ impl Schedule{
  }
  fn configure(&self,a:&App,v:Settings)->R<()>{let _gate=self.gate.try_lock().map_err(|_|"A backup is already running. Retry in a moment.")?;let mut state=self.state.lock().unwrap();let mut next=state.stored.clone();next.configure(v);next.validate()?;next.destination=destination(a,Path::new(&next.destination))?.to_string_lossy().into();save(&self.path,&next)?;state.stored=next;state.pending=None;state.observed=(self.clock)();Ok(())}
  fn tick(&self,a:&App)->R<Option<PathBuf>>{self.run(a,None)}
+ /// Resolves once no backup is being written.
+ pub(crate) async fn idle(&self){let _=self.gate.lock().await;}
  fn run(&self,a:&App,role:Option<&str>)->R<Option<PathBuf>>{
   let _gate=match self.gate.try_lock(){Ok(g)=>g,Err(_) if role.is_none()=>return Ok(None),Err(_)=>return Err("A backup is already running. Retry in a moment.".into())};let now=(self.clock)();
   let settings={let mut state=self.state.lock().unwrap();let s=&state.stored;
@@ -180,6 +182,7 @@ pub async fn delete(State(a):State<App>,h:HeaderMap,ApiPath(id):ApiPath<String>)
   #[cfg(unix)]{let target=f.target.join("do-not-change");fs::write(&target,b"untouched").unwrap();fs::remove_file(&path).unwrap();std::os::unix::fs::symlink(&target,&path).unwrap();assert!(!Schedule::load(&f.app.device_dir).state.lock().unwrap().stored.enabled);assert!(loaded.configure(&f.app,f.config()).is_err());assert_eq!(fs::read(target).unwrap(),b"untouched");}
  }
  #[tokio::test]async fn stop_interrupts_minute_wait_immediately(){let f=Fixture::new();let worker=start(f.app.clone());tokio::task::yield_now().await;worker.request_stop();tokio::time::timeout(Duration::from_secs(1),async{while !worker.task.is_finished(){tokio::task::yield_now().await;}}).await.unwrap();assert_eq!(f.count(),0);}
+ #[tokio::test]async fn idle_waits_for_a_backup_in_progress(){let f=Fixture::new();let guard=f.app.backup_schedule.gate.clone().try_lock_owned().unwrap();let schedule=f.app.backup_schedule.clone();let waiter=tokio::spawn(async move{schedule.idle().await});tokio::time::sleep(Duration::from_millis(50)).await;assert!(!waiter.is_finished());drop(guard);tokio::time::timeout(Duration::from_secs(1),waiter).await.unwrap().unwrap();}
  #[test]fn manual_and_scheduled_exports_share_one_gate(){let f=Fixture::new();let _guard=f.app.backup_schedule.gate.try_lock().unwrap();assert!(f.app.backup_schedule.export(&f.app,&f.target,Mode::Portable).unwrap_err().contains("already running"));assert!(f.app.backup_schedule.run(&f.app,Some("owner")).unwrap_err().contains("already running"));f.time(60);assert!(f.tick().unwrap().is_none());assert_eq!(f.count(),0);drop(_guard);assert!(f.tick().unwrap().is_some());}
  fn credentials(a:&App,role:&str)->(&'static str,String){
   use sha2::{Digest,Sha256};let token=format!("{}{}",db::id(),db::id());let hash=hex::encode(Sha256::digest(token.as_bytes()));a.db.lock().unwrap().execute("INSERT INTO sessions(token_hash,role,created,id,expires) VALUES(?1,?2,0,?3,?4)",rusqlite::params![hash,role,db::id(),db::now()+3600]).unwrap();if role=="desktop"{("Authorization",format!("Bearer {token}"))}else{let hash=hex::encode(Sha256::digest(a.state_dir.to_string_lossy().as_bytes()));("Cookie",format!("galroon_sid_{}={token}",&hash[..16]))}
