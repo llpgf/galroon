@@ -65,7 +65,7 @@ fn newer(release:&Release)->bool{is_newer_version(&release.version,env!("CARGO_P
 fn api_base()->String{std::env::var("GALROON_UPDATE_API").unwrap_or_else(|_|"https://api.github.com".into())}
 fn download_base()->String{std::env::var("GALROON_UPDATE_DOWNLOAD_BASE").unwrap_or_else(|_|DOWNLOAD_BASE.into())}
 fn install_kind()->&'static str{if std::env::var("GALROON_INSTALL_KIND").is_ok_and(|v|v=="docker"){"docker"}else if cfg!(windows){"desktop"}else{"standalone"}}
-fn runtime_dir()->Option<PathBuf>{std::env::var_os("GALROON_RUNTIME_DIR").filter(|v|!v.is_empty()).map(PathBuf::from)}
+pub(crate) fn runtime_dir()->Option<PathBuf>{std::env::var_os("GALROON_RUNTIME_DIR").filter(|v|!v.is_empty()).map(PathBuf::from)}
 pub fn can_self_update()->bool{install_kind()=="docker"&&std::env::var("GALROON_LAUNCHER").is_ok_and(|v|v=="1")&&runtime_dir().is_some()}
 fn read_trimmed(path:&Path)->Option<String>{
  if fs::symlink_metadata(path).ok().is_some_and(|m|m.file_type().is_symlink()){return None;}

@@ -20,9 +20,9 @@ fn verify_peer(stream:&UnixStream)->R<()>{
 }
 struct Control{listener:UnixListener,path:PathBuf,identity:(u64,u64)}
 impl Control{
- fn bind(_app:&App,dir:&Path)->R<Self>{
+ fn bind(app:&App,dir:&Path)->R<Self>{
   // An initialized App holds core.lock. Never unlink a socket before initialize succeeds.
-  let path=socket_path(dir);let parent=path.parent().unwrap();
+  let path=socket_path(dir);let parent=path.parent().unwrap();app.protect_dir(dir);
   match std::fs::DirBuilder::new().mode(0o700).create(parent){Ok(())=>{},Err(e)if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.to_string())}
   private_metadata(parent,true)?;
   match std::fs::symlink_metadata(&path){

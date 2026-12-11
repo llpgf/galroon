@@ -98,7 +98,7 @@ use rusqlite::{params,OptionalExtension};
 use std::path::PathBuf;
 use tower_http::cors::{CorsLayer,AllowOrigin};
 
-#[derive(Clone)] pub struct App {pub vndb_sync_task:std::sync::Arc<std::sync::Mutex<Option<tokio::task::AbortHandle>>>,pub vndb_sync_gate:std::sync::Arc<tokio::sync::Mutex<()>>,pub bangumi_gate:std::sync::Arc<tokio::sync::Mutex<()>>,pub updates:std::sync::Arc<updates::Updates>,pub backup_schedule:std::sync::Arc<backup_schedule::Schedule>,pub translation_batch:std::sync::Arc<translation::BatchRunner>,pub device:context::Device,pub instance_id:String,pub db:db::Db,pub token:String,pub state_dir:PathBuf,pub data_root:PathBuf,pub device_dir:PathBuf,pub network:Option<network::NetworkSettings>,pub process_lock:std::sync::Arc<std::fs::File>,pub mutation_lock:std::sync::Arc<std::sync::Mutex<()>>,pub login_gate:std::sync::Arc<tokio::sync::Semaphore>,pub relaunch:std::sync::Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<backup::RelaunchRequest>>>>,pub self_update_restart:std::sync::Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>}
+#[derive(Clone)] pub struct App {pub vndb_sync_task:std::sync::Arc<std::sync::Mutex<Option<tokio::task::AbortHandle>>>,pub vndb_sync_gate:std::sync::Arc<tokio::sync::Mutex<()>>,pub bangumi_gate:std::sync::Arc<tokio::sync::Mutex<()>>,pub updates:std::sync::Arc<updates::Updates>,pub backup_schedule:std::sync::Arc<backup_schedule::Schedule>,pub translation_batch:std::sync::Arc<translation::BatchRunner>,pub device:context::Device,pub instance_id:String,pub db:db::Db,pub token:String,pub state_dir:PathBuf,pub data_root:PathBuf,pub device_dir:PathBuf,pub network:Option<network::NetworkSettings>,pub process_lock:std::sync::Arc<std::fs::File>,pub mutation_lock:std::sync::Arc<std::sync::Mutex<()>>,pub login_gate:std::sync::Arc<tokio::sync::Semaphore>,pub relaunch:std::sync::Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<backup::RelaunchRequest>>>>,pub self_update_restart:std::sync::Arc<std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,pub protected_dirs:std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>}
 /// Lock a std mutex, recovering the guard if a panicking holder poisoned it, so one panic doesn't take every later request down.
 pub trait LockExt<T>{fn lock_or_recover(&self)->std::sync::MutexGuard<'_,T>;}
 impl<T> LockExt<T> for std::sync::Mutex<T>{fn lock_or_recover(&self)->std::sync::MutexGuard<'_,T>{self.lock().unwrap_or_else(std::sync::PoisonError::into_inner)}}
@@ -108,6 +108,21 @@ impl From<rusqlite::Error> for ApiError {fn from(e:rusqlite::Error)->Self{Self(e
 impl From<String> for ApiError {fn from(e:String)->Self{Self(e)}}
 type Result<T> = std::result::Result<Json<T>,ApiError>;
 fn auth(a:&App,h:&HeaderMap)->std::result::Result<(),ApiError>{access::authenticate(a,h)?;Ok(())}
+impl App{
+ /// Record another server directory (such as the owner control socket's) that sources and destinations must stay clear of.
+ pub fn protect_dir(&self,dir:&std::path::Path){self.protected_dirs.lock_or_recover().push(dir.to_path_buf());}
+ /// Directories holding the collection database, device identity, TLS keys, credentials or control sockets.
+ pub(crate) fn protected(&self)->Vec<PathBuf>{let mut dirs=vec![self.state_dir.clone(),self.data_root.clone(),self.device_dir.clone()];dirs.extend(self.protected_dirs.lock_or_recover().iter().cloned());dirs.extend(updates::runtime_dir());dirs}
+}
+const PROTECTED_FOLDER:&str="This folder overlaps Galroon's own data, identity or control folder. Choose a folder outside it.";
+fn path_key(p:&std::path::Path)->Vec<std::ffi::OsString>{p.components().map(|c|if cfg!(windows){c.as_os_str().to_string_lossy().to_lowercase().into()}else{c.as_os_str().to_os_string()}).collect()}
+/// Refuse a canonical user-chosen folder that is inside, equal to, or contains a protected directory.
+/// Otherwise any authenticated device could scan or write the Core's secrets, which only the owner may read.
+pub(crate) fn refuse_protected(path:&std::path::Path,protected:&[PathBuf])->std::result::Result<(),String>{
+ let key=path_key(path);
+ for dir in protected{let dir=scan::canonical(dir).unwrap_or_else(|_|dir.clone());let other=path_key(&dir);if !other.is_empty()&&(key.starts_with(&other)||other.starts_with(&key)){return Err(PROTECTED_FOLDER.into());}}
+ Ok(())
+}
 pub fn initialize(dir:PathBuf)->std::result::Result<App,String>{
     let device_dir=dir.clone();initialize_with_device(dir,&device_dir)
 }
@@ -123,7 +138,7 @@ pub fn initialize_with_device(dir:PathBuf,device_dir:&std::path::Path)->std::res
     let token=format!("{}{}",db::id(),db::id());
     db.lock().map_err(|e|e.to_string())?.execute("UPDATE plans SET state='partial' WHERE state='executing'",[]).map_err(|e|e.to_string())?;
     issues::refresh(&*db.lock().map_err(|e|e.to_string())?)?;
-    Ok(App{vndb_sync_task:Default::default(),vndb_sync_gate:Default::default(),bangumi_gate:Default::default(),updates:updates::Updates::load(device_dir),backup_schedule:backup_schedule::Schedule::load(device_dir),translation_batch:Default::default(),device,device_dir:device_dir.to_path_buf(),network,instance_id:db::id(),db,token,data_root:dir.clone(),state_dir:dir,process_lock:std::sync::Arc::new(lock),mutation_lock:Default::default(),login_gate:std::sync::Arc::new(tokio::sync::Semaphore::new(1)),relaunch:Default::default(),self_update_restart:Default::default()})
+    Ok(App{vndb_sync_task:Default::default(),vndb_sync_gate:Default::default(),bangumi_gate:Default::default(),updates:updates::Updates::load(device_dir),backup_schedule:backup_schedule::Schedule::load(device_dir),translation_batch:Default::default(),device,device_dir:device_dir.to_path_buf(),network,instance_id:db::id(),db,token,data_root:dir.clone(),state_dir:dir,process_lock:std::sync::Arc::new(lock),mutation_lock:Default::default(),login_gate:std::sync::Arc::new(tokio::sync::Semaphore::new(1)),relaunch:Default::default(),self_update_restart:Default::default(),protected_dirs:Default::default()})
 }
 #[derive(Clone,Copy,Debug,PartialEq)]pub enum Transport{Loopback,Lan}
 pub fn router(app:App)->Router {router_for(app,Transport::Loopback)}
@@ -283,7 +298,7 @@ pub async fn serve_tls_listeners(app:App,listeners:Vec<Listener>,shutdown:impl s
 }
 async fn dashboard(State(a):State<App>,h:HeaderMap)->Result<Value>{auth(&a,&h)?;let c=a.db.lock_or_recover();let count=|table:&str|c.query_row(&format!("SELECT count(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap_or(0);let bytes:i64=c.query_row("SELECT coalesce(sum(size),0) FROM files WHERE availability='present'",[],|r|r.get(0))?;let unassigned:i64=c.query_row("SELECT count(*) FROM resources r WHERE work_id IS NULL AND EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id)",[],|r|r.get(0))?;Ok(Json(json!({"works":c.query_row("SELECT count(*) FROM works WHERE merged_into IS NULL",[],|r|r.get::<_,i64>(0))?,"revision":c.query_row("SELECT revision FROM smart_catalog_state WHERE singleton=1",[],|r|r.get::<_,i64>(0))?,"files":count("files"),"resources":c.query_row("SELECT count(*) FROM resources r WHERE EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id)",[],|r|r.get::<_,i64>(0))?,"roots":count("roots"),"bytes":bytes,"unassigned":unassigned})))}
 async fn roots(State(a):State<App>,h:HeaderMap)->Result<Value>{auth(&a,&h)?;let mut rows={let c=a.db.lock_or_recover();let mut s=c.prepare("SELECT rt.id,rt.path,rt.label,rt.role,(SELECT count(*) FROM files f WHERE f.root_id=rt.id AND f.availability='missing'),(SELECT count(*) FROM files f WHERE f.root_id=rt.id AND f.availability='unverified') FROM roots rt ORDER BY label")?;let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,"label":r.get::<_,String>(2)?,"role":r.get::<_,String>(3)?,"missing":r.get::<_,i64>(4)?,"unverified":r.get::<_,i64>(5)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;rows};for row in &mut rows{row["online"]=json!(std::fs::metadata(row["path"].as_str().unwrap()).map(|m|m.is_dir()).unwrap_or(false));}Ok(Json(json!(rows)))}
-async fn add_root(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let p=v["path"].as_str().ok_or(ApiError("Choose a source folder".into()))?;let p=scan::canonical(std::path::Path::new(p))?;if !p.is_dir(){return Err(ApiError("Source must be a folder".into()));}let label=v["label"].as_str().filter(|x|!x.is_empty()).unwrap_or("Source");let c=a.db.lock_or_recover();let rid=db::id();c.execute("INSERT INTO roots(id,path,label) VALUES(?1,?2,?3)",params![rid,p.to_string_lossy(),label])?;watching::ensure(&c)?;Ok(Json(json!({"id":rid})))}
+async fn add_root(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let p=v["path"].as_str().ok_or(ApiError("Choose a source folder".into()))?.to_owned();let protected=a.protected();let p=tokio::task::spawn_blocking(move||{let p=scan::canonical(std::path::Path::new(&p))?;if !p.is_dir(){return Err("Source must be a folder".to_owned());}refuse_protected(&p,&protected)?;Ok(p)}).await.map_err(|e|ApiError(e.to_string()))??;let label=v["label"].as_str().filter(|x|!x.is_empty()).unwrap_or("Source");let c=a.db.lock_or_recover();let rid=db::id();c.execute("INSERT INTO roots(id,path,label) VALUES(?1,?2,?3)",params![rid,p.to_string_lossy(),label])?;watching::ensure(&c)?;Ok(Json(json!({"id":rid})))}
 async fn start_scan(State(a):State<App>,h:HeaderMap,Json(spec):Json<scan::ScanSpec>)->Result<Value>{auth(&a,&h)?;let jid={let _lock=a.mutation_lock.lock().map_err(|e|ApiError(e.to_string()))?;scan::create(&a.db,spec)?};let db=a.db.clone();let run=jid.clone();tokio::task::spawn_blocking(move||scan::run(db,run));Ok(Json(json!({"id":jid})))}
 
 #[derive(serde::Deserialize)]struct HistoryQuery{before:Option<i64>,#[serde(default)]attempts:bool}
@@ -321,8 +336,8 @@ async fn vndb_search(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Resul
 
 fn text(v:&Value,key:&str)->std::result::Result<String,ApiError>{v[key].as_str().filter(|s|!s.is_empty()).map(str::to_owned).ok_or(ApiError(format!("{key} is required")))}
 async fn get_metadata(State(a):State<App>,h:HeaderMap,Path(id):Path<String>)->Result<Value>{auth(&a,&h)?;Ok(Json(metadata::snapshot(&a.db,&id)?))}
-async fn preview_root_remap(State(a):State<App>,h:HeaderMap,Path(id):Path<String>,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let path=text(&v,"path")?;let result=tokio::task::spawn_blocking(move||roots::preview(&a.db,&id,std::path::Path::new(&path))).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!(result)))}
-async fn remap_root(State(a):State<App>,h:HeaderMap,Path(id):Path<String>,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let path=text(&v,"path")?;let digest=text(&v,"digest")?;let result=tokio::task::spawn_blocking(move||{let _lock=a.mutation_lock.lock().map_err(|e|e.to_string())?;roots::remap(&a.db,&id,std::path::Path::new(&path),&digest)}).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!(result)))}
+async fn preview_root_remap(State(a):State<App>,h:HeaderMap,Path(id):Path<String>,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let path=text(&v,"path")?;let protected=a.protected();let result=tokio::task::spawn_blocking(move||{if let Ok(p)=scan::canonical(std::path::Path::new(&path)){refuse_protected(&p,&protected)?;}roots::preview(&a.db,&id,std::path::Path::new(&path))}).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!(result)))}
+async fn remap_root(State(a):State<App>,h:HeaderMap,Path(id):Path<String>,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let path=text(&v,"path")?;let digest=text(&v,"digest")?;let protected=a.protected();let result=tokio::task::spawn_blocking(move||{if let Ok(p)=scan::canonical(std::path::Path::new(&path)){refuse_protected(&p,&protected)?;}let _lock=a.mutation_lock.lock().map_err(|e|e.to_string())?;roots::remap(&a.db,&id,std::path::Path::new(&path),&digest)}).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!(result)))}
 async fn backup_history(State(a):State<App>,h:HeaderMap)->Result<Value>{let who=access::authenticate(&a,&h)?;if who.role=="web"{return Err(ApiError("Desktop access required".into()));}Ok(Json(backup::history(&a.db)?))}
 async fn export_backup(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{let who=access::authenticate(&a,&h)?;if who.role=="web"{return Err(ApiError("Desktop access required".into()));}let mode=match v.get("mode"){None=>backup::Mode::Portable,Some(value)=>serde_json::from_value::<backup::Mode>(value.clone()).map_err(|_|ApiError("Mode must be portable or full".into()))?};if mode==backup::Mode::Full&&who.role!="owner"{return Err(ApiError("Owner access required for full backups".into()));}let destination=text(&v,"destination")?;let path=tokio::task::spawn_blocking(move||a.backup_schedule.export(&a,std::path::Path::new(&destination),mode)).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(json!({"path":path})))}
 async fn inspect_backup(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let path=text(&v,"path")?;let manifest=tokio::task::spawn_blocking(move||backup::inspect(std::path::Path::new(&path))).await.map_err(|e|ApiError(e.to_string()))??;Ok(Json(serde_json::to_value(manifest).map_err(|e|ApiError(e.to_string()))?))}
@@ -386,7 +401,7 @@ async fn list_plans(State(a):State<App>,h:HeaderMap,Query(q):Query<PlanQuery>)->
 async fn get_plan(State(a):State<App>,h:HeaderMap,Path(pid):Path<String>)->Result<Value>{auth(&a,&h)?;Ok(Json(plan_details(&a.db.lock_or_recover(),&pid)?))}
 
 async fn list_quarantine(State(a):State<App>,h:HeaderMap)->Result<Value>{auth(&a,&h)?;let c=a.db.lock_or_recover();let mut s=c.prepare("SELECT id,original,current,state FROM quarantine ORDER BY rowid DESC")?;let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"original":r.get::<_,String>(1)?,"current":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;Ok(Json(json!(rows)))}
-async fn start_acquire(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let rid=text(&v,"resource_id")?;let destination=text(&v,"destination")?;let jid={let _lock=a.mutation_lock.lock().map_err(|e|ApiError(e.to_string()))?;acquire::create_selected(&a.db,&rid,&destination,v["extract"].as_bool().unwrap_or(false),Some(&serde_json::from_value::<acquire::Selection>(v.clone()).map_err(|_|ApiError("Review and select the files before starting a transfer".into()))?))?};let db=a.db.clone();let run=jid.clone();let password=v["password"].as_str().map(str::to_owned);tokio::task::spawn_blocking(move||acquire::run(db,run,password));Ok(Json(json!({"id":jid})))}
+async fn start_acquire(State(a):State<App>,h:HeaderMap,Json(v):Json<Value>)->Result<Value>{auth(&a,&h)?;let rid=text(&v,"resource_id")?;let destination=text(&v,"destination")?;let protected=a.protected();let destination=tokio::task::spawn_blocking(move||{let dest=scan::canonical(std::path::Path::new(&destination))?;refuse_protected(&dest,&protected)?;dest.into_os_string().into_string().map_err(|_|"Choose a destination folder with a valid name".to_owned())}).await.map_err(|e|ApiError(e.to_string()))??;let jid={let _lock=a.mutation_lock.lock().map_err(|e|ApiError(e.to_string()))?;acquire::create_selected(&a.db,&rid,&destination,v["extract"].as_bool().unwrap_or(false),Some(&serde_json::from_value::<acquire::Selection>(v.clone()).map_err(|_|ApiError("Review and select the files before starting a transfer".into()))?))?};let db=a.db.clone();let run=jid.clone();let password=v["password"].as_str().map(str::to_owned);tokio::task::spawn_blocking(move||acquire::run(db,run,password));Ok(Json(json!({"id":jid})))}
 async fn acquire_preview(State(a):State<App>,h:HeaderMap,Path(id):Path<String>)->Result<Value>{auth(&a,&h)?;Ok(Json(acquire::preview(&a.db,&id)?))}
 async fn archive_capabilities(State(a):State<App>,h:HeaderMap)->Result<Value>{auth(&a,&h)?;Ok(Json(acquire::capability()))}
 
@@ -420,6 +435,22 @@ async fn prefer_edition(State(a):State<App>,h:HeaderMap,Path(wid):Path<String>,J
 
 
 
+#[cfg(test)]mod protected_folder_tests{
+ use super::*;
+ #[tokio::test]async fn sources_and_destinations_cannot_overlap_state_identity_or_control_folders(){
+  let t=tempfile::tempdir().unwrap();let device=t.path().join("device");std::fs::create_dir_all(&device).unwrap();let a=initialize_with_device(t.path().join("state"),&device).unwrap();
+  let control=t.path().join("control");std::fs::create_dir_all(&control).unwrap();a.protect_dir(&control);
+  let games=t.path().join("games");std::fs::create_dir_all(games.join("inner")).unwrap();std::fs::create_dir_all(a.state_dir.join("credentials")).unwrap();
+  let mut h=HeaderMap::new();h.insert("authorization",format!("Bearer {}",a.token).parse().unwrap());
+  for path in [a.state_dir.clone(),a.state_dir.join("credentials"),device.clone(),control.clone(),t.path().to_path_buf(),games.join("..").join("state")]{
+   let err=add_root(State(a.clone()),h.clone(),Json(json!({"path":path}))).await.err().expect("protected folder must be refused").0;assert_eq!(err,PROTECTED_FOLDER,"{path:?}");
+   let err=start_acquire(State(a.clone()),h.clone(),Json(json!({"resource_id":"r","destination":path}))).await.err().expect("protected destination must be refused").0;assert_eq!(err,PROTECTED_FOLDER,"{path:?}");
+  }
+  assert_eq!(a.db.lock().unwrap().query_row("SELECT count(*) FROM roots",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+  let _=add_root(State(a.clone()),h.clone(),Json(json!({"path":games.join("inner")}))).await.map_err(|e|e.0).unwrap();
+  assert!(refuse_protected(&scan::canonical(&games).unwrap(),&a.protected()).is_ok());
+ }
+}
 #[cfg(test)]mod play_status_tests{
  use super::*;
  #[tokio::test]async fn works_default_to_none_and_edits_validate_status(){
