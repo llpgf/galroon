@@ -1,5 +1,6 @@
 //! Device-local release notices and signed NAS Docker self-updates.
 use std::{fs,io::{Read,Write},path::{Component,Path,PathBuf},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},time::Duration};
+use crate::LockExt;
 use axum::{extract::State,http::HeaderMap,Json};
 use futures_util::StreamExt;
 use serde::{Deserialize,Serialize};
@@ -55,7 +56,17 @@ fn write_atomic_text(path:&Path,text:&str)->R<()>{
   f.write_all(text.as_bytes()).and_then(|_|f.sync_all()).map_err(|e|e.to_string())?;drop(f);fs::rename(&temp,path).map_err(|e|e.to_string())
  })();if result.is_err(){let _=fs::remove_file(temp);}result
 }
-fn trusted_url(url:&str)->String{if url.starts_with("https://github.com/llpgf/galroon/releases/"){url.into()}else{RELEASES.into()}}
+/// Parse a URL that must sit under `base` with exactly `tail` segments after it. Compares scheme, host, port and
+/// whole path segments, so `..`, encoded traversal, credentials, queries and fragments can't move it elsewhere.
+fn url_under(url:&str,base:&str,tail:usize)->Option<Vec<String>>{
+ if url.contains(['%','\\'])||url.split('/').any(|s|s=="."||s==".."){return None;}
+ let(u,b)=(reqwest::Url::parse(url).ok()?,reqwest::Url::parse(base).ok()?);
+ if u.scheme()!=b.scheme()||u.host_str()!=b.host_str()||u.port_or_known_default()!=b.port_or_known_default()||!u.username().is_empty()||u.password().is_some()||u.query().is_some()||u.fragment().is_some(){return None;}
+ let base_segments:Vec<&str>=b.path_segments()?.filter(|s|!s.is_empty()).collect();let segments:Vec<&str>=u.path_segments()?.collect();
+ if segments.len()!=base_segments.len()+tail||segments[..base_segments.len()]!=base_segments[..]{return None;}
+ let rest=&segments[base_segments.len()..];if rest.iter().any(|s|s.is_empty()){return None;}Some(rest.iter().map(|s|s.to_string()).collect())
+}
+fn trusted_url(url:&str)->String{if (1..=3).any(|tail|url_under(url,RELEASES,tail).is_some()){url.into()}else{RELEASES.into()}}
 fn full_version(tag:&str)->Option<semver::Version>{semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok().filter(|v|v.pre.is_empty())}
 fn is_newer_version(candidate:&str,current:&str)->bool{
  match(full_version(candidate),semver::Version::parse(current).ok()){(Some(v),Some(c))=>v.cmp_precedence(&c).is_gt(),_=>false}
@@ -64,7 +75,7 @@ fn newer(release:&Release)->bool{is_newer_version(&release.version,env!("CARGO_P
 fn api_base()->String{std::env::var("GALROON_UPDATE_API").unwrap_or_else(|_|"https://api.github.com".into())}
 fn download_base()->String{std::env::var("GALROON_UPDATE_DOWNLOAD_BASE").unwrap_or_else(|_|DOWNLOAD_BASE.into())}
 fn install_kind()->&'static str{if std::env::var("GALROON_INSTALL_KIND").is_ok_and(|v|v=="docker"){"docker"}else if cfg!(windows){"desktop"}else{"standalone"}}
-fn runtime_dir()->Option<PathBuf>{std::env::var_os("GALROON_RUNTIME_DIR").filter(|v|!v.is_empty()).map(PathBuf::from)}
+pub(crate) fn runtime_dir()->Option<PathBuf>{std::env::var_os("GALROON_RUNTIME_DIR").filter(|v|!v.is_empty()).map(PathBuf::from)}
 pub fn can_self_update()->bool{install_kind()=="docker"&&std::env::var("GALROON_LAUNCHER").is_ok_and(|v|v=="1")&&runtime_dir().is_some()}
 fn read_trimmed(path:&Path)->Option<String>{
  if fs::symlink_metadata(path).ok().is_some_and(|m|m.file_type().is_symlink()){return None;}
@@ -112,9 +123,9 @@ fn prune_releases(rt:&Path,keep_current:&str,keep_previous:Option<&str>){
 fn valid_version_segment(v:&str)->bool{
  !v.is_empty()&&!v.contains('/')&&!v.contains('\\')&&!v.contains("..")&&full_version(v).is_some()
 }
-fn is_trusted_download_url(url:&str,base:&str)->bool{
- let prefix=format!("{}/",base.trim_end_matches('/'));
- url.starts_with(&prefix)
+/// A release asset must be one file directly inside the target release's own tag folder.
+fn is_trusted_download_url(url:&str,base:&str,version:&str)->bool{
+ url_under(url,base,2).is_some_and(|rest|rest[0]==format!("v{version}"))
 }
 fn build_download_client(base:&str,timeout:Duration)->R<reqwest::Client>{
  let local_test_host=reqwest::Url::parse(base).ok().filter(|u|u.scheme()=="http"&&matches!(u.host_str(),Some("127.0.0.1"|"localhost"))).and_then(|u|u.host_str().map(str::to_owned));
@@ -152,6 +163,23 @@ fn verify_signature_bytes(pubkey_b64:&str,sig_text:&str,data:&[u8])->R<()>{
  let pk=minisign_verify::PublicKey::from_base64(pubkey_b64).map_err(|_|"Invalid embedded update public key".to_string())?;
  let sig=decode_signature(sig_text)?;
  pk.verify(data,&sig,true).map_err(|_|"Update signature verification failed".to_string())
+}
+/// The file name the release workflow signed. It sits in the signature's trusted comment
+/// (`timestamp:…\tfile:…`), which the global signature covers, so it can't be edited.
+fn signed_file_name(sig:&minisign_verify::Signature)->Option<String>{
+ sig.trusted_comment().split('\t').find_map(|part|part.strip_prefix("file:")).map(|name|name.trim().to_string())
+}
+/// The release workflow signs the NAS bundle under a name that carries its version, so an
+/// older release's signature can't be passed off as a newer version in the unsigned manifest.
+fn nas_bundle_signed_name(version:&str)->String{format!("galroon-nas-x86_64-{version}.tar.gz")}
+fn check_signed_version(sig_text:&str,version:&str)->R<()>{
+ let sig=decode_signature(sig_text)?;
+ if signed_file_name(&sig).as_deref()==Some(nas_bundle_signed_name(version).as_str()){Ok(())}
+ else{Err(format!("Update signature does not belong to version {version}"))}
+}
+fn verify_release_signature(pubkey_b64:&str,sig_text:&str,data:&[u8],version:&str)->R<()>{
+ verify_signature_bytes(pubkey_b64,sig_text,data)?;
+ check_signed_version(sig_text,version)
 }
 fn safe_extract_tar_gz(archive_path:&Path,dest_dir:&Path)->R<()>{
  fs::create_dir_all(dest_dir).map_err(|e|format!("Cannot create staging directory: {e}"))?;
@@ -215,27 +243,27 @@ impl Updates{
   Arc::new(Self{path,stored:Mutex::new(stored),apply:Mutex::new(apply),gate:Arc::new(tokio::sync::Mutex::new(())),wake:tokio::sync::Notify::new(),checking:AtomicBool::new(false)})
  }
  pub fn snapshot(&self)->Value{
-  let state=self.stored.lock().unwrap();
-  let apply=self.apply.lock().unwrap().clone();
+  let state=self.stored.lock_or_recover();
+  let apply=self.apply.lock_or_recover().clone();
   let latest=state.latest.as_ref().filter(|r|newer(r));
   json!({"current":env!("CARGO_PKG_VERSION"),"install_kind":install_kind(),"can_self_update":can_self_update(),"enabled":state.enabled,"checking":self.checking.load(Ordering::Acquire),"last_checked":state.last_checked,"last_error":state.last_error,"update_available":latest.is_some(),"latest":latest,"apply":apply})
  }
- fn settings(&self,enabled:bool)->R<()>{let mut state=self.stored.lock().unwrap();let mut next=state.clone();next.enabled=enabled;save(&self.path,&next)?;*state=next;self.wake.notify_one();Ok(())}
+ fn settings(&self,enabled:bool)->R<()>{let mut state=self.stored.lock_or_recover();let mut next=state.clone();next.enabled=enabled;save(&self.path,&next)?;*state=next;self.wake.notify_one();Ok(())}
  async fn check(self:&Arc<Self>,api:&str,automatic:bool,timeout:Duration)->Value{
   let gate=self.gate.clone().lock_owned().await;
-  let previous={let state=self.stored.lock().unwrap();let interval=if !automatic{60}else if state.last_error.is_some(){3600}else{DAY};if automatic&&!state.enabled||state.last_checked.is_some_and(|t|crate::db::now().saturating_sub(t)<interval){drop(gate);drop(state);return self.snapshot();}state.clone()};
+  let previous={let state=self.stored.lock_or_recover();let interval=if !automatic{60}else if state.last_error.is_some(){3600}else{DAY};if automatic&&!state.enabled||state.last_checked.is_some_and(|t|crate::db::now().saturating_sub(t)<interval){drop(gate);drop(state);return self.snapshot();}state.clone()};
   // Once sent, a check finishes even if one HTTP caller disconnects. Other callers
   // wait on the same gate and reuse its result rather than issuing a second request.
   let updates=self.clone();let api=api.to_owned();let task=tokio::spawn(async move{
   updates.checking.store(true,Ordering::Release);let checking=Checking(&updates.checking);
   let result=fetch(&api,previous.etag.as_deref(),timeout).await;
-  {let mut state=updates.stored.lock().unwrap();state.last_checked=Some(crate::db::now());match result{
+  {let mut state=updates.stored.lock_or_recover();state.last_checked=Some(crate::db::now());match result{
    Ok(Some((latest,etag)))=>{state.latest=latest;state.etag=etag;state.last_error=None;},Ok(None)=>state.last_error=None,Err(e)=>state.last_error=Some(e)
   }if let Err(e)=save(&updates.path,&state){crate::diagnostics::record("warn","updates.save",&e,None);state.last_error=Some(format!("Cannot save update check: {e}"));}}
   drop(checking);drop(gate);updates.wake.notify_one();
   });if let Err(e)=task.await{crate::diagnostics::record("error","updates.check",&e.to_string(),None);}self.snapshot()
  }
- fn set_apply(&self,f:impl FnOnce(&mut ApplyStatus)){let mut s=self.apply.lock().unwrap();f(&mut s);}
+ fn set_apply(&self,f:impl FnOnce(&mut ApplyStatus)){let mut s=self.apply.lock_or_recover();f(&mut s);}
  pub(crate) async fn apply_release(self:&Arc<Self>,rt:PathBuf,dl_base:String,pubkey:String,target_version:String,current_version:String,restart_tx:&mut Option<tokio::sync::oneshot::Sender<()>>,restart_delay:Duration)->R<()>{
   let result=self.apply_release_inner(&rt,&dl_base,&pubkey,&target_version,&current_version,restart_tx,restart_delay).await;
   if let Err(err)=&result{
@@ -265,7 +293,9 @@ impl Updates{
   if manifest.sha256.len()!=64||!manifest.sha256.bytes().all(|b|matches!(b,b'0'..=b'9'|b'a'..=b'f')){
    return Err("Manifest SHA-256 digest is invalid".into());
   }
-  if !is_trusted_download_url(&manifest.url,dl_base)||!is_trusted_download_url(&manifest.sig_url,dl_base){
+  // The signature covers only the archive bytes, so the asset must come from this release's tag folder:
+  // an older validly signed archive can't be installed under a newer manifest version.
+  if !is_trusted_download_url(&manifest.url,dl_base,&manifest_ver)||manifest.sig_url!=format!("{}.sig",manifest.url){
    return Err("Manifest download URL is outside the trusted release origin".into());
   }
   let sig_resp=client.get(&manifest.sig_url).header("User-Agent",&ua).send().await.map_err(|_|"Failed to download update signature".to_string())?;
@@ -274,6 +304,8 @@ impl Updates{
   if sig_bytes.len()>MAX_SIG_BYTES{return Err("Update signature exceeds size limit".into());}
   let sig_text=String::from_utf8(sig_bytes.to_vec()).map_err(|_|"Update signature is not valid UTF-8".to_string())?;
   let _=decode_signature(&sig_text)?;
+  // Checked again after the download, once the signature itself is verified.
+  check_signed_version(&sig_text,&manifest_ver)?;
   let _=minisign_verify::PublicKey::from_base64(pubkey).map_err(|_|"Invalid embedded update public key".to_string())?;
 
   let staging_root=rt.join("staging");
@@ -311,9 +343,10 @@ impl Updates{
   let verify_path=archive_path.clone();
   let verify_pk=pubkey.to_owned();
   let verify_sig=sig_text.clone();
+  let verify_version=manifest_ver.clone();
   tokio::task::spawn_blocking(move||{
    let data=fs::read(&verify_path).map_err(|_|"Cannot read downloaded update archive".to_string())?;
-   verify_signature_bytes(&verify_pk,&verify_sig,&data)
+   verify_release_signature(&verify_pk,&verify_sig,&data,&verify_version)
   }).await.map_err(|_|"Update verification task failed".to_string())??;
 
   self.set_apply(|s|{s.state="staging";});
@@ -338,8 +371,8 @@ impl Updates{
   if let Some(tx)=restart_tx.take(){let _=tx.send(());}
   Ok(())
  }
- fn startup_delay(&self,startup:Duration)->Duration{let state=self.stored.lock().unwrap();startup.max(Duration::from_secs(state.last_checked.map(|t|t.saturating_add(DAY).saturating_sub(crate::db::now()).max(0) as u64).unwrap_or(0)))}
- fn delay(&self)->Option<Duration>{let state=self.stored.lock().unwrap();if !state.enabled{return None;}let interval=if state.last_error.is_some(){3600}else{DAY};Some(Duration::from_secs(state.last_checked.map(|t|(t.saturating_add(interval).saturating_sub(crate::db::now())).max(0) as u64).unwrap_or(0)))}
+ fn startup_delay(&self,startup:Duration)->Duration{let state=self.stored.lock_or_recover();startup.max(Duration::from_secs(state.last_checked.map(|t|t.saturating_add(DAY).saturating_sub(crate::db::now()).max(0) as u64).unwrap_or(0)))}
+ fn delay(&self)->Option<Duration>{let state=self.stored.lock_or_recover();if !state.enabled{return None;}let interval=if state.last_error.is_some(){3600}else{DAY};Some(Duration::from_secs(state.last_checked.map(|t|(t.saturating_add(interval).saturating_sub(crate::db::now())).max(0) as u64).unwrap_or(0)))}
 }
 #[derive(Deserialize)]struct GithubRelease{tag_name:String,#[serde(default)]name:Option<String>,html_url:String,#[serde(default)]body:Option<String>,#[serde(default)]published_at:Option<String>,#[serde(default)]draft:bool,#[serde(default)]prerelease:bool}
 async fn fetch(api:&str,etag:Option<&str>,timeout:Duration)->R<Option<(Option<Release>,Option<String>)>>{
@@ -381,7 +414,7 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
  if !can_self_update(){return Err(ApiError("Self-update is only available in the Docker launcher container".into()));}
  let rt=runtime_dir().ok_or_else(||ApiError("Runtime directory is not configured".into()))?;
  {
-  let current_apply=a.updates.apply.lock().unwrap();
+  let current_apply=a.updates.apply.lock_or_recover();
   if current_apply.is_active(){return Ok(Json(a.updates.snapshot()));}
  }
  if !v.force{
@@ -392,7 +425,7 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   if active>0{return Err(ApiError("Active background tasks are running. Wait for them to finish or confirm pausing before updating.".into()));}
  }
  let target={
-  let state=a.updates.stored.lock().unwrap();
+  let state=a.updates.stored.lock_or_recover();
   state.latest.as_ref().filter(|r|newer(r)).map(|r|r.version.clone())
  }.ok_or_else(||ApiError("No newer release is available".into()))?;
  let restart_slot=a.self_update_restart.clone();
@@ -509,6 +542,18 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   assert!(verify_signature_bytes(pk,tauri_b64_sig,b"hello worl!").is_err());
   assert!(verify_signature_bytes(UPDATE_PUBKEY,tauri_b64_sig,b"hello world").is_err());
  }
+ #[test]fn release_signature_must_name_the_manifest_version(){
+  // Throwaway key; `npx tauri signer sign` on b"hello world" saved as galroon-nas-x86_64-9.9.9.tar.gz.
+  let pk="RWSlgb91auUEpfAJ6bYSsVyZ6sYqfvkLFKyhnGgI0/dhOc77gybfRlFX";
+  let versioned="dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGdiOTFhdVVFcFJxb3A2VjcyTCtCMkJPOXU5cTdLR2tzS1J2czZhYUlJdmZpOHFQRnFvb0k4NjNLdFc4TTQ5QUhwNERGOVF2QVRXeDNtZjdrVnhQQTJsdVo4MEFORmdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTc4NTM4CWZpbGU6Z2Fscm9vbi1uYXMteDg2XzY0LTkuOS45LnRhci5negp6Y2svUU9leTQyRUVFL25Ra3FJT1JsNHBxOVZSQWZjNmFzWEtlMStXSng1ZHhJdS9zdzNYU2FCOTJRRmFPbjAvYzF0dlpUYWl4VEYrWWVIRmNKcXJDZz09Cg==";
+  assert!(verify_release_signature(pk,versioned,b"hello world","9.9.9").is_ok());
+  assert!(verify_release_signature(pk,versioned,b"hello world","9.9.10").is_err());
+  assert!(verify_release_signature(pk,versioned,b"hello worl!","9.9.9").is_err());
+  // The same key signing the unversioned name, as releases up to 0.4.0 were signed, binds no version.
+  let unversioned="dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGdiOTFhdVVFcGJWWFB4N1luOElYMUMrbFllOGdTZDhDOUlGSU4xMjd0YTFuVnNKRFRsRDY1Ry9DcTlkODJJSTd1UldhS1dNWUxnV3c5TkYzZU5FMVZkQ2U2VEUyamdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTc4NTU5CWZpbGU6Z2Fscm9vbi1uYXMteDg2XzY0LnRhci5negpQZ0dRTnY0elU5S2U0NEkzQzBLUjdVTkdGdnZQekpIOW1qSVZOckRZWDRldThJYTBGSEMyMDB3U1RnMFdyU3owWkpDWnlxVFQxUnVsc0V5NytLTUtBZz09Cg==";
+  assert!(verify_signature_bytes(pk,unversioned,b"hello world").is_ok());
+  assert!(verify_release_signature(pk,unversioned,b"hello world","9.9.9").is_err());
+ }
  #[test]fn safe_extract_rejects_traversal_symlinks_and_missing_files(){
   let t=tempfile::tempdir().unwrap();
   let make_tar=|build:&dyn Fn(&mut tar::Builder<flate2::write::GzEncoder<fs::File>>)|->PathBuf{
@@ -563,6 +608,16 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   let (tx,mut rx)=tokio::sync::oneshot::channel();let mut restart=Some(tx);
   assert!(updates.apply_release(t.path().join("runtime"),"http://127.0.0.1:1".into(),UPDATE_PUBKEY.into(),"9.9.9".into(),env!("CARGO_PKG_VERSION").into(),&mut restart,Duration::ZERO).await.is_err());
   assert!(restart.is_some());assert!(rx.try_recv().is_err());
+ }
+ #[test]fn download_urls_stay_in_the_target_release_folder(){
+  let base=DOWNLOAD_BASE;let ok=format!("{base}/v1.2.3/galroon-nas-x86_64.tar.gz");assert!(is_trusted_download_url(&ok,base,"1.2.3"));
+  assert!(is_trusted_download_url("http://127.0.0.1:9/v1.2.3/a.tar.gz","http://127.0.0.1:9","1.2.3"));
+  for bad in [format!("{base}/v1.0.0/galroon-nas-x86_64.tar.gz"),format!("{base}/v1.2.3/../v1.0.0/galroon-nas-x86_64.tar.gz"),format!("{base}/v1.2.3/%2e%2e/x.tar.gz"),format!("{base}/v1.2.3/x/y.tar.gz"),format!("{base}/v1.2.3/"),format!("{base}/v1.2.3/a.tar.gz?x=1"),format!("{base}/v1.2.3/a.tar.gz#x"),
+   "https://github.com/llpgf/galroon/releases/download/../../../evil/galroon/releases/download/v1.2.3/a.tar.gz".into(),"https://github.com/llpgf/galroon/releases/downloadx/v1.2.3/a.tar.gz".into(),"https://user@github.com/llpgf/galroon/releases/download/v1.2.3/a.tar.gz".into(),"https://github.com:444/llpgf/galroon/releases/download/v1.2.3/a.tar.gz".into(),"http://github.com/llpgf/galroon/releases/download/v1.2.3/a.tar.gz".into(),"https://evil.example/llpgf/galroon/releases/download/v1.2.3/a.tar.gz".into(),"https://github.com/llpgf/galroon/releases/download/v1.2.3/a\\b".into()]{
+   assert!(!is_trusted_download_url(&bad,base,"1.2.3"),"{bad}");
+  }
+  assert_eq!(trusted_url("https://github.com/llpgf/galroon/releases/tag/v1.2.3"),"https://github.com/llpgf/galroon/releases/tag/v1.2.3");
+  for bad in ["https://github.com/llpgf/galroon/releases/../../evil/repo","https://github.com/llpgf/galroon/releases/%2e%2e/x","https://github.com/llpgf/galroon/releasesx/tag/v1"]{assert_eq!(trusted_url(bad),RELEASES,"{bad}");}
  }
  #[tokio::test]async fn apply_rejects_downgrade_bad_sha_untrusted_url_and_bad_signature(){
   let t=tempfile::tempdir().unwrap();

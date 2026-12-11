@@ -1,9 +1,9 @@
 //! Per-launch loopback transport for the WebView; the LAN credential stays native.
 use crate::lan_client::ProxyRequest;
 use axum::{body::{Body,to_bytes},http::{Request,StatusCode,HeaderValue},response::{IntoResponse,Response},routing::any,Router,Json};
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin,CorsLayer};
 use std::{future::Future,time::Duration};
-const ORIGINS:[&str;4]=["http://tauri.localhost","tauri://localhost","http://localhost:1420","http://127.0.0.1:1420"];
+const ORIGINS:&[&str]=crate::APP_ORIGINS;
 pub struct LocalProxy{pub url:String,pub key:String,task:tokio::task::JoinHandle<()>}
 impl Drop for LocalProxy{fn drop(&mut self){self.task.abort();}}
 fn error(status:StatusCode,code:&str,message:&str)->Response{(status,Json(serde_json::json!({"code":code,"error":message}))).into_response()}
@@ -14,7 +14,7 @@ impl LocalProxy{
    let headers=request.headers();
    if headers.get("host").and_then(|h|h.to_str().ok())!=Some(host.as_str())||headers.get("origin").is_some_and(|h|!h.to_str().is_ok_and(|s|ORIGINS.contains(&s))){return error(StatusCode::FORBIDDEN,"local_proxy_denied","Invalid local proxy origin or host");}
    if headers.get("authorization").and_then(|h|h.to_str().ok())!=Some(authorization.as_str()){return error(StatusCode::UNAUTHORIZED,"local_proxy_denied","Local proxy authorization required");}
-   if !request.uri().path().starts_with("/api/")||!matches!(request.method().as_str(),"GET"|"POST"|"HEAD"){return error(StatusCode::BAD_REQUEST,"local_proxy_denied","Only Core API GET, POST and HEAD requests are allowed");}
+   if !request.uri().path().starts_with("/api/")||!matches!(request.method().as_str(),"GET"|"POST"|"HEAD"|"DELETE"){return error(StatusCode::BAD_REQUEST,"local_proxy_denied","Only Core API GET, POST, HEAD and DELETE requests are allowed");}
    let field=|key:&str|headers.get(key).and_then(|h|h.to_str().ok()).unwrap_or("").to_owned();
    let mut input=ProxyRequest{method:request.method().to_string(),path:request.uri().to_string(),body:None,content_type:headers.get("content-type").and_then(|h|h.to_str().ok()).map(str::to_owned),library_id:field("x-galroon-library"),device_id:field("x-galroon-device")};
    let result=tokio::time::timeout(Duration::from_secs(60),async move{
@@ -24,7 +24,7 @@ impl LocalProxy{
     Ok(mut response)=>{response.headers_mut().insert("cache-control",HeaderValue::from_static("no-store"));response},
     Err(message)=>{let(status,code)=if message=="credential_invalid"{(StatusCode::UNAUTHORIZED,"credential_invalid")}else if message.starts_with("409 collection_changed"){(StatusCode::CONFLICT,"collection_changed")}else{(StatusCode::BAD_GATEWAY,"transport_unavailable")};error(status,code,&message)}
    }
-  }})).layer(CorsLayer::new().allow_origin(ORIGINS.map(|s|s.parse::<HeaderValue>().unwrap())).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::HEAD]).allow_headers(["authorization","content-type","x-galroon-library","x-galroon-device"].map(|s|s.parse::<axum::http::HeaderName>().unwrap())).expose_headers(["x-galroon-library","x-galroon-device","retry-after"].map(|s|s.parse::<axum::http::HeaderName>().unwrap())));
+  }})).layer(CorsLayer::new().allow_origin(AllowOrigin::list(ORIGINS.iter().map(|s|s.parse::<HeaderValue>().unwrap()))).allow_methods([axum::http::Method::GET,axum::http::Method::POST,axum::http::Method::HEAD,axum::http::Method::DELETE]).allow_headers(["authorization","content-type","x-galroon-library","x-galroon-device"].map(|s|s.parse::<axum::http::HeaderName>().unwrap())).expose_headers(["x-galroon-library","x-galroon-device","retry-after"].map(|s|s.parse::<axum::http::HeaderName>().unwrap())));
   let task=tokio::spawn(async move{let _=axum::serve(listener,router).await;});Ok(Self{url,key,task})
  }
 }
@@ -43,6 +43,8 @@ impl LocalProxy{
   assert_eq!(calls.load(Ordering::SeqCst),0);
   for status in [400,401,403,409,503]{let response=client.post(format!("{}/api/test/{status}",proxy.url)).bearer_auth(&proxy.key).header("origin","http://tauri.localhost").header("x-galroon-library","library").header("x-galroon-device","device").header("content-type","application/json").body("{ \"error\": \"unchanged\" }").send().await.unwrap();assert_eq!(response.status().as_u16(),status);assert_eq!(response.headers()["x-galroon-library"],"library");assert_eq!(response.headers()["access-control-allow-origin"],"http://tauri.localhost");assert_eq!(response.text().await.unwrap(),"{ \"error\": \"unchanged\" }");}
   assert_eq!(calls.load(Ordering::SeqCst),5);
+  let preflight=client.request(reqwest::Method::OPTIONS,format!("{}/api/test/200",proxy.url)).header("origin","http://tauri.localhost").header("access-control-request-method","DELETE").send().await.unwrap();assert!(preflight.headers()["access-control-allow-methods"].to_str().unwrap().contains("DELETE"));
+  let deleted=client.delete(format!("{}/api/test/200",proxy.url)).bearer_auth(&proxy.key).header("origin","http://tauri.localhost").header("x-galroon-library","library").header("x-galroon-device","device").header("content-type","application/json").body("{}").send().await.unwrap();assert_eq!(deleted.status().as_u16(),200);assert_eq!(calls.load(Ordering::SeqCst),6);
   let other=LocalProxy::start(|_|async{Err("unused".into())}).await.unwrap();assert_ne!(proxy.key,other.key);let address=proxy.url.clone();drop(proxy);tokio::task::yield_now().await;assert!(client.get(address).send().await.is_err());
  }
  #[tokio::test]async fn native_failures_keep_repair_identity_and_transport_distinct(){

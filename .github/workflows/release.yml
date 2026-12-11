@@ -60,6 +60,12 @@ jobs:
           if (-not $installer) { throw 'No NSIS installer found in target/release/bundle/nsis/*-setup.exe' }
           $sigFile = Get-Item "$($installer.FullName).sig" -ErrorAction Stop
           $signature = (Get-Content -Raw $sigFile.FullName).Trim()
+          # The signed file name (in the signature's trusted comment) must carry this version,
+          # so the desktop app can check that latest.json's signature belongs to its version.
+          $sigText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($signature))
+          $trusted = ($sigText -split "`n" | Where-Object { $_ -like 'trusted comment:*' } | Select-Object -First 1)
+          if (-not $installer.Name.Contains("_$($version)_")) { throw "Installer name $($installer.Name) does not carry version $version" }
+          if (-not (($trusted.Trim() -split "`t") -contains "file:$($installer.Name)")) { throw "Installer signature does not name $($installer.Name): $trusted" }
           $manifest = [ordered]@{
             version = $version
             notes = "See https://github.com/llpgf/galroon/releases/tag/$tag"
@@ -119,7 +125,16 @@ jobs:
           (cd target/nas && find galroon-core web BUILD_SHA -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
           tar -C target/nas -czf target/release-nas/galroon-nas-x86_64.tar.gz galroon-core web BUILD_SHA SHA256SUMS
-          npx tauri signer sign target/release-nas/galroon-nas-x86_64.tar.gz
+          # Sign a copy named with the version: the signature's trusted comment records the signed
+          # file name, so Core can check that the signature belongs to the version in nas-latest.json.
+          # The asset keeps its plain name, so Cores that don't check the name still update.
+          VERSION=$(node -p "require('./package.json').version")
+          export VERSION
+          mkdir -p target/nas-sign
+          cp target/release-nas/galroon-nas-x86_64.tar.gz "target/nas-sign/galroon-nas-x86_64-$VERSION.tar.gz"
+          npx tauri signer sign "target/nas-sign/galroon-nas-x86_64-$VERSION.tar.gz"
+          mv "target/nas-sign/galroon-nas-x86_64-$VERSION.tar.gz.sig" target/release-nas/galroon-nas-x86_64.tar.gz.sig
+          rm -rf target/nas-sign
 
           # Verify keypair consistency between GitHub Secret, tauri.conf.json, and updates.rs
           sudo apt-get update -qq && sudo apt-get install -y -qq minisign
@@ -140,9 +155,13 @@ jobs:
               sig_path = tf.name
           subprocess.check_call(['minisign', '-Vm', 'target/release-nas/galroon-nas-x86_64.tar.gz', '-x', sig_path, '-P', core_pub_line])
           print('Verified NAS bundle signature against embedded public key:', core_pub_line)
+          import os
+          trusted = [l for l in raw_sig.decode('utf-8').splitlines() if l.startswith('trusted comment:')][0]
+          expected = f"file:galroon-nas-x86_64-{os.environ['VERSION']}.tar.gz"
+          assert expected in trusted.split('\t'), f'NAS signature does not name the release version: {trusted}'
+          print('NAS signature is bound to', expected)
           PY
 
-          VERSION=$(node -p "require('./package.json').version")
           if [ "${REF_TYPE:-}" = "tag" ] && [ -n "${REF_NAME:-}" ]; then
             TAG="$REF_NAME"
           elif [ -n "${INPUT_TAG:-}" ]; then

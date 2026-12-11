@@ -100,7 +100,7 @@ fn validate_request(conn:&LanConnection,request:&ProxyRequest)->R<reqwest::Metho
  if !path.starts_with("/api/")||path.len()>2048||path.contains("..")||path.contains('#')||path.contains('\\')||path.contains("://")||path.bytes().any(|b|b.is_ascii_control()||b==b' '){return Err("Invalid Core API path".into());}
  let route=path.split('?').next().unwrap().to_ascii_lowercase();if route.contains("%2e")||route.contains("%2f")||route.contains("%5c")||route.contains("%25"){return Err("Invalid encoded Core API path".into());}
  if request.library_id!=conn.library_id||request.device_id!=conn.device_id{return Err("409 collection_changed: saved Core identity does not match request".into());}
- match request.method.as_str(){"GET"=>Ok(reqwest::Method::GET),"POST"=>Ok(reqwest::Method::POST),"HEAD"=>Ok(reqwest::Method::HEAD),_=>Err("Only GET, POST and HEAD are allowed".into())}
+ match request.method.as_str(){"GET"=>Ok(reqwest::Method::GET),"POST"=>Ok(reqwest::Method::POST),"HEAD"=>Ok(reqwest::Method::HEAD),"DELETE"=>Ok(reqwest::Method::DELETE),_=>Err("Only GET, POST, HEAD and DELETE are allowed".into())}
 }
 pub async fn proxy(conn:&LanConnection,request:ProxyRequest)->R<ProxyResponse>{
  let method=validate_request(conn,&request)?;let mut cancelled=conn.cancel.subscribe();if *cancelled.borrow(){return Err("Connection changed".into());}
