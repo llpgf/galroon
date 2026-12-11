@@ -1,7 +1,7 @@
 import {VndbPanel} from './VndbPanel';
 import {BrandMark} from './BrandMark';
 import {BangumiPanel} from './BangumiPanel';
-import {readCatalogView} from './catalogRefresh';
+import {readCatalogView,latestOnly} from './catalogRefresh';
 import {SourcePath} from './SourcePath';
 import {startCatalogPolling,type CatalogChange} from './catalogPolling';
 import {MatchWorkChoices} from './MatchWorkChoices';
@@ -102,7 +102,9 @@ function App(){
  const [editingMetadata,setEditingMetadata]=useState<Work|null>(null);
  const detailTarget=useRef<string|null>(null);detailTarget.current=detail?.id||null;
  const reloadWork=async(id:string)=>{const updated=await api<Work>(`/works/${encodeURIComponent(id)}`);setDetail(old=>old?.id===id&&old.revision<=updated.revision?updated:old);setCollectionGeneration(n=>n+1);};
- const refresh=useCallback(async()=>{const target=detailTarget.current;const {roots:s,jobs:j,plans:p,isolated:q,access,changes,context,summary,work:currentWork}=await readCatalogView(target);requireCollectionPaging(context);catalogChange.current=changes;setContext(context);setIdentity(access);if(currentWork!==undefined){setDetail(old=>old?.id===target?currentWork&&old.revision>currentWork.revision?old:currentWork:old);}setRoots(s);setJobPage(j);setPlans(p);setIsolated(q);setCollectionSummary(summary);const signature=JSON.stringify([context.library.id,changes.seq,summary.revision,s.map(root=>[root.id,root.online])]);if(signature!==collectionSignature.current){collectionSignature.current=signature;setCollectionGeneration(n=>n+1);}},[]);
+ // Polling and post-action refreshes overlap; only the newest read may update the lists.
+ const readLatestView=useRef(latestOnly(readCatalogView)).current;
+ const refresh=useCallback(async()=>{const target=detailTarget.current;const view=await readLatestView(target);if(!view)return;const {roots:s,jobs:j,plans:p,isolated:q,access,changes,context,summary,work:currentWork}=view;requireCollectionPaging(context);catalogChange.current=changes;setContext(context);setIdentity(access);if(currentWork!==undefined){setDetail(old=>old?.id===target?currentWork&&old.revision>currentWork.revision?old:currentWork:old);}setRoots(s);setJobPage(j);setPlans(p);setIsolated(q);setCollectionSummary(summary);const signature=JSON.stringify([context.library.id,changes.seq,summary.revision,s.map(root=>[root.id,root.online])]);if(signature!==collectionSignature.current){collectionSignature.current=signature;setCollectionGeneration(n=>n+1);}},[]);
  useEffect(()=>{if(ready&&detail?.id)void refresh().catch(reportError);},[detail?.id,ready,refresh]);
  const act=async(fn:()=>Promise<unknown>)=>{setBusy(true);setError('');try{await fn();await refresh();}catch(e){reportError(e);}finally{setBusy(false);}};
  useEffect(()=>{connect().then(ok=>{if(ok&&!isDesktop){refresh().then(()=>setReady(true)).catch(reportError);}}).catch(reportError);},[refresh]);
