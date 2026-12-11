@@ -33,7 +33,7 @@ fn digest(db:&Db,jid:&str,e:&Entry,processed:i64,done_bytes:i64)->R<Option<Strin
  loop{if !checkpoint(db,jid)?{return Ok(None);}let n=file.read(&mut buffer).map_err(|err|err.to_string())?;if n==0{break;}hasher.update(&buffer[..n]);read+=n as i64;if last.elapsed()>=std::time::Duration::from_millis(100){progress(db,jid,processed,done_bytes+read,&e.path)?;last=std::time::Instant::now();}}
  let after=file.metadata().map_err(|err|err.to_string())?;unchanged(e)?;if read!=e.size||after.len()!=e.size as u64||mtime(&after)!=e.mtime{return Err("Source changed during hashing".into());}Ok(Some(hex::encode(hasher.finalize())))
 }
-pub fn run(db:Db,jid:String){if let Err(error)=inner(&db,&jid){crate::diagnostics::record("error","hash.failed",&error,Some(&jid));if let Ok(c)=db.lock(){let _=c.execute("UPDATE jobs SET state='failed',message=?2,updated=?3 WHERE id=?1 AND state='running'",params![jid,error,now()]);}}}
+pub fn run(db:Db,jid:String){if let Err(error)=inner(&db,&jid){crate::diagnostics::record("error","hash.failed",&error,Some(&jid));if let Ok(c)=db.lock(){let _=c.execute("UPDATE jobs SET state=CASE state WHEN 'pausing' THEN 'paused' WHEN 'cancelling' THEN 'cancelled' ELSE 'failed' END,message=?2,updated=?3 WHERE id=?1 AND state IN ('running','pausing','cancelling')",params![jid,error,now()]);}}}
 fn inner(db:&Db,jid:&str)->R<()>{
  let saved={let c=db.lock().map_err(|e|e.to_string())?;let claimed=sql(c.execute("UPDATE jobs SET state='running',errors=0,message='Hashing size-matched candidates',updated=?2 WHERE id=?1 AND kind='hash' AND state='queued'",params![jid,now()]))?;if claimed!=1{return Ok(());}entries(&c,jid)?};
  let(mut processed,mut done_bytes,mut errors)=(0i64,0i64,0i64);

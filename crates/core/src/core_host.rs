@@ -45,9 +45,20 @@ fn pause_jobs(db:&crate::db::Db)->R<i64>{
  c.execute("UPDATE jobs SET state='interrupted' WHERE state='queued'",[]).map_err(|e|e.to_string())?;
  c.query_row("SELECT (SELECT count(*) FROM jobs WHERE state IN ('running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())
 }
-async fn drain(db:&crate::db::Db)->R<()>{
+/// Leaves room for the WAL checkpoint inside Docker's 60 second stop grace period.
+const DRAIN_LIMIT:Duration=Duration::from_secs(45);
+async fn drain(db:&crate::db::Db)->R<()>{drain_within(db,DRAIN_LIMIT).await}
+async fn drain_within(db:&crate::db::Db,limit:Duration)->R<()>{
  // Catch requests that passed authentication just before HTTP shutdown as well.
- while pause_jobs(db)?>0{tokio::time::sleep(Duration::from_millis(100)).await;}
+ // A row whose worker already ended (an error or a panic) never leaves its active state, so the
+ // wait is bounded; startup recovery marks such rows interrupted or partial on the next open.
+ let deadline=tokio::time::Instant::now()+limit;
+ loop{
+  let active=pause_jobs(db)?;
+  if active==0{break;}
+  if tokio::time::Instant::now()>=deadline{crate::diagnostics::record("warn","core.drain_timeout",&format!("{active} tasks were still active when shutdown stopped waiting"),None);break;}
+  tokio::time::sleep(Duration::from_millis(100)).await;
+ }
  let checkpoint_path={let c=db.lock().map_err(|e|e.to_string())?;c.path().map(PathBuf::from)};
  if let Some(path)=checkpoint_path{tokio::task::spawn_blocking(move||crate::checkpoint::drain(&path)).await.map_err(|e|e.to_string())?;}
  Ok(())
@@ -74,6 +85,10 @@ async fn drain(db:&crate::db::Db)->R<()>{
   drop(db);let reopened=crate::initialize(dir).unwrap();let c=reopened.db.lock().unwrap();
   assert_eq!(c.query_row("SELECT state FROM jobs WHERE id='queued'",[],|r|r.get::<_,String>(0)).unwrap(),"interrupted");
   assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
+ }
+ #[tokio::test]async fn drain_stops_waiting_for_a_task_without_a_worker(){
+  let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("data")).unwrap();job(&app,"orphan","pausing");
+  tokio::time::timeout(Duration::from_secs(5),drain_within(&app.db,Duration::from_millis(300))).await.unwrap().unwrap();
  }
  #[tokio::test]async fn conditional_stop_refuses_active_work_then_allows_idle(){
   let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("data")).unwrap();let mut core=running(app.clone());job(&app,"queued","queued");
