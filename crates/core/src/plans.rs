@@ -124,8 +124,15 @@ pub fn execute(db:&Db,pid:&str)->R<Value>{
         if kind=="undo_organize"{crate::undo::validate(&c,pid,&items)?;}
         crate::managed_root::select_plan(&c,pid)?;
         c.execute("UPDATE plans SET state='executing' WHERE id=?1",[pid]).map_err(|e|e.to_string())?;(kind,items)};
+    // An error or panic after this point must not leave the plan executing, which blocks all work until restart.
+    // Partial is the recovery state startup already uses: a retry re-verifies completed items.
+    let result=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||run_items(db,pid,&kind,&items))).unwrap_or_else(|panic|Err(format!("File plan stopped unexpectedly: {}",crate::core_host::panic_message(&*panic))));
+    if let Err(error)=&result{crate::diagnostics::record("error","plan.failed",error,Some(pid));let c=db.lock().unwrap_or_else(|e|e.into_inner());let _=c.execute("UPDATE plans SET state='partial' WHERE id=?1 AND state='executing'",[pid]);drop(c);db.clear_poison();}
+    result
+}
+fn run_items(db:&Db,pid:&str,kind:&str,items:&[Item])->R<Value>{
     let mut failed=0;
-    for item in &items {
+    for item in items {
         let result=(||->R<()>{
             let state:Option<String>={let c=db.lock().map_err(|e|e.to_string())?;c.query_row("SELECT state FROM operations WHERE id=?1",[&item.id],|r|r.get(0)).optional().map_err(|e|e.to_string())?};
             if state.as_deref()==Some("completed"){return verify(Path::new(&item.target),item);}
@@ -150,7 +157,7 @@ pub fn execute(db:&Db,pid:&str)->R<Value>{
     }
     let mut c=db.lock().map_err(|e|e.to_string())?;let tx=c.transaction().map_err(|e|e.to_string())?;
     let state=if failed==0{"completed"}else{"partial"};
-    if failed==0&&["organize","undo_organize"].contains(&kind.as_str()) {
+    if failed==0&&["organize","undo_organize"].contains(&kind) {
         tx.execute("UPDATE resources SET revision=revision+1,root_id=(SELECT rt.id FROM plan_locations l JOIN roots rt ON rt.path=l.root_path WHERE l.plan_id=?1),relative_path=(SELECT relative_path FROM plan_locations WHERE plan_id=?1) WHERE id=(SELECT resource_id FROM plan_locations WHERE plan_id=?1)",[pid]).map_err(|e|e.to_string())?;
     }
     tx.execute("UPDATE plans SET state=?2 WHERE id=?1",params![pid,state]).map_err(|e|e.to_string())?;tx.commit().map_err(|e|e.to_string())?;Ok(json!({"id":pid,"state":state,"failed":failed,"total":items.len()}))
@@ -186,6 +193,17 @@ pub fn restore(db:&Db,qid:&str)->R<Value>{
         assert_eq!(execute(&db,pid).unwrap()["failed"],0);
         let stored:String=db.lock().unwrap().query_row("SELECT path FROM files WHERE id=?1",[&a],|r|r.get(0)).unwrap();assert_eq!(stored,item.target);
         assert_eq!(fs::read(&stored).unwrap(),b"identical content");
+    }
+    #[test]fn final_catalog_error_leaves_plan_partial_and_retry_completes(){
+        let(t,db,a,_)=fixture();let dest=t.path().join("managed");fs::create_dir(&dest).unwrap();
+        let rid:String={let c=db.lock().unwrap();c.execute("INSERT INTO works(id,title,original_title) VALUES('w','Test','Original')",[]).unwrap();let rid:String=c.query_row("SELECT resource_id FROM resource_files WHERE file_id=?1",[&a],|r|r.get(0)).unwrap();c.execute("UPDATE resources SET work_id='w' WHERE id=?1",[&rid]).unwrap();rid};
+        let p=organize(&db,&rid,dest.to_str().unwrap()).unwrap();let pid=p["id"].as_str().unwrap();approve(&db,pid,p["digest"].as_str().unwrap()).unwrap();
+        db.lock().unwrap().execute_batch("CREATE TRIGGER fail_resource BEFORE UPDATE OF relative_path ON resources BEGIN SELECT RAISE(ABORT,'generated failure'); END;").unwrap();
+        assert!(execute(&db,pid).unwrap_err().contains("generated failure"));
+        let state=|db:&Db|db.lock().unwrap().query_row("SELECT state FROM plans WHERE id=?1",[pid],|r|r.get::<_,String>(0)).unwrap();assert_eq!(state(&db),"partial");
+        // The plan no longer blocks other work, and a retry finishes it.
+        crate::roots::require_idle(&db.lock().unwrap()).unwrap();
+        db.lock().unwrap().execute_batch("DROP TRIGGER fail_resource;").unwrap();assert_eq!(execute(&db,pid).unwrap()["failed"],0);assert_eq!(state(&db),"completed");
     }
     #[test]fn organized_resource_can_be_organized_again(){
         let(t,db,a,_)=fixture();let first=t.path().join("managed-one");let second=t.path().join("managed-two");fs::create_dir(&first).unwrap();fs::create_dir(&second).unwrap();
