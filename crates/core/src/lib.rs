@@ -78,6 +78,7 @@ pub mod multipart;
 pub mod hashing;
 pub mod watching;
 pub mod access;
+pub mod permissions;
 pub mod network;
 pub mod updates;
 pub mod release_calendar;
@@ -190,7 +191,7 @@ pub fn router_for(app:App,transport:Transport)->Router {
     .route("/api/access/pair-web",post(access::pair_web))
     .route("/api/access/pairing-codes",get(access::pairing_codes)).route("/api/access/pairing-codes/{id}/revoke",post(access::revoke_pairing_code))
     .route("/api/access/network",get(access::network_show).post(access::network_set))
-    .route("/api/access/devices",get(access::devices)).route("/api/access/devices/{id}/revoke",post(access::revoke))
+    .route("/api/access/devices",get(access::devices)).route("/api/access/devices/{id}/revoke",post(access::revoke)).route("/api/access/devices/{id}/permission",post(access::permission))
     .route("/api/changes",get(catalog_changes::read))
     .route("/api/dashboard",get(dashboard)).route("/api/roots",get(roots).post(add_root))
     .route("/api/roots/{id}/watch",get(watch_status).post(configure_watch))

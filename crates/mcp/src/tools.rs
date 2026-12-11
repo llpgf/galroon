@@ -298,6 +298,7 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 "open_issues_first_page": issues["items"].as_array().map_or(0, Vec::len),
                 "more_issues": !issues["next"].is_null(),
                 "can_write": me["can_write"],
+                "permission": me["permission"],
             }))
         }
         "search_collection" => {

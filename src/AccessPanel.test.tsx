@@ -174,6 +174,46 @@ describe('AccessPanel LAN management and pairing codes',()=>{
   tree=render(AccessPanel,{} as never);
   expect(tree.some(el=>el.props.className==='access-device'&&textOf(el).includes('Pending Tablet'))).toBe(false);
  });
+ it('pairs an AI assistant with a permission mode and changes a paired device mode',async()=>{
+  let devices=[{id:'dev-ai',name:'Claude',role:'desktop',created:nowSec-60,expires:null,last_used:nowSec-10,revoked:false,permission:'suggest'},{id:'dev-web',name:'Tablet',role:'web',created:nowSec-60,expires:nowSec+600,last_used:nowSec-10,revoked:false,permission:null}];
+  mockApi.api.mockImplementation(async(path:string,body?:any)=>{
+   if(path==='/access/status')return {configured:true};
+   if(path==='/access/devices')return devices;
+   if(path==='/access/pairing-codes')return [];
+   if(path==='/access/network')return {status:'disabled',settings:null};
+   if(path==='/access/pairing')return {id:'code-3',name:body.name,role:body.role,permission:body.permission,code:'AAAA-BBBB-CCCC',expires:nowSec+300};
+   if(path==='/access/devices/dev-ai/permission'){devices=devices.map(d=>d.id==='dev-ai'?{...d,permission:body.permission}:d);return {id:'dev-ai',permission:body.permission};}
+   return {};
+  });
+  render(AccessPanel,{} as never);
+  await settle();
+  let tree=render(AccessPanel,{} as never);
+  // Existing devices show their mode; only desktop credentials can change it.
+  const aiRow=tree.find(el=>el.props.className==='access-device'&&textOf(el).includes('Claude'))!;
+  expect(textOf(aiRow)).toContain('permission_suggest');
+  const webRow=tree.find(el=>el.props.className==='access-device'&&textOf(el).includes('Tablet'))!;
+  expect(nodes(webRow).some(el=>el.type==='select')).toBe(false);
+  nodes(aiRow).find(el=>el.type==='select')!.props.onChange({target:{value:'auto'}});
+  await settle();
+  expect(mockApi.api).toHaveBeenCalledWith('/access/devices/dev-ai/permission',{permission:'auto'});
+  tree=render(AccessPanel,{} as never);
+  expect(textOf(tree.find(el=>el.props.className==='access-device'&&textOf(el).includes('Claude'))!)).toContain('permission_auto');
+
+  nodes(tree.find(el=>el.type==='label'&&textOf(el).includes('deviceName'))!).find(el=>el.type==='input')!.props.onChange({target:{value:'Claude Desktop'}});
+  nodes(tree.find(el=>el.type==='label'&&textOf(el).includes('pairRole'))!).find(el=>el.type==='select')!.props.onChange({target:{value:'assistant'}});
+  tree=render(AccessPanel,{} as never);
+  // New assistant pairings start in suggest mode.
+  const modeSelect=nodes(tree.find(el=>el.type==='label'&&textOf(el).startsWith('pairPermission'))!).find(el=>el.type==='select')!;
+  expect(modeSelect.props.value).toBe('suggest');
+  expect(tree.some(el=>textOf(el)==='permissionHint')).toBe(true);
+  modeSelect.props.onChange({target:{value:'read'}});
+  tree=render(AccessPanel,{} as never);
+  tree.find(el=>el.type==='button'&&textOf(el)==='createPairCode')!.props.onClick();
+  await settle();
+  expect(mockApi.api).toHaveBeenCalledWith('/access/pairing',{name:'Claude Desktop',role:'desktop',permission:'read'});
+  tree=render(AccessPanel,{} as never);
+  expect(textOf(tree.find(el=>el.props.className==='pair-code')!)).toContain('permission_read');
+ });
 });
 
 describe('Remote-Core folder picker fix (LAN R4)',()=>{
