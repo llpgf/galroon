@@ -3,6 +3,7 @@ import {clearClientArtwork} from './clientArtworkCache';
 import {revisionConflictText} from './coreText';
 import {reportClientError} from './clientDiagnostics';
 import {invoke,isTauri} from '@tauri-apps/api/core';
+import {clearSearchHistory} from './search';
 export type Session={url:string;token:string;remote?:boolean;proxy_url?:string;proxy_key?:string;library_id?:string;device_id?:string;api_min?:number;api_max?:number};
 export const isDesktop=isTauri();
 let session:Session|undefined;
@@ -75,7 +76,9 @@ export async function webAccessTransport(url:string,signal:AbortSignal):Promise<
 }
 export async function webPair(url:string,code:string){setSession({url,token:''});await api('/access/pair-web',{code});}
 export async function webLogin(url:string,password:string,name:string){setSession({url,token:''});await api('/access/login',{password,name});}
-export async function signOut(){try{await api('/access/logout',{});}finally{session=undefined;bumpEpoch();}}
+/** Signs the browser out. If Core cannot confirm the sign-out the session is kept, so the caller can show the
+ * error instead of pretending this browser is signed out. Search history is personal, so it goes with the session. */
+export async function signOut(){try{await api('/access/logout',{});}catch(error){if(!(error instanceof AuthenticationError))throw error;}clearSearchHistory();session=undefined;bumpEpoch();}
 export function collectionStorageKey(name:string){return `galroon.${session?.library_id||'unidentified'}.${session?.device_id||'browser'}.${name}`; }
 export function setSession(s:Session){clearRetry();session=s;bumpEpoch();stopRequested=false;retryDelay=500;consecutiveTimeouts=0;if(isDesktop){everConnected=true;phase('connected');}}
 export function readApi<T=unknown>(path:string,signal:AbortSignal):Promise<T>{return request<T>(path,undefined,signal);}
