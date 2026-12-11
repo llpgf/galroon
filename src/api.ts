@@ -32,19 +32,21 @@ function repairRequired(){if(!stopRequested||connection.phase!=='repair_required
 export class AuthenticationError extends Error {constructor(){super('Sign in again to reconnect to this collection');}}
 export class ConnectionLostError extends Error {constructor(){super('The Core connection is unavailable. Reconnect before continuing.');}}
 export class RequestTimeoutError extends Error {constructor(){super('Core took too long to answer. Try again.');}}
-const TIMEOUTS_BEFORE_OFFLINE=2;let consecutiveTimeouts=0;
+const TIMEOUTS_BEFORE_OFFLINE=2;let consecutiveTimeouts=0,lastTimeoutAt=-Infinity;
+// Reads that time out together (one poll's parallel requests) count as one failure.
+function countTimeout(){const now=Date.now();if(now-lastTimeoutAt>=1000)consecutiveTimeouts++;lastTimeoutAt=now;return consecutiveTimeouts;}
 export class UncertainOperationError extends Error {constructor(){super('The connection changed before this operation was confirmed. Check Activity and the affected item before trying again; the operation was not sent again automatically.');}}
 export type AccessIdentity={id:string;role:'owner'|'desktop'|'web'|'web_owner';can_write:boolean;can_manage_access:boolean};
 export const browserCoreUrl=()=>import.meta.env.DEV?'http://127.0.0.1:14800':window.location.origin;
 export const coreUrl=()=>session?.url||browserCoreUrl();
 export function sessionChanging(){return changing;}
-function lostConnection(){consecutiveTimeouts=0;if(!isDesktop||changing||stopRequested)return;if(connection.phase==='connected'){bumpEpoch();phase('offline');}scheduleReconnect();}
+function lostConnection(){consecutiveTimeouts=0;lastTimeoutAt=-Infinity;if(!isDesktop||changing||stopRequested)return;if(connection.phase==='connected'){bumpEpoch();phase('offline');}scheduleReconnect();}
 function nativeConnect():Promise<boolean>{
  if(connection.phase==='repair_required')return Promise.reject(new RepairRequiredError());
  if(connection.phase==='collection_changed')return Promise.reject(new CollectionChangedError());
  if(pendingConnection)return pendingConnection;if(changing)return Promise.reject(new SessionChangedError());
  clearRetry();changing=true;bumpEpoch();const attempt=epoch;phase(everConnected?'reconnecting':'connecting');
- const run=(async()=>{let failed=false,failure:unknown;try{const next=await Promise.resolve().then(()=>invoke<Session>('core_session'));checkNative(next);if(differs(session,next))throw new CollectionChangedError();if(epoch!==attempt)throw new SessionChangedError();session=next;everConnected=true;retryDelay=500;consecutiveTimeouts=0;}catch(error){failed=true;failure=error;}finally{if(epoch===attempt){changing=false;bumpEpoch();}pendingConnection=undefined;}
+ const run=(async()=>{let failed=false,failure:unknown;try{const next=await Promise.resolve().then(()=>invoke<Session>('core_session'));checkNative(next);if(differs(session,next))throw new CollectionChangedError();if(epoch!==attempt)throw new SessionChangedError();session=next;everConnected=true;retryDelay=500;consecutiveTimeouts=0;lastTimeoutAt=-Infinity;}catch(error){failed=true;failure=error;}finally{if(epoch===attempt){changing=false;bumpEpoch();}pendingConnection=undefined;}
   if(failed){if(String(failure)==='credential_invalid')throw repairRequired();if(String(failure)==='collection_changed')failure=new CollectionChangedError();if(failure instanceof CollectionChangedError){collectionChanged();throw failure;}if(failure instanceof CompatibilityError){stopRequested=true;phase('incompatible',failure.message);throw failure;}phase('offline',failure instanceof Error?failure.message:String(failure));scheduleReconnect();throw failure;}phase('connected');return true;
  })();pendingConnection=run;return run;
 }
@@ -80,7 +82,7 @@ export async function webLogin(url:string,password:string,name:string){setSessio
  * error instead of pretending this browser is signed out. Search history is personal, so it goes with the session. */
 export async function signOut(){try{await api('/access/logout',{});}catch(error){if(!(error instanceof AuthenticationError))throw error;}clearSearchHistory();session=undefined;bumpEpoch();}
 export function collectionStorageKey(name:string){return `galroon.${session?.library_id||'unidentified'}.${session?.device_id||'browser'}.${name}`; }
-export function setSession(s:Session){clearRetry();session=s;bumpEpoch();stopRequested=false;retryDelay=500;consecutiveTimeouts=0;if(isDesktop){everConnected=true;phase('connected');}}
+export function setSession(s:Session){clearRetry();session=s;bumpEpoch();stopRequested=false;retryDelay=500;consecutiveTimeouts=0;lastTimeoutAt=-Infinity;if(isDesktop){everConnected=true;phase('connected');}}
 export function readApi<T=unknown>(path:string,signal:AbortSignal):Promise<T>{return request<T>(path,undefined,signal);}
 export function api<T=unknown>(path:string,body?:unknown):Promise<T>{return request<T>(path,body);}
 export function deleteApi<T=unknown>(path:string):Promise<T>{return request<T>(path,undefined,undefined,'DELETE');}
@@ -137,9 +139,9 @@ async function request<T>(path:string,body?:unknown,callerSignal?:AbortSignal,me
  try{response=current.remote?await ipcResponse(current,`/api${path}`,method,body,controller?.signal||callerSignal):await fetch(`${current.url}/api${path}`,{signal:controller?.signal||callerSignal,method,credentials:current.token?'omit':'include',headers:{'Content-Type':'application/json',...(current.token?{'Authorization':`Bearer ${current.token}`}:{}),...(current.library_id?{'X-Galroon-Library':current.library_id}:{}),...(current.device_id?{'X-Galroon-Device':current.device_id}:{})},body:body===undefined?undefined:JSON.stringify(body)});text=await response.text();}
  catch(error){if(callerSignal?.aborted)throw error;stale();if(String(error)==='credential_invalid')throw repairRequired();if(String(error).startsWith('409 collection_changed')){collectionChanged();throw new CollectionChangedError();}
   // One slow answer is not a lost Core: only consecutive timeouts take the app offline.
-  if(timedOut&&++consecutiveTimeouts<TIMEOUTS_BEFORE_OFFLINE)throw new RequestTimeoutError();
+  if(timedOut&&countTimeout()<TIMEOUTS_BEFORE_OFFLINE)throw new RequestTimeoutError();
   if(isDesktop){lostConnection();throw readOnly?new ConnectionLostError():new UncertainOperationError();}throw timedOut?new RequestTimeoutError():error;}finally{if(timeout!==undefined)clearTimeout(timeout);callerSignal?.removeEventListener('abort',abort);}
- consecutiveTimeouts=0;stale();
+ consecutiveTimeouts=0;lastTimeoutAt=-Infinity;stale();
  // A body that is not JSON (such as a plain-text 413 from the body limit) is a request error, not a lost connection.
  let data:any=null,unreadable=false;if(text.trim()){try{data=JSON.parse(text);}catch{unreadable=true;}}
  if(data?.code==='collection_changed'){collectionChanged();throw new CollectionChangedError();}

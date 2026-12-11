@@ -93,6 +93,12 @@ describe('collection connection transitions',()=>{
   const again=expect(api('/jobs')).rejects.toBeInstanceOf(RequestTimeoutError);await vi.advanceTimersByTimeAsync(15000);await again;
   expect(connectionSnapshot().phase).toBe('connected');expect(native.invoke).not.toHaveBeenCalled();
  });
+ it('counts parallel reads that time out together as one failure',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockImplementation((_url,options)=>new Promise((_resolve,reject)=>options.signal?.addEventListener('abort',()=>reject(new DOMException('Read timed out','AbortError'))))));
+  const batch=Promise.allSettled([api('/roots'),api('/jobs'),api('/changes')]);await vi.advanceTimersByTimeAsync(15000);
+  expect((await batch).map(r=>r.status==='rejected'&&r.reason instanceof RequestTimeoutError)).toEqual([true,true,true]);expect(connectionSnapshot().phase).toBe('connected');
+  const next=expect(api('/roots')).rejects.toBeInstanceOf(ConnectionLostError);await vi.advanceTimersByTimeAsync(15000);await next;expect(connectionSnapshot().phase).toBe('offline');
+ });
  it('reports a plain-text 413 as a request error without going offline',async()=>{
   const fetch=vi.fn().mockResolvedValueOnce(new Response('Failed to buffer the request body: length limit exceeded',{status:413,headers:{'content-type':'text/plain'}})).mockResolvedValueOnce(new Response('upstream broke',{status:502})).mockResolvedValueOnce(new Response('',{status:200})).mockResolvedValueOnce(new Response('<html>',{status:200}));vi.stubGlobal('fetch',fetch);
   const upload=api('/works/w/cover',{data_base64:'AAAA'});await expect(upload).rejects.toBeInstanceOf(ApiRequestError);await expect(upload).rejects.toMatchObject({status:413});
