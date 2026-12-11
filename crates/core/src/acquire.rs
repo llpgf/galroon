@@ -148,6 +148,7 @@ fn inner(db:&Db,jid:&str,password:Option<&str>)->R<()> {
     if spec.extract {
         let archives:Vec<_>=spec.files.iter().filter(|m|is_archive_entry(&m.relative)).collect();
         if archives.is_empty(){return Err("No supported archive entry found. Files are staged; retry as copy-only.".into());}
+        remove_stale_extractions(&stage)?;
         for m in archives {control(db,jid)?;let input=copied.join(&m.relative);let members=list_archive_controlled(&input,password,||control(db,jid))?;
             let needed=crate::archive_manifest::total_bytes(members.iter().map(|(_,s)|*s))?;crate::archive_manifest::require_space(needed,fs2::available_space(&stage).map_err(|e|e.to_string())?)?;
             // Preserve the extraction checkpoint location for jobs queued by older versions.
@@ -156,11 +157,15 @@ fn inner(db:&Db,jid:&str,password:Option<&str>)->R<()> {
             if final_extract.exists(){continue;}
             // New staging attempt avoids reusing partially extracted trees after interruption.
             let extract_stage=stage.join(format!("extract-{}",id()));fs::create_dir(&extract_stage).map_err(|e|e.to_string())?;
+            // A failed or interrupted attempt restarts in a new folder, so its partial tree is removed now.
+            let attempt=(||->R<()>{
             let exe=helper().ok_or("Archive helper unavailable")?;let mut cmd=hidden_command(&exe);cmd.args(["x","-y","-sccUTF-8","-bd"]).arg(format!("-o{}",extract_stage.display())).arg("--").arg(&input).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
             let mut child=cmd.spawn().map_err(|e|e.to_string())?;if let Some(mut stdin)=child.stdin.take(){if let Some(pw)=password{stdin.write_all(pw.as_bytes()).map_err(|e|e.to_string())?;stdin.write_all(b"\n").map_err(|e|e.to_string())?;}}
             loop{if control(db,jid).is_err(){let _=child.kill();let _=child.wait();return Err("Extraction interrupted; current archive restarts on resume".into());}if let Some(status)=child.try_wait().map_err(|e|e.to_string())?{if !status.success(){return Err("Extraction failed. Check password, volumes and available space.".into());}break;}progress(db,jid,total,spec.files.len(),&format!("Extracting {}",m.relative))?;std::thread::sleep(std::time::Duration::from_millis(200));}
             for(p,size)in members{let p=extract_stage.join(p);plans::validate_chain(&p)?;let metadata=fs::metadata(&p).map_err(|_|"Archive extraction did not produce the expected files")?;if !metadata.is_file()||metadata.len()!=size{return Err("Archive extraction did not produce the expected file sizes".into());}}
-            plans::no_replace_move(&extract_stage,&final_extract)?;
+            plans::no_replace_move(&extract_stage,&final_extract)
+            })();
+            if let Err(error)=attempt{let _=fs::remove_dir_all(&extract_stage);return Err(error);}
         }
     }
     control(db,jid)?;progress(db,jid,total,spec.files.len(),"Verifying publication")?;
@@ -168,6 +173,16 @@ fn inner(db:&Db,jid:&str,password:Option<&str>)->R<()> {
     let mut record=fs::File::create(&journal).map_err(|e|e.to_string())?;record.write_all(&serde_json::to_vec(&publication).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;record.sync_all().map_err(|e|e.to_string())?;drop(record);
     control(db,jid)?;plans::no_replace_move(&copied,Path::new(&spec.final_folder))?;
     finish(db,jid,&spec)
+}
+/// Removes extraction folders left by attempts that were interrupted before this run (for example by a crash).
+/// Only this job's stage is searched, and only directories named as this module creates them.
+fn remove_stale_extractions(stage:&Path)->R<()>{
+    plans::validate_chain(stage)?;
+    for entry in fs::read_dir(stage).map_err(|e|e.to_string())?{let entry=entry.map_err(|e|e.to_string())?;
+        let name=entry.file_name();let Some(rest)=name.to_str().and_then(|n|n.strip_prefix("extract-")) else{continue};
+        if uuid::Uuid::parse_str(rest).is_err()||!entry.file_type().map_err(|e|e.to_string())?.is_dir(){continue;}
+        fs::remove_dir_all(entry.path()).map_err(|e|e.to_string())?;
+    }Ok(())
 }
 pub fn is_archive_entry(s:&str)->bool{let name=Path::new(s).file_name().and_then(|s|s.to_str()).unwrap_or(s);if let Some(p)=crate::multipart::part(name){return p.index==1;}let name=name.to_lowercase();[".zip",".7z",".iso"].iter().any(|ext|name.ends_with(ext))}
 fn verify_volume_group(db:&Db,jid:&str,path:&Path,password:Option<&str>)->R<()>{
@@ -361,6 +376,14 @@ fn verify_volume_group(db:&Db,jid:&str,path:&Path,password:Option<&str>)->R<()>{
 }
 #[cfg(test)]mod failure_tests{
  use super::*;
+ #[test]fn stale_extraction_folders_are_removed_and_nothing_else(){
+  let t=tempfile::tempdir().unwrap();let stage=t.path().join(".galroon-job");let outside=t.path().join("outside");fs::create_dir_all(stage.join("files")).unwrap();fs::create_dir(&outside).unwrap();fs::write(outside.join("keep.bin"),b"keep").unwrap();
+  let stale=stage.join(format!("extract-{}",id()));fs::create_dir_all(stale.join("nested")).unwrap();fs::write(stale.join("nested/partial.bin"),b"partial").unwrap();
+  for name in ["publication.json","file.part"]{fs::write(stage.join(name),b"keep").unwrap();}fs::create_dir(stage.join("extract-not-ours")).unwrap();fs::write(stage.join(format!("extract-{}",id())),b"a file").unwrap();
+  #[cfg(unix)]std::os::unix::fs::symlink(&outside,stage.join(format!("extract-{}",id()))).unwrap();
+  remove_stale_extractions(&stage).unwrap();
+  assert!(!stale.exists());assert!(outside.join("keep.bin").is_file());assert_eq!(fs::read_dir(&stage).unwrap().count(),if cfg!(unix){6}else{5});
+ }
  #[test]fn a_failure_while_pausing_or_cancelling_still_settles_the_task(){
   let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();
   for (id,state) in [("running","running"),("pausing","pausing"),("cancelling","cancelling")]{
