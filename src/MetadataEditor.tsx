@@ -5,9 +5,9 @@ import {api,type Work} from './api';
 import {CachedImage} from './CachedImage';
 const fields=['title','original_title','description','cover','developer','released','tags','aliases'] as const;
 const textFields=['title','original_title','developer','released','description','tags','aliases'] as const;
-type Field=(typeof fields)[number];
-type ProviderKey='vndb'|'bangumi'|'dlsite';
-type PrefValue='auto'|ProviderKey|'manual';
+export type Field=(typeof fields)[number];
+export type ProviderKey='vndb'|'bangumi'|'dlsite';
+export type PrefValue='auto'|ProviderKey|'manual';
 const providerOrder:ProviderKey[]=['vndb','bangumi','dlsite'];
 export type MetadataSnapshot={
  source:Record<string,unknown>;
@@ -51,12 +51,26 @@ function fileToBase64(file:File):Promise<string>{
   reader.readAsDataURL(file);
  });
 }
+export type MetadataDraft={prefs:Record<Field,PrefValue>;manual:Record<Field,string>};
+/** Builds the editor draft from a server snapshot. Fields in `edited` keep the values from
+ * `current`, so a source fetch never discards edits that have not been saved yet. */
+export function draftFromSnapshot(s:MetadataSnapshot,current?:MetadataDraft,edited:ReadonlySet<Field>=new Set()):MetadataDraft{
+ const prefs={} as Record<Field,PrefValue>;
+ const manual={} as Record<Field,string>;
+ for(const f of fields){
+  if(current&&edited.has(f)){prefs[f]=current.prefs[f];manual[f]=current.manual[f];continue;}
+  const hasOverride=Object.hasOwn(s.overrides,f);
+  prefs[f]=s.preferences?.[f]||(hasOverride?'manual':'auto');
+  manual[f]=hasOverride?format(s.overrides[f]):'';
+ }
+ return {prefs,manual};
+}
 export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>void;onSaved:()=>Promise<void>}){
  const {t}=useTranslation();
  const [tab,setTab]=useState<'sources'|'preferences'|'edit'>('edit');
  const [snapshot,setSnapshot]=useState<MetadataSnapshot|null>(null);
- const [prefs,setPrefs]=useState<Record<Field,PrefValue>>(()=>Object.fromEntries(fields.map(f=>[f,'auto'])) as Record<Field,PrefValue>);
- const [manual,setManual]=useState<Record<Field,string>>(()=>Object.fromEntries(fields.map(f=>[f,''])) as Record<Field,string>);
+ const [prefs,setPrefsState]=useState<Record<Field,PrefValue>>(()=>Object.fromEntries(fields.map(f=>[f,'auto'])) as Record<Field,PrefValue>);
+ const [manual,setManualState]=useState<Record<Field,string>>(()=>Object.fromEntries(fields.map(f=>[f,''])) as Record<Field,string>);
  const [vndbInput,setVndbInput]=useState(work.vndb_id||'');
  const [bgmInput,setBgmInput]=useState('');
  const [dlsiteInput,setDlsiteInput]=useState('');
@@ -68,18 +82,18 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
  const [busy,setBusy]=useState(false);
  const fileInput=useRef<HTMLInputElement>(null);
 
+ // Fields the user changed since the editor opened; a source fetch keeps these as they are.
+ const edited=useRef(new Set<Field>());
+ const draft=useRef<MetadataDraft>({prefs,manual});
+ draft.current={prefs,manual};
+ const markChanged=(prev:Record<Field,unknown>,next:Record<Field,unknown>)=>{for(const f of fields)if(prev[f]!==next[f])edited.current.add(f);};
+ const setPrefs=(update:(prev:Record<Field,PrefValue>)=>Record<Field,PrefValue>)=>setPrefsState(prev=>{const next=update(prev);markChanged(prev,next);return next;});
+ const setManual=(update:(prev:Record<Field,string>)=>Record<Field,string>)=>setManualState(prev=>{const next=update(prev);markChanged(prev,next);return next;});
  const hydrate=(s:MetadataSnapshot)=>{
   setSnapshot(s);
-  const nextPrefs={} as Record<Field,PrefValue>;
-  const nextManual={} as Record<Field,string>;
-  for(const f of fields){
-   const hasOverride=Object.hasOwn(s.overrides,f);
-   const storedPref=s.preferences?.[f];
-   nextPrefs[f]=storedPref||(hasOverride?'manual':'auto');
-   nextManual[f]=hasOverride?format(s.overrides[f]):'';
-  }
-  setPrefs(nextPrefs);
-  setManual(nextManual);
+  const next=draftFromSnapshot(s,draft.current,edited.current);
+  setPrefsState(next.prefs);
+  setManualState(next.manual);
   setVndbInput(s.ids?.vndb_id||work.vndb_id||'');
   setBgmInput(s.ids?.bangumi_id?String(s.ids.bangumi_id):'');
   setDlsiteInput(s.ids?.dlsite_code||'');
@@ -127,13 +141,14 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
   if(!snapshot)return;
   const nextPrefs={} as Record<Field,PrefValue>;
   const nextManual={} as Record<Field,string>;
-  for(const f of fields){nextPrefs[f]='auto';nextManual[f]='';}
-  setPrefs(nextPrefs);setManual(nextManual);
+  for(const f of fields){nextPrefs[f]='auto';nextManual[f]='';edited.current.add(f);}
+  setPrefsState(nextPrefs);setManualState(nextManual);
   setNotice(t('metadataRevertedDraft'));
  };
 
+ const pending=uploading||fetching!==null;
  const save=async()=>{
-  if(!snapshot)return;
+  if(!snapshot||pending)return;
   setBusy(true);setError('');
   try{
    const patch:Record<string,unknown>={};
@@ -168,7 +183,7 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
      <p className="metadata-work-sub">{previewTitle}{previewDev?` · ${previewDev}`:''}</p>
     </div>
    </div>
-   <button className="icon-button" aria-label={t('close')} disabled={busy} onClick={onClose}><X size={18}/></button>
+   <button className="icon-button" aria-label={t('close')} disabled={busy||pending} onClick={onClose}><X size={18}/></button>
   </header>
 
   <nav className="metadata-tabs" role="tablist" aria-label={t('editMetadata')}>
@@ -325,8 +340,8 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
   <footer className="metadata-modal-foot">
    <button type="button" disabled={busy||!snapshot} onClick={resetAll}><RotateCcw size={14}/>{t('metadataRevertAll')}</button>
    <div className="inline">
-    <button type="button" disabled={busy} onClick={onClose}>{t('cancel')}</button>
-    <button type="button" className="primary" disabled={busy||!snapshot} onClick={()=>void save()}>{t('save')}</button>
+    <button type="button" disabled={busy||pending} onClick={onClose}>{t('cancel')}</button>
+    <button type="button" className="primary" disabled={busy||pending||!snapshot} onClick={()=>void save()}>{t('save')}</button>
    </div>
   </footer>
  </div></div>;
