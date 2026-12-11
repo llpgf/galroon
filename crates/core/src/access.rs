@@ -47,14 +47,16 @@ fn budget_from(c:&Connection,kind:&str,source:IpAddr)->R<()>{
  let now=db::now();sql(c.execute("DELETE FROM access_attempts WHERE started<=?1-60",[now]))?;
  let source=normalize_source(source);let mut keys=vec![(format!("{kind}:ip:{source}"),10)];
  if let IpAddr::V6(ip)=source{let prefix=u128::from(ip)>>64;keys.push((format!("{kind}:v6-64:{prefix:016x}"),30));}
- keys.push((format!("{kind}:global"),100));
+ // The LAN-wide tier exists to slow distributed guessing; loopback (the owner's own machine) keeps its
+ // per-source limit but neither counts toward nor is blocked by it, so LAN floods can't lock the owner out.
+ let local=source.is_loopback();if !local{keys.push((format!("{kind}:global"),100));}
  // Reject new sources at capacity instead of evicting live budgets (which would allow rotation to reset them).
  let records:i64=sql(c.query_row("SELECT count(*) FROM access_attempts WHERE kind NOT LIKE '%:global'",[],|r|r.get(0)))?;let mut missing=0;
  for (key,limit) in &keys{let count:Option<i64>=sql(c.query_row("SELECT count FROM access_attempts WHERE kind=?1",[key],|r|r.get(0)).optional())?;
   if count.unwrap_or(0)>=*limit{return Err("Too many attempts. Wait one minute and try again.".into());}
   if count.is_none()&&!key.ends_with(":global"){missing+=1;}
  }
- if records+missing>SOURCE_RECORD_CAP{return Err("Too many attempt sources. Wait one minute and try again.".into());}
+ if !local&&records+missing>SOURCE_RECORD_CAP{return Err("Too many attempt sources. Wait one minute and try again.".into());}
  for (key,_) in keys{sql(c.execute("INSERT INTO access_attempts(kind,started,count) VALUES(?1,?2,1) ON CONFLICT(kind) DO UPDATE SET count=count+1",params![key,now]))?;}Ok(())
 }
 #[cfg(test)]fn budget(c:&Connection,kind:&str)->R<()>{budget_from(c,kind,Ipv4Addr::LOCALHOST.into())}
@@ -163,6 +165,16 @@ fn session_cookie(name:&str,token:&str,lifetime:i64,transport:Transport)->String
  use super::*;
  use tower::{Layer,ServiceExt};
  const PASSWORD:&str="Generated test owner password";
+ #[test]fn lan_floods_cannot_lock_out_loopback_login_or_pairing(){
+  let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();let c=app.db.lock().unwrap();
+  for kind in ["login","pair"]{
+   for i in 1..=100{budget_from(&c,kind,format!("192.168.1.{i}").parse().unwrap()).unwrap();}
+   assert!(budget_from(&c,kind,"192.168.2.1".parse().unwrap()).is_err(),"LAN-wide tier still applies to LAN sources");
+   for source in ["127.0.0.1","::1","::ffff:127.0.0.1"]{c.execute("DELETE FROM access_attempts WHERE kind LIKE '%:ip:127.0.0.1' OR kind LIKE '%:ip:::1'",[]).unwrap();budget_from(&c,kind,source.parse().unwrap()).unwrap();}
+   let global:i64=c.query_row("SELECT count FROM access_attempts WHERE kind=?1",[format!("{kind}:global")],|r|r.get(0)).unwrap();assert_eq!(global,100,"loopback attempts are not counted LAN-wide");
+   for _ in 0..9{budget_from(&c,kind,Ipv4Addr::LOCALHOST.into()).unwrap();}assert!(budget_from(&c,kind,Ipv4Addr::LOCALHOST.into()).is_err(),"loopback keeps its own limit");
+  }
+ }
  #[tokio::test]async fn transport_host_rejects_preflight_static_unknown_and_head(){
   let t=tempfile::tempdir().unwrap();let app=crate::initialize(t.path().join("state")).unwrap();let router=crate::router(app);
   let error=json!({"error":"Core currently accepts loopback hosts only"}).to_string();
