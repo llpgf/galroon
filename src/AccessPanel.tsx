@@ -2,9 +2,11 @@ import {useEffect,useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {ShieldCheck,Copy,Check} from 'lucide-react';
 import {api,coreUrl} from './api';
-type Device={id:string;name:string;role:string;created:number;expires:number|null;last_used:number;revoked:boolean};
-type PairingCode={id:string;name:string;role:'desktop'|'web';expires:number};
-type PairingCreated={id?:string;role:'desktop'|'web';code:string;expires:number;name:string;pairing_string?:string;certificate_sha256?:string};
+export type Permission='read'|'suggest'|'auto'|'bypass';
+export const PERMISSIONS:Permission[]=['read','suggest','auto','bypass'];
+type Device={id:string;name:string;role:string;created:number;expires:number|null;last_used:number;revoked:boolean;permission?:Permission|null};
+type PairingCode={id:string;name:string;role:'desktop'|'web';expires:number;permission?:Permission|null};
+type PairingCreated={id?:string;role:'desktop'|'web';permission?:Permission|null;code:string;expires:number;name:string;pairing_string?:string;certificate_sha256?:string};
 type NetworkSettings={version:number;enabled:boolean;address:string;port:number;hostnames:string[]};
 type NetworkInfo={settings:NetworkSettings|null;status:string;spki_fingerprint?:string;certificate_sha256?:string};
 type NetworkSaved={settings:NetworkSettings;restart_required:boolean;message?:string};
@@ -15,7 +17,8 @@ export function AccessPanel(){
  const [confirm,setConfirm]=useState('');
  const [review,setReview]=useState(false);
  const [deviceName,setDeviceName]=useState('');
- const [pairRole,setPairRole]=useState<'desktop'|'web'>('desktop');
+ const [pairRole,setPairRole]=useState<'desktop'|'assistant'|'web'>('desktop');
+ const [pairPermission,setPairPermission]=useState<Permission>('suggest');
  const [devices,setDevices]=useState<Device[]>([]);
  const [codes,setCodes]=useState<PairingCode[]>([]);
  const [pair,setPair]=useState<PairingCreated|null>(null);
@@ -78,6 +81,8 @@ export function AccessPanel(){
  const portNumber=Number(lanPort);
  const validPort=lanPort.trim()!==''&&Number.isInteger(portNumber)&&portNumber>=1&&portNumber<=65535;
  const activeCodes=codes.filter(c=>c.expires>now);
+ // Desktop credentials carry a permission mode; browsers are read-only (or the owner) by role.
+ const kind=(role:string,permission?:Permission|null)=>role==='web'?t('readOnlyBrowser'):role==='web_owner'?t('ownerBrowser'):permission&&permission!=='bypass'?`${t('pairedDesktop')} · ${t(`permission_${permission}`)}`:t('pairedDesktop');
  return <section className="section access-panel">
   <h2><ShieldCheck size={20}/> {t('accessTitle')}</h2>
   <p>{t('accessHint')}</p>
@@ -126,16 +131,18 @@ export function AccessPanel(){
     <p>{t('pairHint')}</p>
     <div className="access-fields">
      <label>{t('deviceName')}<input value={deviceName} maxLength={80} onChange={e=>setDeviceName(e.target.value)}/></label>
-     <label>{t('pairRole')}<select value={pairRole} disabled={busy} onChange={e=>setPairRole(e.target.value as 'desktop'|'web')}><option value="desktop">{t('pairRoleDesktop')}</option><option value="web">{t('pairRoleWeb')}</option></select></label>
+     <label>{t('pairRole')}<select value={pairRole} disabled={busy} onChange={e=>setPairRole(e.target.value as 'desktop'|'assistant'|'web')}><option value="desktop">{t('pairRoleDesktop')}</option><option value="assistant">{t('pairRoleAssistant')}</option><option value="web">{t('pairRoleWeb')}</option></select></label>
+     {pairRole==='assistant'&&<label>{t('pairPermission')}<select value={pairPermission} disabled={busy} onChange={e=>setPairPermission(e.target.value as Permission)}>{PERMISSIONS.map(p=><option key={p} value={p}>{t(`permission_${p}`)}</option>)}</select></label>}
     </div>
+    {pairRole==='assistant'&&<p className="muted">{t('permissionHint')}</p>}
     <button disabled={busy||!deviceName.trim()} onClick={()=>void act(async()=>{
-     const created=await api<PairingCreated>('/access/pairing',{name:deviceName.trim(),role:pairRole});
+     const created=await api<PairingCreated>('/access/pairing',pairRole==='assistant'?{name:deviceName.trim(),role:'desktop',permission:pairPermission}:{name:deviceName.trim(),role:pairRole});
      setPair(created);setCopied(false);await reload();
     })}>{t('createPairCode')}</button>
     {pair&&<div className="pair-code" role="status">
      {pair.expires>now?<>
       <strong>{pair.code}</strong>
-      <span>{t(pair.role==='web'?'readOnlyBrowser':'pairedDesktop')} · {t('pairExpires',{seconds:Math.max(0,Math.ceil(pair.expires-now))})}</span>
+      <span>{kind(pair.role,pair.permission)} · {t('pairExpires',{seconds:Math.max(0,Math.ceil(pair.expires-now))})}</span>
       {pair.pairing_string&&<div className="plan-item">
        <span>{t('lanPairingString')}</span>
        <p className="path">{pair.pairing_string}</p>
@@ -150,7 +157,7 @@ export function AccessPanel(){
     {activeCodes.map(c=><div className="access-device" key={c.id}>
      <div>
       <strong>{c.name}</strong>
-      <p>{t(c.role==='web'?'readOnlyBrowser':'pairedDesktop')} · {t('pairExpires',{seconds:Math.max(0,Math.ceil(c.expires-now))})}</p>
+      <p>{kind(c.role,c.permission)} · {t('pairExpires',{seconds:Math.max(0,Math.ceil(c.expires-now))})}</p>
      </div>
      <button disabled={busy} onClick={()=>void act(async()=>{
       await api(`/access/pairing-codes/${encodeURIComponent(c.id)}/revoke`,{});
@@ -171,9 +178,10 @@ export function AccessPanel(){
     {devices.map(d=><div className="access-device" key={d.id}>
      <div>
       <strong>{d.name}</strong>
-      <p>{t(d.role==='web'?'readOnlyBrowser':d.role==='web_owner'?'ownerBrowser':'pairedDesktop')} · {t(d.revoked?'revoked':isExpired(d)?'expired':'activeDevice')}</p>
+      <p>{kind(d.role,d.permission)} · {t(d.revoked?'revoked':isExpired(d)?'expired':'activeDevice')}</p>
       <small>{t('lastUsed')}: {new Date(d.last_used*1000).toLocaleString()}</small>
      </div>
+     {d.role==='desktop'&&!d.revoked&&!isExpired(d)&&<label>{t('pairPermission')}<select value={d.permission??'bypass'} disabled={busy} onChange={e=>{const permission=e.target.value as Permission;void act(async()=>{await api(`/access/devices/${encodeURIComponent(d.id)}/permission`,{permission});await reload();setMessage(t('permissionSaved'));});}}>{PERMISSIONS.map(p=><option key={p} value={p}>{t(`permission_${p}`)}</option>)}</select></label>}
      {!d.revoked&&!isExpired(d)&&<button disabled={busy} onClick={()=>void act(async()=>{await api(`/access/devices/${d.id}/revoke`,{});await reload();setMessage(t('deviceRevoked'));})}>{t('revokeDevice')}</button>}
     </div>)}
    </>}

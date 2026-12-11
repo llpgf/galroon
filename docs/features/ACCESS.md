@@ -10,6 +10,10 @@ Browser login issues a collection-specific HttpOnly, SameSite=Strict cookie vali
 
 Desktop pairing uses a random twelve-hex-character code with a five-minute expiry. Redemption is atomic and single-use, returning a random revocable device credential valid for ninety days. SQLite stores only its SHA-256 verifier. A paired desktop can manage catalog/files but cannot administer owner access. The local owner's device list identifies role, last use, expiry and revocation state. A desktop pairing/redemption screen and Windows Credential Manager persistence still need implementation; current acceptance exercises redemption through the HTTP protocol.
 
+### Permission modes
+
+Every desktop credential has a permission mode: `read`, `suggest`, `auto` or `bypass` (schema v55, `sessions.permission` and `pairing_codes.permission`). `bypass` is the full paired-desktop access described above and is the default for a plain desktop pairing. Settings > Access offers an **AI assistant (MCP)** pairing type that defaults to `suggest`. The access guard checks the mode after authentication and before the route runs: reads are always allowed, and each mode allows an explicit list of other routes (`crates/core/src/permissions.rs`). For list and tag edits, which share one route for every action, `auto` reads the JSON action and refuses deletions and removals. A refused request gets 403 with `{"code":"permission_mode","permission":"<mode>"}`. `GET /api/access/me` reports a desktop credential's mode, and `can_write` is true for desktops only in `bypass`. The local owner changes a device's mode with `POST /api/access/devices/{id}/permission`; it applies to the next request. The schema v55 migration gives existing credentials and pending codes `bypass`, because an assistant's credential cannot be told apart from a desktop app's; the owner can lower them per device. Browser credentials stay read-only by role and have no mode. See [MCP permission modes](MCP.md#permission-modes) for what each mode allows.
+
 The Core currently binds only loopback and rejects non-loopback Host headers. Browser login, pairing redemption and cookie logout check Origin; cross-origin development access is restricted to the existing local development/Tauri origins. The production frontend is served by the Core from its adjacent `web` directory. It receives a restrictive CSP, frame-ancestor prohibition, no-referrer policy and nosniff header. Local HTTP cookies intentionally do not set Secure; enabling remote access requires TLS, Secure cookies and an explicit trusted-origin configuration. No listener or firewall was widened as part of these changes.
 
 Schema v5 adds device session fields, hashed pairing codes and attempt counters. Export and migration snapshots purge session verifiers, owner password settings, pairing codes and attempt counters, with secure-delete/VACUUM. Restoring a backup requires setting up browser access again through the local owner. Existing game files are unaffected.
@@ -19,15 +23,16 @@ Schema v5 adds device session fields, hashed pairing codes and attempt counters.
 | Route | Access | Result |
 | --- | --- | --- |
 | `GET /api/access/status` | Public | Owner configured flag |
-| `GET /api/access/me` | Authenticated | Role and write/access-management capabilities |
+| `GET /api/access/me` | Authenticated | Role, write/access-management capabilities and, for desktops, permission mode |
 | `POST /api/access/setup` | Local owner | First password setup |
 | `POST /api/access/password` | Local owner | Replace password and revoke sessions/codes |
 | `POST /api/access/login` | Allowed Origin | Read-only browser cookie |
 | `POST /api/access/logout` | Authenticated; Origin for cookies | Revoke current session |
-| `POST /api/access/pairing` | Local owner | Named one-use code |
+| `POST /api/access/pairing` | Local owner | Named one-use code; optional `permission` for desktop codes |
 | `POST /api/access/pair` | Allowed Origin | Desktop credential from code |
-| `GET /api/access/devices` | Local owner | Session inventory without verifiers |
+| `GET /api/access/devices` | Local owner | Session inventory without verifiers, with each desktop's permission mode |
 | `POST /api/access/devices/{id}/revoke` | Local owner | Immediate revocation |
+| `POST /api/access/devices/{id}/permission` | Local owner | Set an active desktop credential's permission mode |
 
 ## Evidence and references
 

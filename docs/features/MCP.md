@@ -4,7 +4,7 @@ Status: source increment 2026-10-09. `galroon-mcp` is a [Model Context Protocol]
 
 ## Setup
 
-1. Open Galroon. In Settings > Access, set up the owner password if needed, then create a pairing code (for example named `AI assistant`).
+1. Open Galroon. In Settings > Access, set up the owner password if needed, choose **AI assistant (MCP)** as the pairing type, pick a permission mode (see [Permission modes](#permission-modes); the default is **Suggest**) and create a pairing code (for example named `AI assistant`).
 2. Redeem it once from a terminal in the Galroon install folder:
 
    ```powershell
@@ -63,6 +63,21 @@ When Core is hosted on another machine on your LAN with HTTPS enabled (Settings 
 
    Equivalent environment variables: `GALROON_URL`, `GALROON_FINGERPRINT`, `GALROON_TOKEN`, `GALROON_LIBRARY`, `GALROON_DEVICE`. Passing `--token` on the command line is refused so secrets stay out of process listings.
 
+## Permission modes
+
+The owner picks a mode for each AI assistant pairing, and Core enforces it on every request, so the assistant cannot get around it by calling the HTTP API directly. Change it any time under Settings > Access > Signed-in devices; it applies to the next request without pairing again.
+
+| Mode | Allowed | Tools that work |
+| --- | --- | --- |
+| Read only (`read`) | Reading the collection, VNDB search | All read-only tools, `search_vndb` |
+| Suggest (`suggest`, default for new assistant pairings) | Read only, plus proposals the owner confirms in Galroon: match suggestions and organize plans | adds `suggest_match`, `preview_organize` |
+| Auto (`auto`) | Suggest, plus catalog edits that can be undone in the app: create and edit works and metadata, bind a resource to a work, create and edit lists and tags | adds `match_resource`, `update_work`, `create_list`, `add_to_list` |
+| Full access (`bypass`) | Everything a paired desktop can do (the behaviour before permission modes) | all tools |
+
+Even in Auto mode Core refuses file operations (plan approval and execution, quarantine, acquire, scans, source changes), merges and splits, deleting or removing list entries and tags, backups and restores, updates, connected accounts and settings, and access or device management. A refused request returns HTTP 403 with `"code":"permission_mode"`; `galroon-mcp` turns it into a message that names the mode and tells the assistant to describe the change for the user instead. `galroon_overview` reports the current mode as `permission`.
+
+Pairings made before permission modes existed keep Full access, because Core cannot tell an AI assistant's credential from a paired desktop app's. Lower them in Settings > Access if they belong to an assistant.
+
 ## Tools
 
 | Tool | Effect |
@@ -81,7 +96,7 @@ For unmatched/review cases, assistants should use **`suggest_match`, not `match_
 
 ## Boundaries
 
-- The credential has the paired-desktop role: catalog/file management routes are allowed by Core, owner access administration is not. Revoke it any time in Settings > Access; the next call reports that pairing is needed again.
+- The credential has the paired-desktop role, limited by its [permission mode](#permission-modes); owner access administration is never allowed. Revoke it any time in Settings > Access; the next call reports that pairing is needed again.
 - Every request carries `x-galroon-library` with the paired collection ID (and `x-galroon-device` when paired with a LAN Core or passed via `--device` / `GALROON_DEVICE`). If another collection or device answers, Core returns 409 and the tool reports the mismatch instead of editing the wrong catalog.
 - Local connections accept only `http://127.0.0.1:<port>`. Remote LAN connections require `https://<private-ip-or-lan-host>:<port>` plus a canonical 52-character base32 SPKI SHA-256 `--fingerprint` (verified via `galroon_core::lan_client::pinned_client`); public IP literals, unpinned HTTPS, proxies, and redirects are rejected. Pairing sends a same-origin `Origin` header as Core requires.
 - IDs passed to path segments are restricted to `[A-Za-z0-9_:-]`.
