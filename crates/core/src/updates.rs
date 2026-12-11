@@ -153,6 +153,23 @@ fn verify_signature_bytes(pubkey_b64:&str,sig_text:&str,data:&[u8])->R<()>{
  let sig=decode_signature(sig_text)?;
  pk.verify(data,&sig,true).map_err(|_|"Update signature verification failed".to_string())
 }
+/// The file name the release workflow signed. It sits in the signature's trusted comment
+/// (`timestamp:…\tfile:…`), which the global signature covers, so it can't be edited.
+fn signed_file_name(sig:&minisign_verify::Signature)->Option<String>{
+ sig.trusted_comment().split('\t').find_map(|part|part.strip_prefix("file:")).map(|name|name.trim().to_string())
+}
+/// The release workflow signs the NAS bundle under a name that carries its version, so an
+/// older release's signature can't be passed off as a newer version in the unsigned manifest.
+fn nas_bundle_signed_name(version:&str)->String{format!("galroon-nas-x86_64-{version}.tar.gz")}
+fn check_signed_version(sig_text:&str,version:&str)->R<()>{
+ let sig=decode_signature(sig_text)?;
+ if signed_file_name(&sig).as_deref()==Some(nas_bundle_signed_name(version).as_str()){Ok(())}
+ else{Err(format!("Update signature does not belong to version {version}"))}
+}
+fn verify_release_signature(pubkey_b64:&str,sig_text:&str,data:&[u8],version:&str)->R<()>{
+ verify_signature_bytes(pubkey_b64,sig_text,data)?;
+ check_signed_version(sig_text,version)
+}
 fn safe_extract_tar_gz(archive_path:&Path,dest_dir:&Path)->R<()>{
  fs::create_dir_all(dest_dir).map_err(|e|format!("Cannot create staging directory: {e}"))?;
  let file=fs::File::open(archive_path).map_err(|_|"Cannot open downloaded update archive".to_string())?;
@@ -274,6 +291,8 @@ impl Updates{
   if sig_bytes.len()>MAX_SIG_BYTES{return Err("Update signature exceeds size limit".into());}
   let sig_text=String::from_utf8(sig_bytes.to_vec()).map_err(|_|"Update signature is not valid UTF-8".to_string())?;
   let _=decode_signature(&sig_text)?;
+  // Checked again after the download, once the signature itself is verified.
+  check_signed_version(&sig_text,&manifest_ver)?;
   let _=minisign_verify::PublicKey::from_base64(pubkey).map_err(|_|"Invalid embedded update public key".to_string())?;
 
   let staging_root=rt.join("staging");
@@ -311,9 +330,10 @@ impl Updates{
   let verify_path=archive_path.clone();
   let verify_pk=pubkey.to_owned();
   let verify_sig=sig_text.clone();
+  let verify_version=manifest_ver.clone();
   tokio::task::spawn_blocking(move||{
    let data=fs::read(&verify_path).map_err(|_|"Cannot read downloaded update archive".to_string())?;
-   verify_signature_bytes(&verify_pk,&verify_sig,&data)
+   verify_release_signature(&verify_pk,&verify_sig,&data,&verify_version)
   }).await.map_err(|_|"Update verification task failed".to_string())??;
 
   self.set_apply(|s|{s.state="staging";});
@@ -508,6 +528,18 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   assert!(verify_signature_bytes(pk,&raw_sig,b"hello world").is_ok());
   assert!(verify_signature_bytes(pk,tauri_b64_sig,b"hello worl!").is_err());
   assert!(verify_signature_bytes(UPDATE_PUBKEY,tauri_b64_sig,b"hello world").is_err());
+ }
+ #[test]fn release_signature_must_name_the_manifest_version(){
+  // Throwaway key; `npx tauri signer sign` on b"hello world" saved as galroon-nas-x86_64-9.9.9.tar.gz.
+  let pk="RWSlgb91auUEpfAJ6bYSsVyZ6sYqfvkLFKyhnGgI0/dhOc77gybfRlFX";
+  let versioned="dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGdiOTFhdVVFcFJxb3A2VjcyTCtCMkJPOXU5cTdLR2tzS1J2czZhYUlJdmZpOHFQRnFvb0k4NjNLdFc4TTQ5QUhwNERGOVF2QVRXeDNtZjdrVnhQQTJsdVo4MEFORmdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTc4NTM4CWZpbGU6Z2Fscm9vbi1uYXMteDg2XzY0LTkuOS45LnRhci5negp6Y2svUU9leTQyRUVFL25Ra3FJT1JsNHBxOVZSQWZjNmFzWEtlMStXSng1ZHhJdS9zdzNYU2FCOTJRRmFPbjAvYzF0dlpUYWl4VEYrWWVIRmNKcXJDZz09Cg==";
+  assert!(verify_release_signature(pk,versioned,b"hello world","9.9.9").is_ok());
+  assert!(verify_release_signature(pk,versioned,b"hello world","9.9.10").is_err());
+  assert!(verify_release_signature(pk,versioned,b"hello worl!","9.9.9").is_err());
+  // The same key signing the unversioned name, as releases up to 0.4.0 were signed, binds no version.
+  let unversioned="dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbGdiOTFhdVVFcGJWWFB4N1luOElYMUMrbFllOGdTZDhDOUlGSU4xMjd0YTFuVnNKRFRsRDY1Ry9DcTlkODJJSTd1UldhS1dNWUxnV3c5TkYzZU5FMVZkQ2U2VEUyamdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTc4NTU5CWZpbGU6Z2Fscm9vbi1uYXMteDg2XzY0LnRhci5negpQZ0dRTnY0elU5S2U0NEkzQzBLUjdVTkdGdnZQekpIOW1qSVZOckRZWDRldThJYTBGSEMyMDB3U1RnMFdyU3owWkpDWnlxVFQxUnVsc0V5NytLTUtBZz09Cg==";
+  assert!(verify_signature_bytes(pk,unversioned,b"hello world").is_ok());
+  assert!(verify_release_signature(pk,unversioned,b"hello world","9.9.9").is_err());
  }
  #[test]fn safe_extract_rejects_traversal_symlinks_and_missing_files(){
   let t=tempfile::tempdir().unwrap();
