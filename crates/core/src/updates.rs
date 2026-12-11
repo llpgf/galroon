@@ -1,5 +1,6 @@
 //! Device-local release notices and signed NAS Docker self-updates.
 use std::{fs,io::{Read,Write},path::{Component,Path,PathBuf},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},time::Duration};
+use crate::LockExt;
 use axum::{extract::State,http::HeaderMap,Json};
 use futures_util::StreamExt;
 use serde::{Deserialize,Serialize};
@@ -215,27 +216,27 @@ impl Updates{
   Arc::new(Self{path,stored:Mutex::new(stored),apply:Mutex::new(apply),gate:Arc::new(tokio::sync::Mutex::new(())),wake:tokio::sync::Notify::new(),checking:AtomicBool::new(false)})
  }
  pub fn snapshot(&self)->Value{
-  let state=self.stored.lock().unwrap();
-  let apply=self.apply.lock().unwrap().clone();
+  let state=self.stored.lock_or_recover();
+  let apply=self.apply.lock_or_recover().clone();
   let latest=state.latest.as_ref().filter(|r|newer(r));
   json!({"current":env!("CARGO_PKG_VERSION"),"install_kind":install_kind(),"can_self_update":can_self_update(),"enabled":state.enabled,"checking":self.checking.load(Ordering::Acquire),"last_checked":state.last_checked,"last_error":state.last_error,"update_available":latest.is_some(),"latest":latest,"apply":apply})
  }
- fn settings(&self,enabled:bool)->R<()>{let mut state=self.stored.lock().unwrap();let mut next=state.clone();next.enabled=enabled;save(&self.path,&next)?;*state=next;self.wake.notify_one();Ok(())}
+ fn settings(&self,enabled:bool)->R<()>{let mut state=self.stored.lock_or_recover();let mut next=state.clone();next.enabled=enabled;save(&self.path,&next)?;*state=next;self.wake.notify_one();Ok(())}
  async fn check(self:&Arc<Self>,api:&str,automatic:bool,timeout:Duration)->Value{
   let gate=self.gate.clone().lock_owned().await;
-  let previous={let state=self.stored.lock().unwrap();let interval=if !automatic{60}else if state.last_error.is_some(){3600}else{DAY};if automatic&&!state.enabled||state.last_checked.is_some_and(|t|crate::db::now().saturating_sub(t)<interval){drop(gate);drop(state);return self.snapshot();}state.clone()};
+  let previous={let state=self.stored.lock_or_recover();let interval=if !automatic{60}else if state.last_error.is_some(){3600}else{DAY};if automatic&&!state.enabled||state.last_checked.is_some_and(|t|crate::db::now().saturating_sub(t)<interval){drop(gate);drop(state);return self.snapshot();}state.clone()};
   // Once sent, a check finishes even if one HTTP caller disconnects. Other callers
   // wait on the same gate and reuse its result rather than issuing a second request.
   let updates=self.clone();let api=api.to_owned();let task=tokio::spawn(async move{
   updates.checking.store(true,Ordering::Release);let checking=Checking(&updates.checking);
   let result=fetch(&api,previous.etag.as_deref(),timeout).await;
-  {let mut state=updates.stored.lock().unwrap();state.last_checked=Some(crate::db::now());match result{
+  {let mut state=updates.stored.lock_or_recover();state.last_checked=Some(crate::db::now());match result{
    Ok(Some((latest,etag)))=>{state.latest=latest;state.etag=etag;state.last_error=None;},Ok(None)=>state.last_error=None,Err(e)=>state.last_error=Some(e)
   }if let Err(e)=save(&updates.path,&state){crate::diagnostics::record("warn","updates.save",&e,None);state.last_error=Some(format!("Cannot save update check: {e}"));}}
   drop(checking);drop(gate);updates.wake.notify_one();
   });if let Err(e)=task.await{crate::diagnostics::record("error","updates.check",&e.to_string(),None);}self.snapshot()
  }
- fn set_apply(&self,f:impl FnOnce(&mut ApplyStatus)){let mut s=self.apply.lock().unwrap();f(&mut s);}
+ fn set_apply(&self,f:impl FnOnce(&mut ApplyStatus)){let mut s=self.apply.lock_or_recover();f(&mut s);}
  pub(crate) async fn apply_release(self:&Arc<Self>,rt:PathBuf,dl_base:String,pubkey:String,target_version:String,current_version:String,restart_tx:&mut Option<tokio::sync::oneshot::Sender<()>>,restart_delay:Duration)->R<()>{
   let result=self.apply_release_inner(&rt,&dl_base,&pubkey,&target_version,&current_version,restart_tx,restart_delay).await;
   if let Err(err)=&result{
@@ -338,8 +339,8 @@ impl Updates{
   if let Some(tx)=restart_tx.take(){let _=tx.send(());}
   Ok(())
  }
- fn startup_delay(&self,startup:Duration)->Duration{let state=self.stored.lock().unwrap();startup.max(Duration::from_secs(state.last_checked.map(|t|t.saturating_add(DAY).saturating_sub(crate::db::now()).max(0) as u64).unwrap_or(0)))}
- fn delay(&self)->Option<Duration>{let state=self.stored.lock().unwrap();if !state.enabled{return None;}let interval=if state.last_error.is_some(){3600}else{DAY};Some(Duration::from_secs(state.last_checked.map(|t|(t.saturating_add(interval).saturating_sub(crate::db::now())).max(0) as u64).unwrap_or(0)))}
+ fn startup_delay(&self,startup:Duration)->Duration{let state=self.stored.lock_or_recover();startup.max(Duration::from_secs(state.last_checked.map(|t|t.saturating_add(DAY).saturating_sub(crate::db::now()).max(0) as u64).unwrap_or(0)))}
+ fn delay(&self)->Option<Duration>{let state=self.stored.lock_or_recover();if !state.enabled{return None;}let interval=if state.last_error.is_some(){3600}else{DAY};Some(Duration::from_secs(state.last_checked.map(|t|(t.saturating_add(interval).saturating_sub(crate::db::now())).max(0) as u64).unwrap_or(0)))}
 }
 #[derive(Deserialize)]struct GithubRelease{tag_name:String,#[serde(default)]name:Option<String>,html_url:String,#[serde(default)]body:Option<String>,#[serde(default)]published_at:Option<String>,#[serde(default)]draft:bool,#[serde(default)]prerelease:bool}
 async fn fetch(api:&str,etag:Option<&str>,timeout:Duration)->R<Option<(Option<Release>,Option<String>)>>{
@@ -381,7 +382,7 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
  if !can_self_update(){return Err(ApiError("Self-update is only available in the Docker launcher container".into()));}
  let rt=runtime_dir().ok_or_else(||ApiError("Runtime directory is not configured".into()))?;
  {
-  let current_apply=a.updates.apply.lock().unwrap();
+  let current_apply=a.updates.apply.lock_or_recover();
   if current_apply.is_active(){return Ok(Json(a.updates.snapshot()));}
  }
  if !v.force{
@@ -392,7 +393,7 @@ pub async fn apply(State(a):State<App>,h:HeaderMap,Json(v):Json<ApplyRequest>)->
   if active>0{return Err(ApiError("Active background tasks are running. Wait for them to finish or confirm pausing before updating.".into()));}
  }
  let target={
-  let state=a.updates.stored.lock().unwrap();
+  let state=a.updates.stored.lock_or_recover();
   state.latest.as_ref().filter(|r|newer(r)).map(|r|r.version.clone())
  }.ok_or_else(||ApiError("No newer release is available".into()))?;
  let restart_slot=a.self_update_restart.clone();
