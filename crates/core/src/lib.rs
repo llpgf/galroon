@@ -59,6 +59,7 @@ pub mod scan;
 pub mod plans;
 pub mod undo;
 pub mod acquire;
+pub mod local_transfer;
 pub mod metadata;
 pub mod exploration;
 pub mod discovery;

@@ -4,7 +4,8 @@ import {EditionComparison} from './EditionComparison';
 import {resourceStates} from './editionAvailability';
 import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Archive,Check,Copy,FolderOpen,Plus,X} from 'lucide-react';
+import {Archive,Check,Copy,FolderOpen,HardDriveDownload,Plus,X} from 'lucide-react';
+import {LocalCopyPanel} from './LocalCopyPanel';
 import {api,bytes,isDesktop,isLocalDesktop,type Work,type Resource,type Root,type WorkPreference} from './api';
 import {copyText,localFolder,resolveResourcePath,revealInFolder,saveLocalRoot,type ResolvedResourcePath} from './localFolder';
 
@@ -16,6 +17,7 @@ export function EditionsPanel({readOnly=false,work,roots,assets:sharedAssets,map
  const [localMapVersion,setLocalMapVersion]=useState(0);
  const [mapping,setMapping]=useState<{resolved:ResolvedResourcePath;resource:Resource}|null>(null);
  const [mapInput,setMapInput]=useState('');
+ const [copying,setCopying]=useState(false);
  const fallbackAssets=useWorkAssets(work,!sharedAssets);
  const assets=sharedAssets||fallbackAssets;
  const editions=assets.data?.editions||[],resources=assets.data?.resources||[];const reload=assets.reload;
@@ -85,8 +87,9 @@ export function EditionsPanel({readOnly=false,work,roots,assets:sharedAssets,map
   </div>;
  };
 
- return <section className="section editions-panel"><div className="edition-heading"><h2>{t('resourcesTitle')}</h2>{!readOnly&&<button disabled={busy||assets.loading||!!assets.error} onClick={()=>void open(null)}><Plus size={16}/>{t('addEdition')}</button>}</div>
+ return <section className="section editions-panel"><div className="edition-heading"><h2>{t('resourcesTitle')}</h2>{isDesktop&&members.length>0&&<button type="button" disabled={assets.loading||!!assets.error} onClick={()=>setCopying(v=>!v)}><HardDriveDownload size={16}/>{t('localCopyOpen')}</button>}{!readOnly&&<button disabled={busy||assets.loading||!!assets.error} onClick={()=>void open(null)}><Plus size={16}/>{t('addEdition')}</button>}</div>
   {folderError&&<p className="error-text" role="alert">{folderError}</p>}
+  {copying&&isDesktop&&<LocalCopyPanel work={work} resources={members} roots={roots} onClose={()=>setCopying(false)} onNeedsMapping={r=>{const resolved=resolveResourcePath(r,roots);setMapInput(resolved.mappedRoot);setMapping({resolved,resource:r});}}/>}
   {mapping&&<div className="local-map-bar" role="region" aria-label={t('localFolderMapTitle')}>
    <p><strong>{t('localFolderMapTitle')}</strong> · {t('localFolderMapHint',{root:mapping.resolved.rootLabel||mapping.resolved.rootCorePath,path:mapping.resolved.rootCorePath})}</p>
    <div className="inline">
