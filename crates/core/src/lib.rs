@@ -51,6 +51,7 @@ pub mod match_history;
 pub mod dlsite;
 pub mod matching;
 pub mod resource_kinds;
+pub mod organize_batch;
 mod vndb_rate;
 pub mod context;
 pub mod membership;
@@ -262,7 +263,7 @@ pub fn router_for(app:App,transport:Transport)->Router {
     .route("/api/setup/restore/candidates",get(setup_restore_candidates))
     .route("/api/setup/restore/inspect",post(setup_restore_inspect))
     .route("/api/setup/restore",post(setup_restore))
-    .route("/api/plans",get(list_plans)).route("/api/plans/organize",post(organize_plan))
+    .route("/api/plans",get(list_plans)).route("/api/plans/organize",post(organize_plan)).route("/api/plans/organize/batch",get(organize_batch::read))
     .route("/api/plans/{id}",get(get_plan)).route("/api/plans/{id}/undo",post(undo_plan)).route("/api/plans/{id}/approve",post(approve_plan)).route("/api/plans/{id}/execute",post(execute_plan))
     .route("/api/duplicates",post(find_duplicates)).route("/api/duplicate-checks/{id}",get(duplicate_results)).route("/api/quarantine",get(list_quarantine).post(isolate_plan))
     .route("/api/quarantine/{id}/restore",post(restore_plan))

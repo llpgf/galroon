@@ -86,6 +86,21 @@ pub(crate) fn store_in(c:&rusqlite::Connection,kind:&str,items:Vec<Item>)->R<Val
     c.execute("INSERT INTO plans(id,kind,state,items,digest,created) VALUES(?1,?2,'ready',?3,?4,?5)",params![pid,kind,payload,digest,now()]).map_err(|e|e.to_string())?;
     Ok(json!({"id":pid,"kind":kind,"state":"ready","digest":digest,"items":items}))
 }
+/// Where organizing puts a resource inside the managed folder: the work folder, then the folder for this resource.
+/// Game files go under their edition; patches, save data, soundtracks, dramas and other extras get a folder per type,
+/// named after the resource so the tree is readable in Explorer.
+pub fn type_folder(role:Option<&str>)->Option<&'static str>{
+    match role{Some("patch")=>Some("Patches"),Some("save")=>Some("Save data"),Some("soundtrack")=>Some("Soundtrack"),Some("drama")=>Some("Drama"),Some("extra")=>Some("Extras"),_=>None}
+}
+#[allow(clippy::too_many_arguments)]
+pub fn layout(original:&str,external:Option<&str>,workid:&str,release:&str,edition_id:Option<&str>,role:Option<&str>,rid:&str,title:&str)->(String,String){
+    let folder=format!("{} [{}]",safe_name(original),safe_name(external.unwrap_or(workid)));
+    let short=&rid[..rid.len().min(8)];
+    let release_folder=if let Some(kind)=type_folder(role){format!("{kind}/{} [{short}]",safe_name(title))}
+        else if let Some(edition)=edition_id{format!("{} [{}]/{rid}",safe_name(release),edition)}
+        else{format!("{} [{short}]",safe_name(release))};
+    (folder,release_folder)
+}
 pub fn organize(db:&Db,rid:&str,destination:&str)->R<Value>{
     let origin={let c=db.lock().map_err(|e|e.to_string())?;crate::roots::require_idle(&c)?;crate::undo::capture(&c,rid)?};
     require_resource_available(db,rid)?;
@@ -104,8 +119,8 @@ pub fn organize(db:&Db,rid:&str,destination:&str)->R<Value>{
         let exclude:Vec<String>=serde_json::from_str(&exclude).unwrap_or_default();
         if let Some(found)=uncatalogued(db,&scan::canonical(Path::new(&root_path))?,&source,&exclude)?{return Err(format!("{} appeared after the last scan. Scan this source first so it moves with the resource.",found.display()));}
     }
-    let folder=format!("{} [{}]",safe_name(&original),safe_name(external.as_deref().unwrap_or(&workid)));
-    let release_folder=if let Some(edition)=edition_id{format!("{} [{}]/{rid}",safe_name(&release),edition)}else if role.as_deref()==Some("extra"){format!("Extras/{rid}")}else{format!("{} [{}]",safe_name(&release),&rid[..8])};let mut items=Vec::new();
+    let title:String=db.lock().map_err(|e|e.to_string())?.query_row("SELECT title FROM resources WHERE id=?1",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let (folder,release_folder)=layout(&original,external.as_deref(),&workid,&release,edition_id.as_deref(),role.as_deref(),rid,&title);let mut items=Vec::new();
     for (fid,p) in files {let p=scan::canonical(Path::new(&p))?;validate_chain(&p)?;let suffix=if source.is_dir(){p.strip_prefix(&source).map_err(|_|"Resource member is outside its folder")?.to_path_buf()}else{PathBuf::from(p.file_name().ok_or("Invalid filename")?)};
         let target=dest.join(&folder).join(&release_folder).join(suffix);if target==p{continue;}if target.exists(){return Err(format!("Destination exists: {}",target.display()));}
         if !same_volume(&p,&dest)?{return Err("Managed folder must be on the same volume".into());}let (size,sha256)=hash(&p)?;
