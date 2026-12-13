@@ -50,6 +50,8 @@ pub mod issue_scan;
 pub mod match_history;
 pub mod dlsite;
 pub mod matching;
+pub mod resource_kinds;
+pub mod organize_batch;
 mod vndb_rate;
 pub mod context;
 pub mod membership;
@@ -58,6 +60,7 @@ pub mod scan;
 pub mod plans;
 pub mod undo;
 pub mod acquire;
+pub mod local_transfer;
 pub mod metadata;
 pub mod exploration;
 pub mod discovery;
@@ -221,6 +224,8 @@ pub fn router_for(app:App,transport:Transport)->Router {
     .route("/api/releases",get(list_editions).post(create_edition)).route("/api/releases/{id}",get(work_catalog::edition).post(edit_edition))
     .route("/api/releases/{id}/membership",get(edition_membership::read).post(edition_membership::write))
     .route("/api/resources/{id}/references",post(edit_references))
+    .route("/api/resource-kinds/suggestions",get(resource_kinds::read_suggestions))
+    .route("/api/resource-kinds/apply",post(resource_kinds::apply_changes))
     .route("/api/resources/{id}/members",get(resource_members))
     .route("/api/resources/{id}/members/page",get(resource_members_page::read))
     .route("/api/resources/{id}/matching-history",get(matching_history))
@@ -259,7 +264,7 @@ pub fn router_for(app:App,transport:Transport)->Router {
     .route("/api/setup/restore/candidates",get(setup_restore_candidates))
     .route("/api/setup/restore/inspect",post(setup_restore_inspect))
     .route("/api/setup/restore",post(setup_restore))
-    .route("/api/plans",get(list_plans)).route("/api/plans/organize",post(organize_plan))
+    .route("/api/plans",get(list_plans)).route("/api/plans/organize",post(organize_plan)).route("/api/plans/organize/batch",get(organize_batch::read))
     .route("/api/plans/{id}",get(get_plan)).route("/api/plans/{id}/undo",post(undo_plan)).route("/api/plans/{id}/approve",post(approve_plan)).route("/api/plans/{id}/execute",post(execute_plan))
     .route("/api/duplicates",post(find_duplicates)).route("/api/duplicate-checks/{id}",get(duplicate_results)).route("/api/quarantine",get(list_quarantine).post(isolate_plan))
     .route("/api/quarantine/{id}/restore",post(restore_plan))

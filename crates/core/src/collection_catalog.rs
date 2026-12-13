@@ -69,7 +69,7 @@ fn read_entries(c: &Connection, roots: &Roots,cancelled:&dyn Fn()->bool) -> Resu
         }
     }
     for e in &mut entries { if e.states.is_empty() { e.states.insert("no_resources".into()); } else {e.states.insert("has_resources".into());} }
-    let mut statement=c.prepare("SELECT work_id FROM resource_bindings GROUP BY work_id HAVING min(role='extra')=1")?;
+    let mut statement=c.prepare("SELECT work_id FROM resource_bindings GROUP BY work_id HAVING min(role IN ('extra','soundtrack','drama','save'))=1")?;
     for id in statement.query_map([],|r|r.get::<_,String>(0))? { check(cancelled)?;if let Some(i)=index.get(&id?) { entries[*i].bonus_only=true; } }
     let mut statement=c.prepare("WITH RECURSIVE members(tag,id) AS (SELECT tw.tag_id,tw.work_id FROM custom_tag_works tw JOIN custom_tags t ON t.id=tw.tag_id WHERE t.deleted=0 UNION SELECT m.tag,w.merged_into FROM members m JOIN works w ON w.id=m.id WHERE w.merged_into IS NOT NULL) SELECT DISTINCT m.tag,w.id FROM members m JOIN works w ON w.id=m.id WHERE w.merged_into IS NULL")?;
     for row in statement.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))? { check(cancelled)?;let (tag,id)=row?;if let Some(i)=index.get(&id) { entries[*i].custom_tags.insert(format!("custom:{tag}")); } }
@@ -109,6 +109,8 @@ fn sorted<'a>(entries: &'a [Entry], q: &Query) -> Result<Vec<&'a Entry>, ApiErro
             "oldest"=>a.released.is_empty().cmp(&b.released.is_empty()).then_with(||a.released.cmp(&b.released)),
             // Most recent first status first; works with no recorded date follow in the order they joined the collection.
             "status_changed"=>a.status_since.is_none().cmp(&b.status_since.is_none()).then_with(||b.status_since.cmp(&a.status_since)).then_with(||b.added.cmp(&a.added)),
+            // Highest personal rating first; unrated works follow.
+            "rating"=>a.rating.filter(|r|*r>0).is_none().cmp(&b.rating.filter(|r|*r>0).is_none()).then_with(||b.rating.cmp(&a.rating)),
             _=>std::cmp::Ordering::Equal
         };
         primary.then_with(||order.compare(a.title(&q.title_mode),b.title(&q.title_mode))).then_with(||a.id.cmp(&b.id))
@@ -296,6 +298,8 @@ pub async fn selection(State(app):State<App>,headers:HeaderMap,Json(request):Jso
         let ids=|p:Value|p["items"].as_array().unwrap().iter().map(|w|w["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
         assert_eq!(ids(read(&c,&roots,&q,None)),["three","two","one"]);q.title_mode="original".into();assert_eq!(ids(read(&c,&roots,&q,None)),["one","two","three"]);
         q.sort="oldest".into();assert_eq!(ids(read(&c,&roots,&q,None)),["two","three","one"]);q.sort="newest".into();assert_eq!(ids(read(&c,&roots,&q,None)),["three","two","one"]);
+        c.execute("UPDATE works SET personal_rating=CASE id WHEN 'one' THEN 70 WHEN 'three' THEN 90 ELSE NULL END",[]).unwrap();
+        q.sort="rating".into();assert_eq!(ids(read(&c,&roots,&q,None)),["three","one","two"]);
         q.locale="not a locale".into();assert!(page(&c,&roots,&q,None).is_err());
     }
     #[test] fn first_status_date_is_recorded_once_and_drives_status_and_release_sorts() {

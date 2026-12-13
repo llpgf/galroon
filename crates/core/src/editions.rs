@@ -15,7 +15,7 @@ pub fn migrate(c:&Connection,version:i64)->R<()>{
  CREATE INDEX IF NOT EXISTS work_releases_release ON work_releases(release_id,work_id);
  CREATE INDEX IF NOT EXISTS works_identity_state ON works(id,merged_into);
  CREATE INDEX IF NOT EXISTS works_merged_parent ON works(merged_into,id);
- CREATE TABLE IF NOT EXISTS resource_bindings(resource_id TEXT NOT NULL REFERENCES resources(id),work_id TEXT NOT NULL REFERENCES works(id),release_id TEXT,role TEXT NOT NULL CHECK(role IN ('main','patch','extra','unknown')),PRIMARY KEY(resource_id,work_id),FOREIGN KEY(work_id,release_id) REFERENCES work_releases(work_id,release_id));
+ CREATE TABLE IF NOT EXISTS resource_bindings(resource_id TEXT NOT NULL REFERENCES resources(id),work_id TEXT NOT NULL REFERENCES works(id),release_id TEXT,role TEXT NOT NULL CHECK(role IN ('main','patch','extra','soundtrack','drama','save','unknown')),PRIMARY KEY(resource_id,work_id),FOREIGN KEY(work_id,release_id) REFERENCES work_releases(work_id,release_id));
  CREATE INDEX IF NOT EXISTS bindings_work ON resource_bindings(work_id);
  CREATE TABLE IF NOT EXISTS resource_history(id TEXT PRIMARY KEY,resource_id TEXT NOT NULL,before_json TEXT NOT NULL,after_json TEXT NOT NULL,created INTEGER NOT NULL);"))?;
  let columns=sql(sql(c.prepare("PRAGMA table_info(resources)"))?.query_map([],|r|r.get::<_,String>(1)))?.collect::<rusqlite::Result<Vec<_>>>().map_err(|e|e.to_string())?;
@@ -78,7 +78,7 @@ pub fn set_bindings_in(c:&Connection,rid:&str,input:EditBindings)->R<Value>{
  if revision!=input.revision{return Err("Resource changed. Reload its references before saving.".into());}
  let unique:std::collections::BTreeSet<_>=input.bindings.iter().map(|b|&b.work_id).collect();if unique.len()!=input.bindings.len(){return Err("A resource can reference each work once".into());}
  if input.bindings.is_empty()!=input.primary_work_id.is_none()||input.primary_work_id.as_ref().is_some_and(|p|!unique.contains(p)){return Err("Choose a primary work from this resource's references".into());}
- for b in &input.bindings{available_work(c,&b.work_id)?;if !["main","patch","extra","unknown"].contains(&b.role.as_str()){return Err("Invalid resource role".into());}if let Some(e)=&b.release_id{let n:i64=sql(c.query_row("SELECT count(*) FROM work_releases WHERE work_id=?1 AND release_id=?2",params![b.work_id,e],|r|r.get(0)))?;if n!=1{return Err("The edition does not belong to this work".into());}}}
+ for b in &input.bindings{available_work(c,&b.work_id)?;if !crate::resource_kinds::ROLES.contains(&b.role.as_str()){return Err("Invalid resource role".into());}if let Some(e)=&b.release_id{let n:i64=sql(c.query_row("SELECT count(*) FROM work_releases WHERE work_id=?1 AND release_id=?2",params![b.work_id,e],|r|r.get(0)))?;if n!=1{return Err("The edition does not belong to this work".into());}}}
  let before=bindings(c,rid)?;sql(c.execute("DELETE FROM resource_bindings WHERE resource_id=?1",[rid]))?;
  for b in &input.bindings{sql(c.execute("INSERT INTO resource_bindings(resource_id,work_id,release_id,role) VALUES(?1,?2,?3,?4)",params![rid,b.work_id,b.release_id,b.role]))?;}
  let label=if let Some(release)=input.bindings.iter().find(|b|Some(&b.work_id)==input.primary_work_id.as_ref()).and_then(|b|b.release_id.as_ref()){sql(c.query_row("SELECT label FROM releases WHERE id=?1",[release],|r|r.get::<_,String>(0)))?}else{"Unclassified edition".into()};
