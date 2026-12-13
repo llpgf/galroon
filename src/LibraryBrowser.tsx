@@ -12,8 +12,8 @@ import {useTranslation} from 'react-i18next';
 import {BookOpen,Gift,Heart,Plus,ArrowUpRight,Tags,X,Minus,Grid2X2,GalleryVerticalEnd,List,SlidersHorizontal,MoreHorizontal,CheckSquare,ListPlus} from 'lucide-react';
 import type {Work} from './api';
 import {emptyFilters,titleFor,coverTone,tagNames,type Filters} from './library';
-const STATUS_SEGMENTS=['all','none','playing','backlog','completed','on_hold'] as const;
-const SORT_OPTIONS=['added','title','newest','oldest'] as const;
+const STATUS_SEGMENTS=['all','none','playing','backlog','completed','on_hold','dropped'] as const;
+const SORT_OPTIONS=['added','title','newest','oldest','status_changed','rating'] as const;
 export type CollectionSort=typeof SORT_OPTIONS[number];
 const PAGE_SIZE_OPTIONS=['60','100','150','200','infinite'] as const;
 export type CollectionPageSize=typeof PAGE_SIZE_OPTIONS[number];
@@ -85,7 +85,7 @@ export function LibraryBrowser({seed=null,generation,query,setQuery,status,setSt
    </nav>
    <div className="library-results">
     {filtering&&result&&<p className="muted" role="status">{t('filteredWorks',{count:filtered,total:total??0})}</p>}
-    <label><span className="visually-hidden">{t('sortWorks')}</span><select aria-label={t('sortWorks')} value={sort} onChange={e=>chooseSort(e.target.value as CollectionSort)}><option value="added">{t('sortAdded')}</option><option value="title">{t('sortTitle')}</option><option value="newest">{t('sortNewest')}</option><option value="oldest">{t('sortOldest')}</option></select></label>
+    <label><span className="visually-hidden">{t('sortWorks')}</span><select aria-label={t('sortWorks')} value={sort} onChange={e=>chooseSort(e.target.value as CollectionSort)}><option value="added">{t('sortAdded')}</option><option value="title">{t('sortTitle')}</option><option value="newest">{t('sortNewest')}</option><option value="oldest">{t('sortOldest')}</option><option value="status_changed">{t('sortStatusChanged')}</option><option value="rating">{t('sortRating')}</option></select></label>
     <label><span className="visually-hidden">{t('pageSizeLabel')}</span><select aria-label={t('pageSizeLabel')} value={pageSize} onChange={e=>choosePageSize(e.target.value as CollectionPageSize)}><option value="60">{t('pageSizeCount',{count:60})}</option><option value="100">{t('pageSizeCount',{count:100})}</option><option value="150">{t('pageSizeCount',{count:150})}</option><option value="200">{t('pageSizeCount',{count:200})}</option><option value="infinite">{t('pageSizeInfinite')}</option></select></label>
     <div className="collection-view-switch" role="group" aria-label={t('collectionView')}>{([['compact',Grid2X2],['posters',GalleryVerticalEnd],['details',List]] as const).map(([mode,Icon])=><button key={mode} aria-label={t('view_'+mode)} title={t('view_'+mode)} aria-pressed={viewMode===mode} onClick={()=>chooseView(mode)}><Icon size={16}/></button>)}</div>
     <details className="toolbar-menu" ref={moreMenu}><summary aria-label={t('moreOptions')} title={t('moreOptions')}><MoreHorizontal size={18}/></summary><div className="toolbar-menu-panel">

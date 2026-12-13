@@ -109,6 +109,8 @@ fn sorted<'a>(entries: &'a [Entry], q: &Query) -> Result<Vec<&'a Entry>, ApiErro
             "oldest"=>a.released.is_empty().cmp(&b.released.is_empty()).then_with(||a.released.cmp(&b.released)),
             // Most recent first status first; works with no recorded date follow in the order they joined the collection.
             "status_changed"=>a.status_since.is_none().cmp(&b.status_since.is_none()).then_with(||b.status_since.cmp(&a.status_since)).then_with(||b.added.cmp(&a.added)),
+            // Highest personal rating first; unrated works follow.
+            "rating"=>a.rating.filter(|r|*r>0).is_none().cmp(&b.rating.filter(|r|*r>0).is_none()).then_with(||b.rating.cmp(&a.rating)),
             _=>std::cmp::Ordering::Equal
         };
         primary.then_with(||order.compare(a.title(&q.title_mode),b.title(&q.title_mode))).then_with(||a.id.cmp(&b.id))
@@ -296,6 +298,8 @@ pub async fn selection(State(app):State<App>,headers:HeaderMap,Json(request):Jso
         let ids=|p:Value|p["items"].as_array().unwrap().iter().map(|w|w["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
         assert_eq!(ids(read(&c,&roots,&q,None)),["three","two","one"]);q.title_mode="original".into();assert_eq!(ids(read(&c,&roots,&q,None)),["one","two","three"]);
         q.sort="oldest".into();assert_eq!(ids(read(&c,&roots,&q,None)),["two","three","one"]);q.sort="newest".into();assert_eq!(ids(read(&c,&roots,&q,None)),["three","two","one"]);
+        c.execute("UPDATE works SET personal_rating=CASE id WHEN 'one' THEN 70 WHEN 'three' THEN 90 ELSE NULL END",[]).unwrap();
+        q.sort="rating".into();assert_eq!(ids(read(&c,&roots,&q,None)),["three","one","two"]);
         q.locale="not a locale".into();assert!(page(&c,&roots,&q,None).is_err());
     }
     #[test] fn first_status_date_is_recorded_once_and_drives_status_and_release_sorts() {
