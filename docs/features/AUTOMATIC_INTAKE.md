@@ -17,7 +17,7 @@ The user explicitly requested a continuous Roon-like workflow: watch sources, no
 
 - Schema 11 adds `match_items` and lookup indexes. Existing migration machinery makes a credential-sanitized SQLite backup before upgrading schema 10.
 - Membership/revision/fingerprint are rechecked in the same transaction that creates/reuses the work, follows merge history, binds the resource, records resource history and marks the queue item complete. A concurrent manual edit wins.
-- Original titles/notes/overrides on existing works remain intact. Matched resources receive an unclassified edition and unknown role; work identification does not establish exact edition, completeness or file equivalence.
+- Original titles/notes/overrides on existing works remain intact. Matched resources receive an unclassified edition and a role from the resource-type rules below (unknown when unclear); work identification does not establish exact edition, completeness or file equivalence.
 - `matching::search` remains a read-only candidate API. `automatch` performs catalog admission; `/api/matching/start` bootstraps once and `/api/matching/refresh` retries. Browser read-only sessions can see progress/updates but cannot start or control matching.
 - No automatic rename, move, extraction, hashing, quarantine or file-plan approval. Original game files remain in place. SQLite stays local to one Core.
 - Source watcher and matcher run independently of the frontend. Core shutdown stops scheduling and retains existing busy-job protection.
@@ -30,3 +30,31 @@ The user explicitly requested a continuous Roon-like workflow: watch sources, no
 - The generated filenames are test inputs; the files contain only short fixture text. Real game content was not read or changed by these tests. This small flow verification is not a large-library matching-accuracy benchmark.
 
 Release-native verification and current catalog counts are recorded in PROGRESS.md and the build/user-after reports in `test-output/automatch`.
+
+## Resource types
+
+Since schema 56 a resource bound to a work has one of seven roles: `main` (game files), `patch`, `save` (save data), `soundtrack`, `drama` (drama CDs and voice bonuses), `extra` (other bonus material such as art books or wallpapers) and `unknown`.
+
+Automatic matching picks the role with `crates/core/src/resource_kinds.rs`:
+
+- Save data and patches are recognised by name (セーブ, 存档, パッチ, update, 补丁, クラック …), but only when the resource is at most 2 GiB, so a game folder named "… + update" or "パッチ適用済み" stays a game.
+- A resource that holds only audio files (with covers, cue sheets and notes) is a soundtrack, or a drama when its name or files say ドラマ, drama, 音声特典 or ボイス特典.
+- A bonus subfolder (特典, 設定資料, 壁紙 …) or a top-level folder of bonus-named files becomes a drama, a soundtrack or a general extra.
+- Everything else stays `unknown`. Matching never guesses `main`.
+
+**Organize → Resource types** reviews the existing collection with the same rules. It lists resources filed as `unknown` or general `extra` that can get a clearer type, all ticked. Nothing changes until **Apply**; each change is recorded in the resource history like a manual reference edit. Roles a person chose (`main`, `patch`, `soundtrack`, `drama`, `save`) are never suggested for change. Roles can always be edited per resource in **Edit references**.
+
+The library filter that hides bonus-only works now treats soundtrack, drama and save resources as bonus material too.
+
+## Filing a new batch
+
+The Organize page lists every matched resource that is not in the managed folder yet, grouped by work, with the folder each one will move to. `GET /api/plans/organize/batch` returns that list (up to 500 at a time, with `more` when there are others) and the current managed root. Resources that are merged into another, have missing files, sit inside the managed root already or have an organize plan in progress are left out.
+
+Each resource keeps going through the normal reviewed flow, one at a time: the app previews an organize plan, approves its exact digest and executes it, so file hashing, conflict checks and recovery are the same as for a single move. A failure leaves that resource where it was and the batch continues; Stop ends it after the resource in hand.
+
+Folders inside a work folder follow the resource type:
+
+- Main game and unknown resources: `{release} [{edition}]/{resource}` when the resource belongs to an edition, otherwise `{release} [{id}]`.
+- Patches, save data, soundtracks, drama CDs and extras: `Patches/`, `Save data/`, `Soundtrack/`, `Drama/` and `Extras/`, each holding `{title} [{id}]`.
+
+Undo last batch walks the completed plans newest first and runs each one's reviewed undo plan. The list of the last batch's plans is kept in this browser.

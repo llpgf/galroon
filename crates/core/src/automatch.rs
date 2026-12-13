@@ -829,7 +829,7 @@ pub fn replay(c:&Connection,rid:&str,response:&Value)->R<Option<Value>>{
         apply(&db,&job,"r0",&snap,&enriched).unwrap();assert!(editions::bindings(&db.lock().unwrap(),"r0").unwrap().is_empty());
         assert_eq!(scalar(&db,"SELECT count(*) FROM match_items WHERE state='review'"),1);
     }
-    #[tokio::test] async fn top_level_bonus_only_files_get_extra_and_game_files_stay_unknown(){
+    #[tokio::test] async fn top_level_audio_bonus_gets_a_kind_and_game_files_stay_unknown(){
         for separator in ["/","\\"] {
             let(_t,db)=fixture(&["Clannad","Clannad","Clannad"]);
             {let c=db.lock().unwrap();
@@ -843,7 +843,7 @@ pub fn replay(c:&Connection,rid:&str,response:&Value)->R<Option<Value>>{
             }}
             let job=kick(&db,false).unwrap().unwrap();run_with(&db,&job,|i|async{Ok(exact(i))}).await.unwrap();
             let c=db.lock().unwrap();
-            for (rid,role) in [("r0","extra"),("r1","unknown"),("r2","unknown")] {
+            for (rid,role) in [("r0","drama"),("r1","unknown"),("r2","soundtrack")] {
                 let bindings=editions::bindings(&c,rid).unwrap();assert_eq!(bindings.len(),1,"{separator}: {rid}");assert_eq!(bindings[0].role,role,"{separator}: {rid}");
             }
         }
@@ -1011,17 +1011,12 @@ fn apply(db:&Db,job:&str,rid:&str,expected:&Snapshot,response:&Value)->R<()> {
         }
         if existing.is_none(){sql(crate::job_summary::record(&tx,job,"new_works",&wid,"yes"))?;}
         let release=if compilation{None}else{editions::legacy_release(&tx,&wid,"Unclassified edition")?};
-        // Bonus archives split out of a bundle folder are extras of their work, not the game itself.
-        let path:String=sql(tx.query_row("SELECT relative_path FROM resources WHERE id=?1",[rid],|r|r.get(0)))?;
-        let role=if compilation{"main"}else if path.contains(['/','\\'])&&matching::bonus_name(&path){"extra"}else if !path.contains(['/','\\']){
-            let mut s=sql(tx.prepare("SELECT f.relative_path,f.ext FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1"))?;
-            let files=sql(sql(s.query_map([rid],|r|{
-                let file:String=r.get(0)?;let ext:String=r.get(1)?;
-                let inner=file.strip_prefix(&path).and_then(|p|p.strip_prefix(['/', '\\'])).unwrap_or(&file);
-                Ok((inner.to_string(),ext))
-            }))?.collect::<rusqlite::Result<Vec<_>>>())?;
-            if matching::bonus_only_files(&files){"extra"}else{"unknown"}
-        }else{"unknown"};
+        // Bonus archives, soundtracks, patches and save data are typed by name and contents; anything unclear stays unknown.
+        let role=if compilation{"main"}else{
+            let path:String=sql(tx.query_row("SELECT relative_path FROM resources WHERE id=?1",[rid],|r|r.get(0)))?;
+            let (files,bytes)=resource_files(&tx,rid,&path)?;
+            crate::resource_kinds::classify(&path,&files,bytes)
+        };
         if !bindings.iter().any(|b:&editions::Binding|b.work_id==wid){bindings.push(editions::Binding{work_id:wid,release_id:release,role:role.into()});}
         }
         let primary=bindings.first().map(|b|b.work_id.clone());
@@ -1030,6 +1025,13 @@ fn apply(db:&Db,job:&str,rid:&str,expected:&Snapshot,response:&Value)->R<()> {
         complete_item(&tx,job,rid,"matched",response,primary.as_deref())?;
     }else{complete_item(&tx,job,rid,"review",response,None)?;}
     sql(tx.commit())?;Ok(())
+}
+/// Paths relative to the resource folder with their extensions, and the resource's total size.
+pub(crate) fn resource_files(c:&rusqlite::Connection,rid:&str,path:&str)->R<(Vec<(String,String)>,i64)>{
+    let mut s=sql(c.prepare_cached("SELECT f.relative_path,f.ext,f.size FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1"))?;
+    let rows=sql(sql(s.query_map([rid],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))))?.collect::<rusqlite::Result<Vec<_>>>())?;
+    let bytes=rows.iter().map(|r|r.2.max(0)).sum();
+    Ok((rows.into_iter().map(|(file,ext,_)|{let inner=file.strip_prefix(path).and_then(|p|p.strip_prefix(['/','\\'])).unwrap_or(&file).to_string();(inner,ext)}).collect(),bytes))
 }
 async fn run(db:&Db,job:&str)->R<()>{run_with(db,job,matching::search_queued).await}
 async fn run_with<F,Fut>(db:&Db,job:&str,search:F)->R<()> where F:Fn(matching::Input)->Fut,Fut:std::future::Future<Output=R<Value>> {
