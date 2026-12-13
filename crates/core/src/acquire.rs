@@ -26,9 +26,9 @@ fn executable(p:&Path)->bool{
     #[cfg(not(unix))]{let _=p;false}
 }
 pub fn capability()->Value{json!({"available":helper().is_some(),"formats":["zip","7z","rar","iso"],"password_transport":"stdin only","extraction_resume":"Restart the current archive in its staging folder; file copy resumes by offset"})}
-fn hidden_command(p:&Path)->Command{let mut c=Command::new(p);#[cfg(windows)]{use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}c}
+pub(crate) fn hidden_command(p:&Path)->Command{let mut c=Command::new(p);#[cfg(windows)]{use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}c}
 pub fn list_archive(p:&Path,password:Option<&str>)->R<Vec<(String,u64)>>{list_archive_controlled(p,password,||Ok(()))}
-fn list_archive_controlled(p:&Path,password:Option<&str>,checkpoint:impl FnMut()->R<()>)->R<Vec<(String,u64)>>{
+pub(crate) fn list_archive_controlled(p:&Path,password:Option<&str>,checkpoint:impl FnMut()->R<()>)->R<Vec<(String,u64)>>{
     let exe=helper().ok_or("Archive helper is unavailable")?;
     let mut c=hidden_command(&exe);c.args(["l","-slt","-ba","-sccUTF-8"]).arg("--").arg(p).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out=crate::archive_process::run(&mut c,password,crate::archive_process::LIST_LIMITS,checkpoint)?;
