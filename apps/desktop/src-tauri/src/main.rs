@@ -2,6 +2,7 @@
 use tauri::Manager;
 mod controller;
 mod paired;
+mod transfer;
 use controller::Controller;
 #[tauri::command] async fn list_connections(controller:tauri::State<'_,std::sync::Arc<Controller>>)->Result<paired::Connections,String>{controller.connections().await}
 #[tauri::command] async fn restore_history(controller:tauri::State<'_,std::sync::Arc<Controller>>)->Result<serde_json::Value,String>{controller.restore_history().await}
@@ -47,7 +48,7 @@ use controller::Controller;
     }
 }
 fn main() {
-    tauri::Builder::default().plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_process::init()).plugin(tauri_plugin_updater::Builder::new().build()).invoke_handler(tauri::generate_handler![record_client_error,diagnostic_logs,reveal_in_folder,core_session,stop_core,prepare_desktop_update,restore_core,restore_history,list_connections,pair_connection,pair_lan_connection,core_request,select_connection,remove_connection,update_connection_endpoint]).setup(|app|{
+    tauri::Builder::default().plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_process::init()).plugin(tauri_plugin_updater::Builder::new().build()).invoke_handler(tauri::generate_handler![record_client_error,diagnostic_logs,reveal_in_folder,transfer::local_transfer_start,transfer::local_transfer_status,transfer::local_transfer_cancel,core_session,stop_core,prepare_desktop_update,restore_core,restore_history,list_connections,pair_connection,pair_lan_connection,core_request,select_connection,remove_connection,update_connection_endpoint]).setup(|app|{
         if let Some(window)=app.get_webview_window("main") {
             if let Some(monitor)=window.current_monitor()? {
                 let size=monitor.size().to_logical::<f64>(monitor.scale_factor());
@@ -59,6 +60,7 @@ fn main() {
         let _=galroon_core::diagnostics::init(&dir.join("desktop-diagnostics"));
         let exe=std::env::current_exe()?.parent().ok_or_else(||std::io::Error::other("No application directory"))?.join("galroon-core.exe");
         app.manage(Controller::new(dir,exe));
+        app.manage(transfer::Transfers::default());
         Ok(())
     }).run(tauri::generate_context!()).expect("Unable to start Galroon");
 }

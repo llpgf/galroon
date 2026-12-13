@@ -36,7 +36,7 @@ Full Core **260/260 passed**, `test-output/mvp-goal/acquire-write-failure-core-t
 
 # Local file acquisition
 
-The Windows Core copies selected source files to an existing local destination. It never renames or deletes the source during acquisition. A separate destination receives a new resource folder; an occupied output folder is rejected. If the canonical destination equals the source folder, the task uses existing files without a duplicate copy. This is the local-Core path. Remote Core downloads and a separate desktop transfer agent remain unimplemented.
+The Windows Core copies selected source files to an existing local destination. It never renames or deletes the source during acquisition. A separate destination receives a new resource folder; an occupied output folder is rejected. If the canonical destination equals the source folder, the task uses existing files without a duplicate copy. This is the local-Core path. Remote Core downloads over the network remain unimplemented; to copy files from a NAS Core to the PC, use **Copy to this PC** (below).
 
 ## Preview and submit
 
@@ -93,3 +93,16 @@ Full Core258/258 passed (`test-output/mvp-goal/archive-bounded-core-tests.log`).
 
 This bounds the helper-listing phase and its captured output; it is not a claim that every filesystem read or extraction phase has a universal deadline. Actual disk-full/injected write failures, long-path/journal boundaries, managed-root contract, scale and installed combined acceptance remain open. Goal active; all archive data generated and original games/NAS untouched.
 
+
+## Copy to this PC
+
+The work page's Resources section has **Copy to this PC** in the Windows app. It works with a local Core and with a NAS Core.
+
+- Every resource of the work is listed. Main game, patches and unclassified resources are ticked; bonus material is not, so a quick copy brings only what is needed to play.
+- The desktop app reads the files itself. With a NAS Core it uses the per-device folder mapping that **Open folder** already uses (for example `/volume1/Galgame` → `\\nas\Galgame`). If a root has no mapping yet, the mapping bar opens and the copy waits.
+- Files go into `<destination>/<folder name>/<resource title>/…`. The work folder must not exist yet. Files are copied into a hidden `.galroon-transfer-*` staging folder, sizes are checked, and the folder is renamed into place only when everything succeeded. Cancel or any error removes the staging folder, so the destination never holds a half copy.
+- Source sizes must match the last scan, incomplete multi-volume sets are refused, and free space is checked first.
+- **Extract archives after copying** unpacks each archive with the bundled 7-Zip into `<archive>-extracted` next to it. The password is used for this run only.
+- When done, **Open folder** shows the result in Explorer. The library copy is never changed.
+
+The copy runs inside the desktop app (`crates/core/src/local_transfer.rs`, Tauri commands `local_transfer_start`, `local_transfer_status`, `local_transfer_cancel`). One copy runs at a time.
