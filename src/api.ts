@@ -161,7 +161,7 @@ export interface Work{status_since?:number|null;personal_rating?:number|null;vnd
  /** Set on a remake card: the VNDB release it was identified by. */vndb_release?:string|null;
  /** Every local file bound to this work is bonus material. */bonus_only?:boolean;
  /** Other local cards for the same VNDB work, such as an original and its remake. */same_work?:{id:string;title:string;original_title:string;released:string;vndb_release:string|null}[]}
-export interface Binding{work_id:string;release_id:string|null;role:'main'|'patch'|'extra'|'unknown'}
+export interface Binding{work_id:string;release_id:string|null;role:'main'|'patch'|'extra'|'soundtrack'|'drama'|'save'|'unknown'}
 export interface Edition{platforms?:string[];origin?:string;notes?:string;id:string;label:string;languages:string[];edition_type:string;released_date:string;vndb_id:string|null;work_ids:string[];revision:number}
 export interface MatchSuggestion{id:string;resource_id:string;resource_revision:number;works:{vndb_id:string;title:string}[];query:string;rationale:string;source:string;verified:boolean;state:'open'|'confirmed'|'dismissed'|'stale';created:number;updated:number}
 export type SuggestionResult={id:string;state:'confirmed';resource:{id:string;revision:number}}|{id:string;confirmed:false;error:string};

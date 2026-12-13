@@ -50,6 +50,7 @@ pub mod issue_scan;
 pub mod match_history;
 pub mod dlsite;
 pub mod matching;
+pub mod resource_kinds;
 mod vndb_rate;
 pub mod context;
 pub mod membership;
@@ -221,6 +222,8 @@ pub fn router_for(app:App,transport:Transport)->Router {
     .route("/api/releases",get(list_editions).post(create_edition)).route("/api/releases/{id}",get(work_catalog::edition).post(edit_edition))
     .route("/api/releases/{id}/membership",get(edition_membership::read).post(edition_membership::write))
     .route("/api/resources/{id}/references",post(edit_references))
+    .route("/api/resource-kinds/suggestions",get(resource_kinds::read_suggestions))
+    .route("/api/resource-kinds/apply",post(resource_kinds::apply_changes))
     .route("/api/resources/{id}/members",get(resource_members))
     .route("/api/resources/{id}/members/page",get(resource_members_page::read))
     .route("/api/resources/{id}/matching-history",get(matching_history))
