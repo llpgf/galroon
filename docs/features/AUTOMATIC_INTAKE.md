@@ -45,3 +45,16 @@ Automatic matching picks the role with `crates/core/src/resource_kinds.rs`:
 **Organize → Resource types** reviews the existing collection with the same rules. It lists resources filed as `unknown` or general `extra` that can get a clearer type, all ticked. Nothing changes until **Apply**; each change is recorded in the resource history like a manual reference edit. Roles a person chose (`main`, `patch`, `soundtrack`, `drama`, `save`) are never suggested for change. Roles can always be edited per resource in **Edit references**.
 
 The library filter that hides bonus-only works now treats soundtrack, drama and save resources as bonus material too.
+
+## Filing a new batch
+
+The Organize page lists every matched resource that is not in the managed folder yet, grouped by work, with the folder each one will move to. `GET /api/plans/organize/batch` returns that list (up to 500 at a time, with `more` when there are others) and the current managed root. Resources that are merged into another, have missing files, sit inside the managed root already or have an organize plan in progress are left out.
+
+Each resource keeps going through the normal reviewed flow, one at a time: the app previews an organize plan, approves its exact digest and executes it, so file hashing, conflict checks and recovery are the same as for a single move. A failure leaves that resource where it was and the batch continues; Stop ends it after the resource in hand.
+
+Folders inside a work folder follow the resource type:
+
+- Main game and unknown resources: `{release} [{edition}]/{resource}` when the resource belongs to an edition, otherwise `{release} [{id}]`.
+- Patches, save data, soundtracks, drama CDs and extras: `Patches/`, `Save data/`, `Soundtrack/`, `Drama/` and `Extras/`, each holding `{title} [{id}]`.
+
+Undo last batch walks the completed plans newest first and runs each one's reviewed undo plan. The list of the last batch's plans is kept in this browser.
