@@ -98,7 +98,7 @@ This bounds the helper-listing phase and its captured output; it is not a claim 
 
 The work page's Resources section has **Copy to this PC** in the Windows app. It works with a local Core and with a NAS Core.
 
-- Every resource of the work is listed. Main game, patches and unclassified resources are ticked; bonus material is not, so a quick copy brings only what is needed to play.
+- Every resource of the work is listed. Game files, patches, save data and unclassified resources are ticked; bonus material, soundtracks and dramas are not, so a quick copy brings only what is needed to play.
 - The desktop app reads the files itself. With a NAS Core it uses the per-device folder mapping that **Open folder** already uses (for example `/volume1/Galgame` → `\\nas\Galgame`). If a root has no mapping yet, the mapping bar opens and the copy waits.
 - Files go into `<destination>/<folder name>/<resource title>/…`. The work folder must not exist yet. Files are copied into a hidden `.galroon-transfer-*` staging folder, sizes are checked, and the folder is renamed into place only when everything succeeded. Cancel or any error removes the staging folder, so the destination never holds a half copy.
 - Source sizes must match the last scan, incomplete multi-volume sets are refused, and free space is checked first.

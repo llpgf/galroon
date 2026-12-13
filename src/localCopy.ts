@@ -10,10 +10,11 @@ export type TransferItem={label:string;files:TransferFile[]};
 export type TransferRequest={destination:string;folder:string;items:TransferItem[];extract:boolean};
 export type TransferProgress={state:''|'preparing'|'copying'|'extracting'|'done'|'failed'|'cancelled';bytes_done:number;bytes_total:number;current:string;error:string|null;output:string|null};
 
-/** Main game, patches and unclassified resources are ticked by default; bonus material is opt-in. */
+/** What you need to play is ticked by default (game files, patches, save data, unclassified); bonus material, soundtracks and dramas are opt-in. */
+const OPT_IN:readonly string[]=['extra','soundtrack','drama'];
 export function defaultCopySelection(resource:Resource,workId:string):boolean{
- const role=resource.bindings.find(b=>b.work_id===workId)?.role;
- return role!=='extra';
+ const role:string|undefined=resource.bindings.find(b=>b.work_id===workId)?.role;
+ return !role||!OPT_IN.includes(role);
 }
 
 const trimSep=(p:string)=>p.trim().replace(/[\\/]+$/,'');

@@ -33,6 +33,9 @@ describe('copy to this PC',()=>{
   expect(defaultCopySelection(res('b','patch'),'w1')).toBe(true);
   expect(defaultCopySelection(res('c','unknown'),'w1')).toBe(true);
   expect(defaultCopySelection(res('d','extra'),'w1')).toBe(false);
+  expect(defaultCopySelection(res('e','soundtrack'),'w1')).toBe(false);
+  expect(defaultCopySelection(res('f','drama'),'w1')).toBe(false);
+  expect(defaultCopySelection(res('g','save'),'w1')).toBe(true);
  });
  it('maps Core paths through the saved share mapping',()=>{
   expect(localSourcePath('/volume1/Galgame/2026/a/setup.exe','/volume1/Galgame','\\\\nas\\Galgame',false)).toBe('\\\\nas\\Galgame\\2026\\a\\setup.exe');
