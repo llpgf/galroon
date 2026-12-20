@@ -1,5 +1,12 @@
 import {useEffect,useMemo,useState} from 'react';
-import {readApi} from './api';
+import {collectionStorageKey,readApi} from './api';
+
+/** Last first page per collection and path, so a remounted view can show it while it refreshes. */
+const remembered=new Map<string,unknown>();
+const REMEMBERED=48;
+function remember(key:string,data:unknown){remembered.delete(key);remembered.set(key,data);while(remembered.size>REMEMBERED)remembered.delete(remembered.keys().next().value!);}
+/** Test helper: forget every remembered first page. */
+export function forgetRememberedPages(){remembered.clear();}
 
 /** Core serves at most two collection reads at once and rejects the rest; such a refusal is worth retrying. */
 export const isBusy=(error:unknown)=>error instanceof Error&&/queries are running\. Retry in a moment/.test(error.message);
@@ -16,7 +23,11 @@ export async function retryWhileBusy<T>(read:()=>Promise<T>,signal:AbortSignal,d
 }
 
 /** A refresh replaces the current window atomically; only a new query or rejected cursor restarts it. */
-export function useCursorPage<T extends {next:string|null}>(path:string|null,generation:number,staleMessage:string){
+/**
+ * With `keep`, the last successful first page for this path (in this collection) is shown while the
+ * view remounts and refreshes, instead of an empty view. It is replaced as soon as the fresh read lands.
+ */
+export function useCursorPage<T extends {next:string|null}>(path:string|null,generation:number,staleMessage:string,keep=false){
  const [retry,setRetry]=useState(0);
  const [trail,setTrail]=useState<{key:string|null;cursors:(string|null)[];restarted:boolean}>({key:null,cursors:[null],restarted:false});
  useEffect(()=>{setTrail(old=>old.key===path?old:{key:path,cursors:[null],restarted:false});},[path]);
@@ -26,7 +37,7 @@ export function useCursorPage<T extends {next:string|null}>(path:string|null,gen
  useEffect(()=>{
   if(!path)return;
   const controller=new AbortController();
-  const timer=setTimeout(()=>{void retryWhileBusy(()=>readApi<T>(path+(before?'&before='+encodeURIComponent(before):''),controller.signal),controller.signal).then(data=>{if(!controller.signal.aborted)setState({key:path,before,data,error:''});}).catch(error=>{
+  const timer=setTimeout(()=>{void retryWhileBusy(()=>readApi<T>(path+(before?'&before='+encodeURIComponent(before):''),controller.signal),controller.signal).then(data=>{if(controller.signal.aborted)return;if(keep&&!before)remember(collectionStorageKey('page')+'|'+path,data);setState({key:path,before,data,error:''});}).catch(error=>{
    if(controller.signal.aborted)return;
    const message=error instanceof Error?error.message:String(error);
    if(before&&message.startsWith(staleMessage)){setTrail({key:path,cursors:[null],restarted:true});return;}
@@ -36,7 +47,8 @@ export function useCursorPage<T extends {next:string|null}>(path:string|null,gen
   return()=>{clearTimeout(timer);controller.abort();};
  },[path,before,generation,retry,staleMessage]);
  const current=path!==null&&state.key===path&&state.before===before;
- const data=current?state.data:null,error=current?state.error:'';
+ const kept=keep&&path!==null&&!current&&!before?(remembered.get(collectionStorageKey('page')+'|'+path) as T|undefined)??null:null;
+ const data=current?state.data:kept,error=current?state.error:'';
  return {data,error,loading:path!==null&&!current,metadata:state.data,restarted:path!==null&&trail.key===path&&trail.restarted,reload:()=>setRetry(n=>n+1),
   next:()=>{if(data?.next)setTrail({key:path,cursors:[...cursors,data.next],restarted:false});},
   previous:()=>{if(cursors.length>1)setTrail({key:path,cursors:cursors.slice(0,-1),restarted:false});},
