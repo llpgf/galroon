@@ -3,7 +3,8 @@
 //! Only works with no cover and no DLsite or Steam source yet are considered. A DLsite product code found in the
 //! work's text or its resource paths is trusted as the identity; otherwise one exact title match (and the maker,
 //! when the work has one) on DLsite and then Steam is required. Titles are never replaced, and a field the work
-//! already has keeps its value: the source is stored with only the fields it filled.
+//! already has keeps its value: the source is stored with only the fields it filled. It runs by itself; the
+//! metadata editor's fetch buttons remain for choosing a different product by hand.
 use crate::{db::Db,matching::normalized};
 use rusqlite::{OptionalExtension,params};
 use serde_json::{Value,json};
@@ -159,16 +160,32 @@ pub async fn pass(db:&Db,src:&Sources,now:i64,limit:usize)->R<Stats>{
 pub struct Worker(tokio::task::JoinHandle<()>);
 impl Worker{pub fn request_stop(&self){self.0.abort();}}
 impl Drop for Worker{fn drop(&mut self){self.request_stop();}}
-/// Runs a pass shortly after start and then every 20 minutes, only while automatic matching is on.
+const BATCH:usize=25;
+/// Runs without anyone pressing a button: shortly after start, again within seconds of any catalog change (a new
+/// scan, match or work), straight on while a backlog remains, and at least every 20 minutes for due retries.
+/// Only while automatic matching is on.
 pub fn start(db:Db)->Worker{Worker(tokio::spawn(async move{
-    tokio::time::sleep(Duration::from_secs(90)).await;
+    // Unit tests drive `pass` against mock servers; a Core started by a test never reaches the live sites.
+    if cfg!(test){return;}
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let mut seen:Option<i64>=None;let mut last=std::time::Instant::now()-Duration::from_secs(3600);let mut backlog=false;
     loop{
-        let on=db.lock().ok().and_then(|c|crate::automatch::enabled(&c).ok()).unwrap_or(false);
-        if on{match Sources::live(){
-            Ok(src)=>{if let Err(e)=pass(&db,&src,crate::db::now(),25).await{crate::diagnostics::record("error","metadata.auto_fill.failed",&e,None);}}
-            Err(e)=>crate::diagnostics::record("error","metadata.auto_fill.failed",&e,None),
-        }}
-        tokio::time::sleep(Duration::from_secs(20*60)).await;
+        let (on,seq)=db.lock().ok().map(|c|(crate::automatch::enabled(&c).unwrap_or(false),crate::catalog_changes::seq(&c).ok())).unwrap_or((false,None));
+        // A full batch means more works are waiting, whether or not the batch changed anything.
+        let due=backlog||seen!=seq||last.elapsed()>=Duration::from_secs(20*60);
+        backlog=false;
+        if on&&due{
+            // Remember the sequence before the pass: a change made meanwhile still triggers the next one.
+            last=std::time::Instant::now();seen=seq;
+            match Sources::live(){
+                Ok(src)=>match pass(&db,&src,crate::db::now(),BATCH).await{
+                    Ok(stats)=>backlog=stats.filled+stats.missing+stats.failed>=BATCH,
+                    Err(e)=>crate::diagnostics::record("error","metadata.auto_fill.failed",&e,None),
+                },
+                Err(e)=>crate::diagnostics::record("error","metadata.auto_fill.failed",&e,None),
+            }
+        }
+        tokio::time::sleep(if backlog{Duration::from_secs(5)}else{Duration::from_secs(15)}).await;
     }
 }))}
 
