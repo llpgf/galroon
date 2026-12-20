@@ -3,8 +3,8 @@ use rusqlite::{params,OptionalExtension};
 use serde_json::{json,Value};
 type R<T>=Result<T,String>;
 pub const FIELDS:[&str;8]=["title","original_title","description","cover","developer","released","tags","aliases"];
-const PROVIDERS:[&str;3]=["vndb","bangumi","dlsite"];
-const VALID_PREFS:[&str;5]=["auto","vndb","bangumi","dlsite","manual"];
+const PROVIDERS:[&str;4]=["vndb","bangumi","dlsite","steam"];
+const VALID_PREFS:[&str;6]=["auto","vndb","bangumi","dlsite","steam","manual"];
 
 fn non_empty(v:&Value)->bool{
     match v{
@@ -29,7 +29,7 @@ fn subject_to_provider(subject:&Value)->Value{
     if !description.is_empty(){obj.insert("description".into(),json!(description));}
     Value::Object(obj)
 }
-fn dlsite_to_provider(p:&crate::dlsite::Product)->Value{
+pub(crate) fn dlsite_to_provider(p:&crate::dlsite::Product)->Value{
     let mut obj=serde_json::Map::new();
     obj.insert("code".into(),json!(p.code));
     obj.insert("title".into(),json!(p.title));
@@ -41,7 +41,7 @@ fn dlsite_to_provider(p:&crate::dlsite::Product)->Value{
     if !p.tags.is_empty(){obj.insert("tags".into(),json!(p.tags));}
     Value::Object(obj)
 }
-fn detect_dlsite_code(c:&rusqlite::Connection,id:&str,baseline:&Value,title:&str,orig:&str,desc:&str)->Option<String>{
+pub(crate) fn detect_dlsite_code(c:&rusqlite::Connection,id:&str,baseline:&Value,title:&str,orig:&str,desc:&str)->Option<String>{
     if let Some(code)=baseline["_providers"]["dlsite"]["code"].as_str().filter(|s|crate::dlsite::valid_code(s)){
         return Some(code.to_owned());
     }
@@ -58,6 +58,25 @@ fn detect_dlsite_code(c:&rusqlite::Connection,id:&str,baseline:&Value,title:&str
         }
     }
     None
+}
+pub(crate) fn steam_to_provider(app:&crate::steam::App,cover:Option<&str>)->Value{
+    let mut obj=serde_json::Map::new();
+    obj.insert("app_id".into(),json!(app.id));
+    obj.insert("title".into(),json!(app.name));
+    obj.insert("original_title".into(),json!(app.name));
+    if !app.developers.is_empty(){obj.insert("developer".into(),json!(app.developers.join(", ")));}
+    if let Some(c)=cover.or(app.header.as_deref()){obj.insert("cover".into(),json!(c));}
+    if let Some(r)=&app.released{obj.insert("released".into(),json!(r));}
+    if let Some(d)=&app.description{obj.insert("description".into(),json!(d));}
+    if !app.tags.is_empty(){obj.insert("tags".into(),json!(app.tags));}
+    Value::Object(obj)
+}
+/// A Steam app ID from a bare number or a store link (`/app/<id>`).
+pub(crate) fn steam_app_id(raw:&str)->Option<u64>{
+    let raw=raw.trim();
+    if let Ok(id)=raw.parse::<u64>(){return (id>0).then_some(id);}
+    let re=regex::Regex::new(r"(?i)^https://store\.steampowered\.com/app/(\d{1,10})(?:[/?#]|$)").unwrap();
+    re.captures(raw).and_then(|c|c[1].parse().ok()).filter(|id|*id>0)
 }
 fn synthesize_providers(c:&rusqlite::Connection,id:&str,vndb_id:Option<&str>,baseline:&Value)->(Value,Option<i64>){
     let mut providers=baseline.get("_providers").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -96,7 +115,7 @@ pub fn snapshot(db:&Db,id:&str)->R<Value>{
         "revision":r,
         "providers":providers,
         "preferences":preferences,
-        "ids":{"vndb_id":vndb_id,"vndb_release":vndb_release,"bangumi_id":bangumi_id,"dlsite_code":dlsite_code}
+        "ids":{"vndb_id":vndb_id,"vndb_release":vndb_release,"bangumi_id":bangumi_id,"dlsite_code":dlsite_code,"steam_app_id":providers["steam"]["app_id"].as_u64()}
     }))
 }
 fn validate(field:&str,v:&Value)->R<()> {
@@ -118,7 +137,7 @@ fn resolve_field<'a>(field:&str,pref:&str,providers:&'a Value,baseline:&'a Value
     };
     match pref{
         "manual"=>overrides.get(field).or_else(auto_pick),
-        "vndb"|"bangumi"|"dlsite"=>providers.get(pref).and_then(|o|o.get(field)).filter(|v|non_empty(v)).or_else(auto_pick),
+        "vndb"|"bangumi"|"dlsite"|"steam"=>providers.get(pref).and_then(|o|o.get(field)).filter(|v|non_empty(v)).or_else(auto_pick),
         _=>overrides.get(field).or_else(auto_pick),
     }
 }
@@ -255,6 +274,18 @@ pub async fn fetch_source(app:&crate::App,id:&str,source_kind:&str,raw_id:&str,r
                 let _=app.db.lock().unwrap().execute("INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",params![cover,crate::db::now()]);
             }
             apply_with_preferences(&app.db,id,revision,&json!({}),&[],None,None,Some(("dlsite",pdata,apply_empty)))?;
+            snapshot(&app.db,id)
+        }
+        "steam"=>{
+            let app_id=steam_app_id(raw_id).ok_or("Enter a Steam app ID or store link")?;
+            let base=crate::steam::api_base()?;
+            let game=crate::steam::details_at(&base,app_id).await?.ok_or("Steam has no game with this app ID")?;
+            let portrait=if crate::steam::is_default(&base){crate::steam::portrait(app_id).await}else{None};
+            let pdata=steam_to_provider(&game,portrait.as_deref());
+            if let Some(cover)=pdata["cover"].as_str().filter(|u|crate::artwork::allowed(u)){
+                let _=app.db.lock().unwrap().execute("INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",params![cover,crate::db::now()]);
+            }
+            apply_with_preferences(&app.db,id,revision,&json!({}),&[],None,None,Some(("steam",pdata,apply_empty)))?;
             snapshot(&app.db,id)
         }
         _=>Err("Unsupported metadata source".into()),

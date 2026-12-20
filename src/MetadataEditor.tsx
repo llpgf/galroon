@@ -7,16 +7,16 @@ import {CachedImage} from './CachedImage';
 const fields=['title','original_title','description','cover','developer','released','tags','aliases'] as const;
 const textFields=['title','original_title','developer','released','description','tags','aliases'] as const;
 export type Field=(typeof fields)[number];
-export type ProviderKey='vndb'|'bangumi'|'dlsite';
+export type ProviderKey='vndb'|'bangumi'|'dlsite'|'steam';
 export type PrefValue='auto'|ProviderKey|'manual';
-const providerOrder:ProviderKey[]=['vndb','bangumi','dlsite'];
+const providerOrder:ProviderKey[]=['vndb','bangumi','dlsite','steam'];
 export type MetadataSnapshot={
  source:Record<string,unknown>;
  overrides:Record<string,unknown>;
  revision:number;
  providers?:Partial<Record<ProviderKey,Record<string,unknown>>>;
  preferences?:Partial<Record<Field,PrefValue>>;
- ids?:{vndb_id?:string|null;vndb_release?:string|null;bangumi_id?:number|null;dlsite_code?:string|null};
+ ids?:{vndb_id?:string|null;vndb_release?:string|null;bangumi_id?:number|null;dlsite_code?:string|null;steam_app_id?:number|null};
 };
 const format=(v:unknown)=>Array.isArray(v)?v.join('\n'):typeof v==='string'?v:'';
 const isNonEmpty=(v:unknown)=>Array.isArray(v)?v.length>0:typeof v==='string'&&v.trim().length>0;
@@ -34,7 +34,7 @@ function autoField(snap:MetadataSnapshot,f:Field):{value:string;from?:ProviderKe
 }
 function effectiveField(snap:MetadataSnapshot,f:Field,pref:PrefValue,manualValue:string):string{
  if(pref==='manual')return manualValue;
- if(pref==='vndb'||pref==='bangumi'||pref==='dlsite'){
+ if(pref==='vndb'||pref==='bangumi'||pref==='dlsite'||pref==='steam'){
   const chosen=providerField(snap,pref,f);
   if(chosen)return chosen;
  }
@@ -86,6 +86,7 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
  const [vndbInput,setVndbInput]=useState(work.vndb_id||'');
  const [bgmInput,setBgmInput]=useState('');
  const [dlsiteInput,setDlsiteInput]=useState('');
+ const [steamInput,setSteamInput]=useState('');
  const [applyEmpty,setApplyEmpty]=useState(true);
  const [fetching,setFetching]=useState<ProviderKey|null>(null);
  const [uploading,setUploading]=useState(false);
@@ -109,6 +110,7 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
   setVndbInput(s.ids?.vndb_id||work.vndb_id||'');
   setBgmInput(s.ids?.bangumi_id?String(s.ids.bangumi_id):'');
   setDlsiteInput(s.ids?.dlsite_code||'');
+  setSteamInput(s.ids?.steam_app_id?String(s.ids.steam_app_id):'');
  };
 
  useEffect(()=>{
@@ -255,7 +257,20 @@ export function MetadataEditor({work,onClose,onSaved}:{work:Work;onClose:()=>voi
         {fetching==='dlsite'&&<RefreshCw size={14} className="spin"/>}{t('metadataFetchSource')}
        </button>
       </div>
-      {snapshot.providers?.dlsite&&<small className="metadata-source-ok"><Check size={13}/>{t('metadataSourceLoaded',{title:format(snapshot.providers.dlsite.title)||t('unknown')})}</small>}
+      {snapshot.providers?.dlsite&&<small className="metadata-source-ok"><Check size={13}/>{t('metadataSourceLoaded',{title:format(snapshot.providers.dlsite.title)||format(snapshot.providers.dlsite.name)||t('unknown')})}</small>}
+     </section>
+     <section className="metadata-source-card">
+      <div className="metadata-source-head">
+       <div><h3>Steam</h3><p className="muted">{t('metadataSteamHint')}</p></div>
+       <a className="text-button" href={`https://store.steampowered.com/search/?term=${searchName}`} target="_blank" rel="noreferrer">{t('metadataSearchExternal')} <ExternalLink size={13}/></a>
+      </div>
+      <div className="metadata-source-row">
+       <input value={steamInput} placeholder="1069730 / https://store.steampowered.com/app/1069730" onChange={e=>setSteamInput(e.target.value)}/>
+       <button disabled={fetching!==null||!steamInput.trim()} onClick={()=>void fetchProvider('steam',steamInput)}>
+        {fetching==='steam'&&<RefreshCw size={14} className="spin"/>}{t('metadataFetchSource')}
+       </button>
+      </div>
+      {snapshot.providers?.steam&&<small className="metadata-source-ok"><Check size={13}/>{t('metadataSourceLoaded',{title:format(snapshot.providers.steam.title)||format(snapshot.providers.steam.name)||t('unknown')})}</small>}
      </section>
     </div>}
 

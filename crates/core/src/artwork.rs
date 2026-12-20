@@ -9,9 +9,11 @@ pub(crate) fn allowed(value:&str)->bool{
  static VNDB:std::sync::OnceLock<regex::Regex>=std::sync::OnceLock::new();
  static DLSITE:std::sync::OnceLock<regex::Regex>=std::sync::OnceLock::new();
  static LOCAL:std::sync::OnceLock<regex::Regex>=std::sync::OnceLock::new();
+ static STEAM:std::sync::OnceLock<regex::Regex>=std::sync::OnceLock::new();
  BGM.get_or_init(||regex::Regex::new(r"^https://lain\.bgm\.tv/(?:pic/cover/(?:l|c|m|s|g)/[0-9a-f/]+(?:_[A-Za-z0-9]+)?|img/no_icon_subject)\.(?:jpg|png|webp)$").unwrap()).is_match(value)
   || VNDB.get_or_init(||regex::Regex::new(r"^https://t\.vndb\.org/(cv|ch|sf)(\.t)?/[0-9]{2}/[0-9]+\.(jpg|png|webp)$").unwrap()).is_match(value)
   || DLSITE.get_or_init(||regex::Regex::new(r"^https://img\.dlsite\.jp/modpub/images2/work/(?:doujin|professional)/[A-Z]{2}\d+/[A-Z]{2}\d+_img_main\.(?:jpg|png|webp)$").unwrap()).is_match(value)
+  || STEAM.get_or_init(||regex::Regex::new(r"^https://shared\.akamai\.steamstatic\.com/store_item_assets/steam/apps/[0-9]{1,10}/(?:[0-9a-f]{40}/)?(?:header|library_600x900(?:_2x)?)\.jpg$").unwrap()).is_match(value)
   || LOCAL.get_or_init(||regex::Regex::new(r"^local://artwork/[0-9a-f]{64}\.(?:jpg|png|webp)$").unwrap()).is_match(value)
 }
 pub(crate) fn referenced(value:&serde_json::Value,url:&str)->bool{
@@ -152,7 +154,10 @@ pub async fn upload_work_cover(State(a):State<App>,h:HeaderMap,axum::extract::Pa
    "https://img.dlsite.jp/modpub/images2/work/doujin/RJ352000/RJ351325_img_main.jpg",
    "https://img.dlsite.jp/modpub/images2/work/professional/VJ01002000/VJ01001192_img_main.png",
    "local://artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png",
+   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1069730/library_600x900_2x.jpg",
+   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/162664aa5da85f418105350c5d67ca565f6c3713/header.jpg",
   ]{assert!(allowed(url),"{url}");}
+  for url in ["https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/header.jpg?t=1","https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/../header.jpg","https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/page_bg.jpg","http://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/header.jpg","https://store.akamai.steamstatic.com/images/storepagebackground/app/730"]{assert!(!allowed(url),"{url}");}
   for url in ["http://t.vndb.org/cv/01/1.jpg","https://t.vndb.org.evil/cv/01/1.jpg","https://user@t.vndb.org/cv/01/1.jpg","https://t.vndb.org:443/cv/01/1.jpg","https://t.vndb.org/cv/01/1.jpg?token=secret","https://t.vndb.org/cv/01/1.svg","https://127.0.0.1/a.png","file:///C:/secret","https://t.vndb.org/cv/01/../1.jpg","https://img.dlsite.jp/modpub/images2/work/doujin/RJ1/evil.svg","local://artwork/not-a-hash.png","local://artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.svg"]{assert!(!allowed(url),"{url}");}
  }
  #[tokio::test]async fn authenticated_cached_image_needs_no_network(){
