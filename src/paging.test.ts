@@ -8,10 +8,11 @@ vi.mock('react',async original=>({...await original<typeof import('react')>(),
  useMemo:(fn:()=>unknown,deps:unknown[])=>{const i=hooks.cursor++,old=hooks.slots[i];if(!old||deps.some((d,j)=>!Object.is(d,old.deps[j])))hooks.slots[i]={value:fn(),deps};return hooks.slots[i].value;},
  useEffect:(fn:()=>void|(()=>void),deps:unknown[])=>{const i=hooks.cursor++,old=hooks.slots[i];if(!old||deps.some((d,j)=>!Object.is(d,old.deps[j])))hooks.effects.push(()=>{old?.cleanup?.();hooks.slots[i]={deps,cleanup:fn()};});},
 }));
-const mock=vi.hoisted(()=>({readApi:vi.fn()}));vi.mock('./api',()=>mock);
+const mock=vi.hoisted(()=>({readApi:vi.fn(),collectionStorageKey:(name:string)=>'library.device.'+name}));vi.mock('./api',()=>mock);
 import {useCollectionPage,type CollectionPage,type CollectionQuery} from './useCollectionPage';
 import {useResourcePage,type ResourcePage} from './useResourcePage';
 import {useIssuePages} from './useIssuePages';
+import {forgetRememberedPages} from './useCursorPage';
 import {emptyFilters} from './library';
 const query:CollectionQuery={filters:emptyFilters,query:'',status:'all',sort:'added',titleMode:'display',locale:'en'};
 function render<T>(fn:()=>T):T{hooks.cursor=0;const result=fn();const effects=hooks.effects.splice(0);effects.forEach(effect=>effect());return result;}
@@ -146,5 +147,23 @@ describe('issues loaded window',()=>{
   let resolve!:(value:unknown)=>void;mock.readApi.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));generation++;render(usePage);
   mock.readApi.mockResolvedValueOnce(issuePage([10],null));generation++;render(usePage);await settle(usePage);
   resolve(issuePage([8],null));expect((await settle(usePage)).items.map(i=>i.id)).toEqual([10]);
+ });
+});
+
+describe('remembered first page',()=>{
+ beforeEach(()=>forgetRememberedPages());
+ const remount=()=>{hooks.slots.forEach(slot=>slot?.cleanup?.());hooks.slots=[];hooks.effects=[];};
+ it('shows the last first page while a remounted view refreshes, then the fresh one',async()=>{
+  const usePage=()=>useCollectionPage(query,0,60,false,true);
+  mock.readApi.mockResolvedValueOnce(page(['first'],null,955));render(usePage);let state=await settle(usePage);expect(state.data?.total).toBe(955);
+  remount();let resolve!:(value:unknown)=>void;mock.readApi.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));
+  state=render(usePage);expect(state.data?.items.map(w=>w.id)).toEqual(['first']);expect(state.data?.total).toBe(955);
+  await vi.runAllTimersAsync();resolve(page(['fresh'],null,956));state=await settle(usePage);expect(state.data?.items[0].id).toBe('fresh');expect(state.data?.total).toBe(956);
+ });
+ it('remembers nothing for views that do not ask, and never shows another query',async()=>{
+  mock.readApi.mockResolvedValueOnce(page(['plain'],null));render(()=>useCollectionPage(query,0));await settle(()=>useCollectionPage(query,0));
+  remount();mock.readApi.mockImplementation(()=>new Promise(()=>{}));
+  expect(render(()=>useCollectionPage(query,0,60,false,true)).data).toBeNull();
+  remount();expect(render(()=>useCollectionPage({...query,status:'playing'},0,60,false,true)).data).toBeNull();
  });
 });
