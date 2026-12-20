@@ -26,7 +26,8 @@ function Cover({work,safe,className=''}:{work:Work;safe:boolean;className?:strin
 function useWorks(filters:Filters,status:string,sort:string,titleMode:TitleMode,generation:number){
  const {i18n}=useTranslation();
  const request:CollectionQuery={filters,query:'',status,sort,titleMode,locale:i18n.language};
- return useCollectionPage(request,generation);
+ // Home is revisited often: keep showing the last page while it refreshes instead of flashing empty.
+ return useCollectionPage(request,generation,60,false,true);
 }
 
 /** Glass lens: the pointer position drives a sharp, magnified circle over the blurred hero backdrop (CSS reads --mx/--my). */

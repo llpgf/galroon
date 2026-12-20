@@ -95,11 +95,11 @@ function useCollectionStream(path:string|null,generation:number,staleMessage:str
 }
 
 /** Never display a previous query's rows as the result of the current query. */
-export function useCollectionPage(query:CollectionQuery,generation:number,limit=60,infinite=false){
+export function useCollectionPage(query:CollectionQuery,generation:number,limit=60,infinite=false,keep=false){
  const params=new URLSearchParams({query:JSON.stringify(query)});
  if(limit!==60)params.set('limit',String(limit));
  const path='/collection?'+params;
- const paged=useCursorPage<CollectionPage>(infinite?null:path,generation,'Collection or filters changed');
+ const paged=useCursorPage<CollectionPage>(infinite?null:path,generation,'Collection or filters changed',keep);
  const stream=useCollectionStream(infinite?path:null,generation,'Collection or filters changed');
  return infinite?stream:{...paged,loadingMore:false,loadMore:()=>{}};
 }

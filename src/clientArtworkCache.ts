@@ -12,4 +12,6 @@ export function keepArtwork(source:string,url:string,bytes=0){
  kept.set(source,{url,bytes});size+=bytes;
  while(kept.size>KEEP||size>LIMIT){const [key,image]=kept.entries().next().value!;kept.delete(key);size-=image.bytes;URL.revokeObjectURL(image.url);}
 }
+/** Drop one decoded cover whose object URL no longer loads (for example, released before an image used it). */
+export function forgetArtwork(source:string,url:string){const image=kept.get(source);if(!image||image.url!==url)return;kept.delete(source);size-=image.bytes;URL.revokeObjectURL(image.url);}
 export function clearClientArtwork(){for(const image of kept.values())URL.revokeObjectURL(image.url);kept.clear();size=0;generation++;for(const listener of listeners)listener();}
