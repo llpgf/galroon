@@ -138,6 +138,41 @@ async fn fetch_product(client:&reqwest::Client,base:&str,code:&str)->Result<Prod
     Err(last_error.unwrap_or_else(||format!("DLsite has no title for {code}")))
 }
 
+/// One work from DLsite's search suggestions: only the identity fields needed to choose a product code.
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub struct Hit{pub code:String,pub name:String,pub maker:Option<String>}
+
+/// Search DLsite's title suggestions for `term`. Only well-formed product codes come back;
+/// the caller must still confirm a hit with [`lookup_at`] before trusting it.
+pub async fn search_at(base:&str,term:&str)->Result<Vec<Hit>,String>{
+    let term=term.trim();
+    if term.is_empty()||term.len()>256{return Ok(vec![]);}
+    let base=validate_base_url(base)?;
+    let mut url=reqwest::Url::parse(&format!("{base}/suggest/")).map_err(|_|"Invalid DLsite API URL".to_string())?;
+    let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis().to_string();
+    url.query_pairs_mut().append_pair("term",term).append_pair("site","adult-jp").append_pair("time",&stamp);
+    let shared=CLIENT.get_or_init(||tokio::sync::Mutex::new(ClientState{client:http_client().expect("dlsite http client"),cache:HashMap::new()}));
+    let client=shared.lock().await.client.clone();
+    let response=client.get(url).send().await.map_err(|e|if e.is_timeout(){"DLsite search timed out".to_string()}else{"DLsite could not be reached".to_string()})?;
+    let status=response.status();
+    if !status.is_success(){return Err(format!("DLsite search returned HTTP {status}"));}
+    let body=read_bounded(response,MAX_BODY_BYTES).await?;
+    let value:Value=serde_json::from_slice(&body).map_err(|_|"DLsite search returned unreadable JSON".to_string())?;
+    Ok(parse_hits(&value))
+}
+
+fn parse_hits(value:&Value)->Vec<Hit>{
+    let clean=|v:&Value|v.as_str().map(str::trim).filter(|s|!s.is_empty()&&s.len()<=512&&!s.chars().any(|c|c.is_control())).map(str::to_owned);
+    let mut out:Vec<Hit>=Vec::new();
+    for item in value["work"].as_array().into_iter().flatten().take(50){
+        let Some(code)=clean(&item["workno"]).map(|c|c.to_ascii_uppercase()).filter(|c|valid_code(c))else{continue;};
+        let Some(name)=clean(&item["work_name"])else{continue;};
+        if out.iter().any(|h|h.code==code){continue;}
+        out.push(Hit{code,name,maker:clean(&item["maker_name"])});
+    }
+    out
+}
+
 async fn read_bounded(mut response:reqwest::Response,limit:usize)->Result<Vec<u8>,String>{
     if response.content_length().is_some_and(|n|n>limit as u64){return Err("DLsite response exceeds size limit".into());}
     let mut body=Vec::with_capacity(response.content_length().unwrap_or(0).min(limit as u64) as usize);

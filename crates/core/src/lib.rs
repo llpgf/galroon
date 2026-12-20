@@ -49,6 +49,8 @@ pub mod diagnostics;
 pub mod issue_scan;
 pub mod match_history;
 pub mod dlsite;
+pub mod steam;
+pub mod auto_fill;
 pub mod matching;
 pub mod resource_kinds;
 pub mod organize_batch;
