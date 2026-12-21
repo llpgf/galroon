@@ -11,8 +11,17 @@ export default defineConfig({
   timeout: 15 * 60_000,
   expect: { timeout: 15_000 },
   reporter: [['list'], ['html', { outputFolder: 'test-output/e2e/report', open: 'never' }]],
-  use: { baseURL: `http://127.0.0.1:${VITE_PORT}`, locale: 'zh-TW', trace: 'retain-on-failure', screenshot: 'only-on-failure' },
-  webServer: { command: `npx vite --host 127.0.0.1 --port ${VITE_PORT} --strictPort`, url: `http://127.0.0.1:${VITE_PORT}`, reuseExistingServer: true },
+  use: {
+    baseURL: `http://127.0.0.1:${VITE_PORT}`,
+    locale: 'zh-TW',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  webServer: {
+    command: `npx vite --host 127.0.0.1 --port ${VITE_PORT} --strictPort`,
+    url: `http://127.0.0.1:${VITE_PORT}`,
+    reuseExistingServer: true,
+  },
   projects: [
     { name: 'intake', testMatch: /us1-intake\.spec\.ts/ },
     { name: 'stories', testIgnore: /us1-intake\.spec\.ts/, dependencies: ['intake'] },

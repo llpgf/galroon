@@ -12,10 +12,21 @@ const works: Work[] = [
 ];
 
 async function row(path: string, ids: string[], primary: string | null = null) {
-  const resources: Resource[] = [{ id: 'resource', path, files: 1, work_id: primary,
-    bindings: ids.map(work_id => ({ work_id, release_id: null, role: 'main' })) }];
-  const core = { api: vi.fn(async (endpoint: string) => endpoint === '/resources' ? resources : works) } as unknown as Core;
-  return (await grade(core)).find(r => (r.member ? `${r.folder}/${r.member}` : r.folder) === path.normalize('NFC'))!;
+  const resources: Resource[] = [
+    {
+      id: 'resource',
+      path,
+      files: 1,
+      work_id: primary,
+      bindings: ids.map(work_id => ({ work_id, release_id: null, role: 'main' })),
+    },
+  ];
+  const core = {
+    api: vi.fn(async (endpoint: string) => (endpoint === '/resources' ? resources : works)),
+  } as unknown as Core;
+  return (await grade(core)).find(
+    r => (r.member ? `${r.folder}/${r.member}` : r.folder) === path.normalize('NFC'),
+  )!;
 }
 
 test.each([
@@ -43,15 +54,25 @@ test('unmatched folders reject any binding, including a secondary or unresolved 
 });
 
 test('manual split members allow no binding or the correct work, but reject other works', async () => {
-  const member = Object.keys(GOLDEN.folders.WaffleTokuten.split!).find(member => GOLDEN.folders.WaffleTokuten.split![member].manual)!;
+  const member = Object.keys(GOLDEN.folders.WaffleTokuten.split!).find(
+    member => GOLDEN.folders.WaffleTokuten.split![member].manual,
+  )!;
   const path = `WaffleTokuten/${member}`;
   expect((await row(path, [])).verdict).toBe('ok');
   expect((await row(path, ['other'])).verdict).toBe('FALSE MATCH');
   const manualFolder = Object.keys(GOLDEN.folders).find(folder => GOLDEN.folders[folder].manual)!;
-  const work: Work = { id: 'correct', vndb_id: GOLDEN.folders[manualFolder].work, title: 'Correct', revision: 1 };
+  const work: Work = {
+    id: 'correct',
+    vndb_id: GOLDEN.folders[manualFolder].work,
+    title: 'Correct',
+    revision: 1,
+  };
   works.push(work);
-  try { expect((await row(manualFolder, ['correct'])).verdict).toBe('ok'); }
-  finally { works.pop(); }
+  try {
+    expect((await row(manualFolder, ['correct'])).verdict).toBe('ok');
+  } finally {
+    works.pop();
+  }
 });
 
 test('ordinary folders reject extra bindings and normalize decomposed paths', async () => {
@@ -67,12 +88,20 @@ test('row and card counts include split members and compilation works, deduplica
   expect(expectedCards()).toBe(37);
 });
 
-afterEach(() => { vi.unstubAllEnvs(); vi.resetModules(); });
-
-test.each([undefined, '/galroon-testset-does-not-exist', new URL(import.meta.url).pathname])('TESTSET rejects a missing/non-directory location: %s', async path => {
-  vi.stubEnv('GALROON_TESTSET', path);
-  await expect(import('../e2e/support/core')).rejects.toThrow('GALROON_TESTSET must point at the NAS test set copy (see docs/plans/2026-10-16-e2e-nas-test-set.md)');
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
 });
+
+test.each([undefined, '/galroon-testset-does-not-exist', new URL(import.meta.url).pathname])(
+  'TESTSET rejects a missing/non-directory location: %s',
+  async path => {
+    vi.stubEnv('GALROON_TESTSET', path);
+    await expect(import('../e2e/support/core')).rejects.toThrow(
+      'GALROON_TESTSET must point at the NAS test set copy (see docs/plans/2026-10-16-e2e-nas-test-set.md)',
+    );
+  },
+);
 
 test('TESTSET uses the required environment directory', async () => {
   const dir = new URL('.', import.meta.url).pathname;
