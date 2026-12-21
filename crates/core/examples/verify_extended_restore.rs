@@ -1,41 +1,117 @@
 //! Combined generated catalog, actual separate installed Core, isolated restore.
-use galroon_core::{backup,db,local_core::{self,Session},plans};
-use serde_json::{json,Value};
-use std::{collections::BTreeMap,fs,path::{Path,PathBuf},time::Duration};
+use galroon_core::{
+    backup, db,
+    local_core::{self, Session},
+    plans,
+};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
-async fn api(s:&Session,path:&str,body:Option<Value>)->Value {
-    let c=reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build().unwrap();
-    let url=format!("{}/api{path}",s.url);
-    let r=if let Some(b)=body {c.post(url).json(&b)} else {c.get(url)};
-    let r=r.bearer_auth(&s.token).send().await.unwrap();let status=r.status();let body=r.text().await.unwrap();
-    assert!(status.is_success(),"{path}: {status}: {body}");serde_json::from_str(&body).unwrap()
+async fn api(s: &Session, path: &str, body: Option<Value>) -> Value {
+    let c = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build().unwrap();
+    let url = format!("{}/api{path}", s.url);
+    let r = if let Some(b) = body { c.post(url).json(&b) } else { c.get(url) };
+    let r = r.bearer_auth(&s.token).send().await.unwrap();
+    let status = r.status();
+    let body = r.text().await.unwrap();
+    assert!(status.is_success(), "{path}: {status}: {body}");
+    serde_json::from_str(&body).unwrap()
 }
-fn catalog(path:&Path)->BTreeMap<String,Vec<String>> {
-    let c=rusqlite::Connection::open_with_flags(path,rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-    assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
-    assert_eq!(c.query_row("SELECT count(*) FROM pragma_foreign_key_check",[],|r|r.get::<_,i64>(0)).unwrap(),0);
-    let mut q=c.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").unwrap();
-    let names=q.query_map([],|r|r.get::<_,String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-    let mut out=BTreeMap::new();
+fn catalog(path: &Path) -> BTreeMap<String, Vec<String>> {
+    let c = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get::<_, i64>(0)).unwrap(),
+        0
+    );
+    let mut q = c.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").unwrap();
+    let names =
+        q.query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+    let mut out = BTreeMap::new();
     for name in names {
-        if !["works","releases","work_releases","work_preferences","preference_history","curated_lists","list_entries","list_requests","list_entry_variants","custom_tags","custom_tag_works","custom_tag_entities","tag_requests","tag_undo","smart_lists","smart_requests","smart_snapshots","smart_snapshot_entries","smart_snapshot_requests"].contains(&name.as_str()) && !name.starts_with("relation_") && !name.starts_with("entity_override") {continue;}
-        let mut q=c.prepare(&format!("SELECT * FROM \"{name}\"")).unwrap();let count=q.column_count();
-        let mut rows=q.query_map([],|r| {let mut cells=Vec::new();for i in 0..count {cells.push(format!("{:?}",r.get_ref(i)?));}Ok(serde_json::to_string(&cells).unwrap())}).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();rows.sort();out.insert(name,rows);
-    }out
+        if ![
+            "works",
+            "releases",
+            "work_releases",
+            "work_preferences",
+            "preference_history",
+            "curated_lists",
+            "list_entries",
+            "list_requests",
+            "list_entry_variants",
+            "custom_tags",
+            "custom_tag_works",
+            "custom_tag_entities",
+            "tag_requests",
+            "tag_undo",
+            "smart_lists",
+            "smart_requests",
+            "smart_snapshots",
+            "smart_snapshot_entries",
+            "smart_snapshot_requests",
+        ]
+        .contains(&name.as_str())
+            && !name.starts_with("relation_")
+            && !name.starts_with("entity_override")
+        {
+            continue;
+        }
+        let mut q = c.prepare(&format!("SELECT * FROM \"{name}\"")).unwrap();
+        let count = q.column_count();
+        let mut rows = q
+            .query_map([], |r| {
+                let mut cells = Vec::new();
+                for i in 0..count {
+                    cells.push(format!("{:?}", r.get_ref(i)?));
+                }
+                Ok(serde_json::to_string(&cells).unwrap())
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows.sort();
+        out.insert(name, rows);
+    }
+    out
 }
-async fn list_edit(s:&Session,rev:i64,action:Value)->Value {api(s,"/lists/manual",Some(json!({"revision":rev,"request_id":format!("manual-{rev}"),"edit":action}))).await}
-#[tokio::main] async fn main() {
-    let args:Vec<_>=std::env::args().collect();let output=PathBuf::from(&args[1]);let exe=PathBuf::from(&args[2]).canonicalize().unwrap();
-    assert!(!output.exists());fs::create_dir_all(&output).unwrap();let output=output.canonicalize().unwrap();let state=output.join("state");let restored=output.join("restored");let backups=output.join("backups");fs::create_dir(&backups).unwrap();
-    {let d=db::open(&state.join("library.sqlite")).unwrap();let c=d.lock().unwrap();
-        for n in 1..=4 {c.execute("INSERT INTO works(id,title,original_title,vndb_id,notes,overrides) VALUES(?1,?2,?2,?3,?4,?5)",rusqlite::params![format!("w{n}"),format!("Generated {n}"),format!("v{n}"),format!("Private 日本語 note {n}"),json!({"title":format!("Generated {n}")}).to_string()]).unwrap();}
+async fn list_edit(s: &Session, rev: i64, action: Value) -> Value {
+    api(s, "/lists/manual", Some(json!({"revision":rev,"request_id":format!("manual-{rev}"),"edit":action})))
+        .await
+}
+#[tokio::main]
+async fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let output = PathBuf::from(&args[1]);
+    let exe = PathBuf::from(&args[2]).canonicalize().unwrap();
+    assert!(!output.exists());
+    fs::create_dir_all(&output).unwrap();
+    let output = output.canonicalize().unwrap();
+    let state = output.join("state");
+    let restored = output.join("restored");
+    let backups = output.join("backups");
+    fs::create_dir(&backups).unwrap();
+    {
+        let d = db::open(&state.join("library.sqlite")).unwrap();
+        let c = d.lock().unwrap();
+        for n in 1..=4 {
+            c.execute("INSERT INTO works(id,title,original_title,vndb_id,notes,overrides) VALUES(?1,?2,?2,?3,?4,?5)",rusqlite::params![format!("w{n}"),format!("Generated {n}"),format!("v{n}"),format!("Private 日本語 note {n}"),json!({"title":format!("Generated {n}")}).to_string()]).unwrap();
+        }
         c.execute_batch("INSERT INTO releases(id,label,languages,notes) VALUES('edition','Generated Japanese edition','[\"ja\"]','Private edition note'); INSERT INTO work_releases VALUES('w1','edition');").unwrap();
-        let raw=json!({"fetched_at":db::now(),"vn":{"id":"v1","title":"Generated 1","developers":[],"staff":[],"va":[],"relations":[]},"characters":[],"more":false});
-        c.execute("INSERT INTO settings VALUES('exploration.v4.work.v1.1',?1)",[raw.to_string()]).unwrap();
+        let raw = json!({"fetched_at":db::now(),"vn":{"id":"v1","title":"Generated 1","developers":[],"staff":[],"va":[],"relations":[]},"characters":[],"more":false});
+        c.execute("INSERT INTO settings VALUES('exploration.v4.work.v1.1',?1)", [raw.to_string()]).unwrap();
         c.execute("INSERT INTO settings VALUES('relationship.candidate.s2',?1)",[json!({"id":"s2","kind":"person","name":"Generated person","aliases":[{"aid":9,"name":"Generated alias"}],"fetched_at":db::now()}).to_string()]).unwrap();
     }
-    let first=local_core::connect_or_start(state.clone(),exe.clone()).await.unwrap();assert_ne!(first.pid,std::process::id());
-    let rs=state.clone();let rr=restored.clone();let re=exe.clone();let dest=output.clone();
+    let first = local_core::connect_or_start(state.clone(), exe.clone()).await.unwrap();
+    assert_ne!(first.pid, std::process::id());
+    let rs = state.clone();
+    let rr = restored.clone();
+    let re = exe.clone();
+    let dest = output.clone();
     let outcome=tokio::spawn(async move {
         let tag=api(&first,"/custom-tags",Some(json!({"name":"Private 日本語","work_ids":["w1"]}))).await;let tid=tag["id"].as_str().unwrap().to_owned();let tp=format!("/custom-tags/{tid}");
         let assigned=json!({"revision":1,"request_id":"batch-add","action":"add","work_ids":["w2"]});let batch=api(&first,&tp,Some(assigned.clone())).await;
@@ -97,8 +173,10 @@ async fn list_edit(s:&Session,rev:i64,action:Value)->Value {api(s,"/lists/manual
         fs::write(dest.join("snapshot-rows.json"),serde_json::to_vec_pretty(&before).unwrap()).unwrap();
         json!({"schema":db::SCHEMA_VERSION,"separate_installed_core":true,"source_files":0,"generated_works":4,"external_reference_members":1,"exact_snapshot_table_counts":counts,"backup_sha256":manifest.sha256,"http_export":true,"isolated_local_restore":true,"cache_and_credentials_excluded":true,"receipts_replayed_after_restore":true,"deleted_list_restored_with_order_notes_preference":true,"deleted_tag_dependency_repaired_only_after_explicit_restore":true,"broad_hidden_and_exact_correction_history_preserved":true,"batch_tag_undo_after_restore":true,"pinned_snapshot_survives_later_changes":true,"original_post_backup_changes_preserved":true,"native_desktop_switch_back":false,"full_extended_acceptance":false})
     }).await;
-    let _=local_core::request(&state,&exe,"stop").await;let _=local_core::request(&restored,&exe,"stop").await;
-    let mut report=outcome.expect("Combined restore failed; cleanup attempted");report["core_sha256"]=json!(plans::hash(&exe).unwrap().1);
-    fs::write(output.join("report.json"),serde_json::to_vec_pretty(&report).unwrap()).unwrap();println!("{report}");
+    let _ = local_core::request(&state, &exe, "stop").await;
+    let _ = local_core::request(&restored, &exe, "stop").await;
+    let mut report = outcome.expect("Combined restore failed; cleanup attempted");
+    report["core_sha256"] = json!(plans::hash(&exe).unwrap().1);
+    fs::write(output.join("report.json"), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    println!("{report}");
 }
-

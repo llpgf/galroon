@@ -66,10 +66,7 @@ impl LanFixture {
         let server = tokio::spawn(async move {
             galroon_core::serve_tls_listeners(
                 served,
-                vec![
-                    galroon_core::Listener::Loopback(plain),
-                    galroon_core::Listener::Lan(lan, tls.config),
-                ],
+                vec![galroon_core::Listener::Loopback(plain), galroon_core::Listener::Lan(lan, tls.config)],
                 async {
                     let _ = stopped.await;
                 },
@@ -94,7 +91,14 @@ impl LanFixture {
 
     async fn pairing_code(&self) -> String {
         let http = reqwest::Client::new();
-        let status: Value = http.get(format!("{}/api/access/status", self.loopback_url)).send().await.unwrap().json().await.unwrap();
+        let status: Value = http
+            .get(format!("{}/api/access/status", self.loopback_url))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         if status["configured"] != true {
             http.post(format!("{}/api/access/setup", self.loopback_url))
                 .bearer_auth(&self.owner)
@@ -129,14 +133,22 @@ async fn lan_client_enforces_spki_pin_and_identity_headers() {
     // 1. Mismatched SPKI pin fails before sending the pairing code (code remains unredeemed).
     let err = client::redeem_lan(&f.lan_url, &f.wrong_fingerprint, &code).await.unwrap_err();
     assert!(err.contains("certificate fingerprint doesn't match"), "{err}");
-    let remaining: i64 = f.app.db.lock().unwrap().query_row("SELECT count(*) FROM pairing_codes", [], |r| r.get(0)).unwrap();
+    let remaining: i64 =
+        f.app.db.lock().unwrap().query_row("SELECT count(*) FROM pairing_codes", [], |r| r.get(0)).unwrap();
     assert_eq!(remaining, 1, "Pairing code must not be sent when SPKI pin fails");
 
     // 2. Correct SPKI pin redeems the pairing code and connects over LAN TLS.
     let session = client::redeem_lan(&f.lan_url, &f.fingerprint, &code).await.unwrap();
     let token = session["token"].as_str().unwrap().to_owned();
 
-    let pinned = client::Core::new_lan(f.lan_url.clone(), &f.fingerprint, token.clone(), Some(f.library_id.clone()), Some(f.device_id.clone())).unwrap();
+    let pinned = client::Core::new_lan(
+        f.lan_url.clone(),
+        &f.fingerprint,
+        token.clone(),
+        Some(f.library_id.clone()),
+        Some(f.device_id.clone()),
+    )
+    .unwrap();
     let (lib, dev) = pinned.identity().await.unwrap();
     assert_eq!(lib, f.library_id);
     assert_eq!(dev.as_deref(), Some(f.device_id.as_str()));
@@ -145,16 +157,37 @@ async fn lan_client_enforces_spki_pin_and_identity_headers() {
     assert_eq!(overview["can_write"], true);
 
     // 3. Mismatched SPKI pin on authenticated requests is rejected.
-    let bad_pin = client::Core::new_lan(f.lan_url.clone(), &f.wrong_fingerprint, token.clone(), Some(f.library_id.clone()), Some(f.device_id.clone())).unwrap();
+    let bad_pin = client::Core::new_lan(
+        f.lan_url.clone(),
+        &f.wrong_fingerprint,
+        token.clone(),
+        Some(f.library_id.clone()),
+        Some(f.device_id.clone()),
+    )
+    .unwrap();
     let pin_err = Tools::fixed(bad_pin).call("galroon_overview", &json!({})).await.unwrap_err();
     assert!(pin_err.contains("certificate fingerprint doesn't match"), "{pin_err}");
 
     // 4. Mismatched x-galroon-library or x-galroon-device headers trigger 409 collection/device mismatch.
-    let wrong_lib = client::Core::new_lan(f.lan_url.clone(), &f.fingerprint, token.clone(), Some("wrong-library".into()), Some(f.device_id.clone())).unwrap();
+    let wrong_lib = client::Core::new_lan(
+        f.lan_url.clone(),
+        &f.fingerprint,
+        token.clone(),
+        Some("wrong-library".into()),
+        Some(f.device_id.clone()),
+    )
+    .unwrap();
     let lib_err = Tools::fixed(wrong_lib).call("galroon_overview", &json!({})).await.unwrap_err();
     assert!(lib_err.contains("different collection or device"), "{lib_err}");
 
-    let wrong_dev = client::Core::new_lan(f.lan_url.clone(), &f.fingerprint, token, Some(f.library_id.clone()), Some("wrong-device".into())).unwrap();
+    let wrong_dev = client::Core::new_lan(
+        f.lan_url.clone(),
+        &f.fingerprint,
+        token,
+        Some(f.library_id.clone()),
+        Some("wrong-device".into()),
+    )
+    .unwrap();
     let dev_err = Tools::fixed(wrong_dev).call("galroon_overview", &json!({})).await.unwrap_err();
     assert!(dev_err.contains("different collection or device"), "{dev_err}");
 }
@@ -163,7 +196,8 @@ async fn lan_client_enforces_spki_pin_and_identity_headers() {
 async fn cli_supports_lan_pairing_string_token_env_and_token_stdin() {
     let f = LanFixture::start().await;
     let code = f.pairing_code().await;
-    let pairing = format_pairing_string("localhost", f.lan_port, &code.replace('-', ""), &f.fingerprint).unwrap();
+    let pairing =
+        format_pairing_string("localhost", f.lan_port, &code.replace('-', ""), &f.fingerprint).unwrap();
     let t = tempfile::tempdir().unwrap();
     let token_file = t.path().join("lan-credential.json");
 
@@ -240,7 +274,15 @@ async fn cli_supports_lan_pairing_string_token_env_and_token_stdin() {
 
     // 5. Wrong --fingerprint and --token on argv are both rejected.
     let bad_fp = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp"))
-        .args(["check", "--url", &f.lan_url, "--fingerprint", &f.wrong_fingerprint, "--token-env", "TEST_LAN_MCP_SECRET"])
+        .args([
+            "check",
+            "--url",
+            &f.lan_url,
+            "--fingerprint",
+            &f.wrong_fingerprint,
+            "--token-env",
+            "TEST_LAN_MCP_SECRET",
+        ])
         .env("TEST_LAN_MCP_SECRET", &token)
         .output()
         .await

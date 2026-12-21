@@ -60,7 +60,12 @@ impl Server {
 
 async fn pair(f: &support::Fixture, token_file: &std::path::Path) {
     let code = f.pairing_code().await;
-    let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp")).args(["pair", &code, "--url", &f.url]).env("GALROON_MCP_TOKEN_FILE", token_file).output().await.unwrap();
+    let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp"))
+        .args(["pair", &code, "--url", &f.url])
+        .env("GALROON_MCP_TOKEN_FILE", token_file)
+        .output()
+        .await
+        .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.stdout.is_empty(), "pair must not print the credential to stdout");
 }
@@ -80,25 +85,43 @@ async fn pairing_creates_a_private_revocable_desktop_credential() {
         assert_eq!(std::fs::metadata(&token_file).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
-    let check = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp")).args(["check", "--url", &f.url]).env("GALROON_MCP_TOKEN_FILE", &token_file).output().await.unwrap();
+    let check = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp"))
+        .args(["check", "--url", &f.url])
+        .env("GALROON_MCP_TOKEN_FILE", &token_file)
+        .output()
+        .await
+        .unwrap();
     assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
     let overview: Value = serde_json::from_slice(&check.stdout).unwrap();
     assert_eq!(overview["can_write"], true);
 
     // The device is a paired desktop, not the owner: it cannot administer access.
     let token = saved["token"].as_str().unwrap();
-    let devices = reqwest::Client::new().get(format!("{}/api/access/devices", f.url)).bearer_auth(token).send().await.unwrap();
+    let devices = reqwest::Client::new()
+        .get(format!("{}/api/access/devices", f.url))
+        .bearer_auth(token)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(devices.status(), 403);
 
     // A reused code fails and leaves the saved credential intact.
     let before = std::fs::read(&token_file).unwrap();
-    let reuse = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp")).args(["pair", "AAAA-BBBB-CCCC", "--url", &f.url]).env("GALROON_MCP_TOKEN_FILE", &token_file).output().await.unwrap();
+    let reuse = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp"))
+        .args(["pair", "AAAA-BBBB-CCCC", "--url", &f.url])
+        .env("GALROON_MCP_TOKEN_FILE", &token_file)
+        .output()
+        .await
+        .unwrap();
     assert!(!reuse.status.success());
     assert_eq!(std::fs::read(&token_file).unwrap(), before);
 
     // Owner revocation takes effect immediately with an actionable message.
     let devices = f.owner(Method::GET, "/access/devices", None).await;
-    let id = devices.as_array().unwrap().iter().find(|d| d["role"] == "desktop").unwrap()["id"].as_str().unwrap().to_owned();
+    let id = devices.as_array().unwrap().iter().find(|d| d["role"] == "desktop").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     f.owner(Method::POST, &format!("/access/devices/{id}/revoke"), Some(json!({}))).await;
     let mut server = Server::spawn(&f.url, &token_file);
     let (message, is_error) = server.call("galroon_overview", json!({})).await;
@@ -124,7 +147,8 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     assert_eq!(unknown_version["result"]["protocolVersion"], "2025-11-25");
 
     let list = server.request("tools/list", json!({})).await;
-    let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> =
+        list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     for forbidden in ["execute", "approve", "quarantine", "delete", "merge", "split", "access"] {
         assert!(!names.iter().any(|n| n.contains(forbidden)), "{forbidden} must not be exposed: {names:?}");
     }
@@ -151,12 +175,19 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
 
     let unmatched = server.ok("list_resources", json!({"status": "unmatched"})).await;
     assert_eq!(unmatched["total"], 3);
-    let game = unmatched["items"].as_array().unwrap().iter().find(|r| r["title"] == "Sakura Note").unwrap().clone();
+    let game =
+        unmatched["items"].as_array().unwrap().iter().find(|r| r["title"] == "Sakura Note").unwrap().clone();
     assert!(game.get("root_path").is_none());
     let files = server.ok("list_resource_files", json!({"resource_id": game["id"]})).await;
     let entries = files["items"].as_array().unwrap();
-    assert!(!entries.is_empty() && entries.iter().all(|e| e["relative"].is_string() && e["size"].is_number()), "{files}");
-    assert!(!files.to_string().contains(f.source.to_str().unwrap()), "absolute source paths must not leak: {files}");
+    assert!(
+        !entries.is_empty() && entries.iter().all(|e| e["relative"].is_string() && e["size"].is_number()),
+        "{files}"
+    );
+    assert!(
+        !files.to_string().contains(f.source.to_str().unwrap()),
+        "absolute source paths must not leak: {files}"
+    );
 
     // Background reconciliation publishes issues after the fixture's manual scan.
     let mut issues = Value::Null;
@@ -170,13 +201,20 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     assert!(issues["items"].as_array().unwrap().iter().any(|i| i["kind"] == "unmatched"), "{issues}");
 
     // Stale revisions are rejected by Core, then the current one succeeds.
-    let (stale, is_error) = server.call("match_resource", json!({"resource_id": game["id"], "revision": 999, "work_id": sakura["id"]})).await;
+    let (stale, is_error) = server
+        .call("match_resource", json!({"resource_id": game["id"], "revision": 999, "work_id": sakura["id"]}))
+        .await;
     assert!(is_error, "{stale}");
     let matched = server.ok("match_resource", json!({"resource_id": game["id"], "revision": game["revision"], "work_id": sakura["id"], "edition": "Download edition"})).await;
     assert_eq!(matched["matched"], true);
     let remaining = server.ok("list_resources", json!({"status": "unmatched"})).await;
     assert_eq!(remaining["total"], 2);
-    let (both, is_error) = server.call("match_resource", json!({"resource_id": game["id"], "revision": 1, "work_id": "a", "vndb_id": "v1"})).await;
+    let (both, is_error) = server
+        .call(
+            "match_resource",
+            json!({"resource_id": game["id"], "revision": 1, "work_id": "a", "vndb_id": "v1"}),
+        )
+        .await;
     assert!(is_error && both.as_str().unwrap().contains("exactly one"));
 
     let detail = server.ok("get_work", json!({"work_id": sakura["id"]})).await;
@@ -184,14 +222,25 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     assert!(detail["assets"].to_string().contains("Download edition"), "{detail}");
 
     // Matching advanced the work revision, so the earlier search result is stale.
-    let (stale, is_error) = server.call("update_work", json!({"work_id": sakura["id"], "revision": sakura["revision"], "status": "playing"})).await;
+    let (stale, is_error) = server
+        .call(
+            "update_work",
+            json!({"work_id": sakura["id"], "revision": sakura["revision"], "status": "playing"}),
+        )
+        .await;
     assert!(is_error && stale.as_str().unwrap().contains("changed"), "{stale}");
     let updated = server.ok("update_work", json!({"work_id": sakura["id"], "revision": detail["work"]["revision"], "status": "playing", "favorite": true})).await;
     let playing = server.ok("search_collection", json!({"status": "playing"})).await;
     assert_eq!(playing["items"][0]["favorite"], true);
-    let (bad, is_error) = server.call("update_work", json!({"work_id": sakura["id"], "revision": updated["revision"], "status": "finished"})).await;
+    let (bad, is_error) = server
+        .call(
+            "update_work",
+            json!({"work_id": sakura["id"], "revision": updated["revision"], "status": "finished"}),
+        )
+        .await;
     assert!(is_error, "{bad}");
-    let (nothing, is_error) = server.call("update_work", json!({"work_id": sakura["id"], "revision": updated["revision"]})).await;
+    let (nothing, is_error) =
+        server.call("update_work", json!({"work_id": sakura["id"], "revision": updated["revision"]})).await;
     assert!(is_error, "{nothing}");
     let (path, is_error) = server.call("get_work", json!({"work_id": "../access/devices"})).await;
     assert!(is_error && path.as_str().unwrap().contains("Invalid id"));
@@ -201,21 +250,33 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     let list = server.ok("get_list", json!({"list_id": list_id})).await;
     let all = server.ok("search_collection", json!({})).await;
     let ids: Vec<Value> = all["items"].as_array().unwrap().iter().map(|w| w["id"].clone()).collect();
-    let added = server.ok("add_to_list", json!({"list_id": list_id, "revision": list["revision"], "work_ids": ids})).await;
+    let added = server
+        .ok("add_to_list", json!({"list_id": list_id, "revision": list["revision"], "work_ids": ids}))
+        .await;
     assert_eq!(added["added"], 2, "{added}");
     let list = server.ok("get_list", json!({"list_id": list_id})).await;
     assert!(list.to_string().contains("Winter Lantern"), "{list}");
     let lists = server.ok("list_lists", json!({})).await;
     assert!(lists.to_string().contains("Winter queue"));
-    let (missing, is_error) = server.call("add_to_list", json!({"list_id": list_id, "revision": list["revision"], "work_ids": ["no-such-work"]})).await;
+    let (missing, is_error) = server
+        .call(
+            "add_to_list",
+            json!({"list_id": list_id, "revision": list["revision"], "work_ids": ["no-such-work"]}),
+        )
+        .await;
     assert!(is_error, "{missing}");
 
     // Paging past the first 50 entries needs the integer cursor plus the first page's revision.
     let mut ids = Vec::new();
     for i in 0..55 {
-        ids.push(f.owner(Method::POST, "/works", Some(json!({"title": format!("Paging fixture {i:02}")}))).await["id"].clone());
+        ids.push(
+            f.owner(Method::POST, "/works", Some(json!({"title": format!("Paging fixture {i:02}")}))).await
+                ["id"]
+                .clone(),
+        );
     }
-    let long = server.ok("create_list", json!({"name": "Long list"})).await["list_id"].as_str().unwrap().to_owned();
+    let long =
+        server.ok("create_list", json!({"name": "Long list"})).await["list_id"].as_str().unwrap().to_owned();
     let mut revision = server.ok("get_list", json!({"list_id": long})).await["revision"].clone();
     for chunk in ids.chunks(30) {
         server.ok("add_to_list", json!({"list_id": long, "revision": revision, "work_ids": chunk})).await;
@@ -226,7 +287,8 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     assert!(next.is_i64(), "{first}");
     let (no_revision, is_error) = server.call("get_list", json!({"list_id": long, "cursor": next})).await;
     assert!(is_error, "{no_revision}");
-    let second = server.ok("get_list", json!({"list_id": long, "cursor": next, "revision": first["revision"]})).await;
+    let second =
+        server.ok("get_list", json!({"list_id": long, "cursor": next, "revision": first["revision"]})).await;
     assert!(second.to_string().contains("Paging fixture 54"), "{second}");
     assert!(!second.to_string().contains("Paging fixture 00"), "{second}");
 
@@ -238,18 +300,21 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     server.ok("list_plans", json!({})).await;
 
     // Organizing outside a managed folder is refused by Core; nothing on disk changes either way.
-    let (refused, is_error) = server.call("preview_organize", json!({"resource_id": game["id"], "destination": f.source})).await;
+    let (refused, is_error) =
+        server.call("preview_organize", json!({"resource_id": game["id"], "destination": f.source})).await;
     assert!(is_error, "{refused}");
     assert_eq!(walk(&f.source), files_before);
     let managed = f.source.parent().unwrap().join("managed");
     std::fs::create_dir(&managed).unwrap();
-    let preview = server.ok("preview_organize", json!({"resource_id": game["id"], "destination": managed})).await;
+    let preview =
+        server.ok("preview_organize", json!({"resource_id": game["id"], "destination": managed})).await;
     assert_eq!(preview["plan"]["file_count"], 1);
     assert!(preview["plan"]["moves"][0]["target"].as_str().unwrap().contains("Download edition"));
     assert_eq!(walk(&f.source), files_before, "a preview must not move files");
     assert!(walk(&managed).is_empty());
     // A retry (e.g. after a client-side timeout) reuses the ready plan instead of leaving a duplicate.
-    let again = server.ok("preview_organize", json!({"resource_id": game["id"], "destination": managed})).await;
+    let again =
+        server.ok("preview_organize", json!({"resource_id": game["id"], "destination": managed})).await;
     assert_eq!(again["plan"]["id"], preview["plan"]["id"]);
     let plans = server.ok("list_plans", json!({})).await;
     assert_eq!(plans["plans"].as_array().unwrap().len(), 1, "{plans}");
@@ -274,11 +339,17 @@ async fn requests_are_pinned_to_the_paired_collection() {
     let code = f.pairing_code().await;
     let session = galroon_mcp::client::redeem(&f.url, &code).await.unwrap();
     let token = session["token"].as_str().unwrap().to_owned();
-    let other = galroon_mcp::client::Core::new(f.url.clone(), token.clone(), Some("another-collection".into())).unwrap();
-    let error = galroon_mcp::tools::Tools::fixed(other).call("galroon_overview", &json!({})).await.unwrap_err();
+    let other =
+        galroon_mcp::client::Core::new(f.url.clone(), token.clone(), Some("another-collection".into()))
+            .unwrap();
+    let error =
+        galroon_mcp::tools::Tools::fixed(other).call("galroon_overview", &json!({})).await.unwrap_err();
     assert!(error.contains("different collection"), "{error}");
     let right = galroon_mcp::client::Core::new(f.url.clone(), token, None).unwrap();
-    assert_eq!(right.library().await.unwrap(), f.owner(Method::GET, "/context", None).await["library"]["id"].as_str().unwrap());
+    assert_eq!(
+        right.library().await.unwrap(),
+        f.owner(Method::GET, "/context", None).await["library"]["id"].as_str().unwrap()
+    );
 }
 
 fn walk(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {

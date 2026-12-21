@@ -38,8 +38,13 @@ pub struct Endpoint {
 
 /// Only plain loopback HTTP origins are accepted, mirroring the desktop pairing boundary.
 pub fn normalize_url(raw: &str) -> R<String> {
-    let rest = raw.trim().trim_end_matches('/').strip_prefix("http://").ok_or("Core address must start with http://")?;
-    let (host, port) = rest.rsplit_once(':').ok_or("Core address needs a port, e.g. http://127.0.0.1:51234")?;
+    let rest = raw
+        .trim()
+        .trim_end_matches('/')
+        .strip_prefix("http://")
+        .ok_or("Core address must start with http://")?;
+    let (host, port) =
+        rest.rsplit_once(':').ok_or("Core address needs a port, e.g. http://127.0.0.1:51234")?;
     if !matches!(host, "127.0.0.1" | "localhost") {
         return Err("Only loopback Core addresses (127.0.0.1) are allowed".into());
     }
@@ -92,7 +97,9 @@ pub fn active_collection(base: &Path) -> R<PathBuf> {
         return Err("Collection pointer is too large".into());
     }
     let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let dir = PathBuf::from(v["current"].as_str().ok_or("Invalid collection pointer")?).canonicalize().map_err(|e| e.to_string())?;
+    let dir = PathBuf::from(v["current"].as_str().ok_or("Invalid collection pointer")?)
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
     if !dir.starts_with(base.canonicalize().map_err(|e| e.to_string())?) {
         return Err("Collection pointer is outside its local data directory".into());
     }
@@ -118,8 +125,20 @@ pub async fn endpoint(explicit: Option<&str>) -> R<Endpoint> {
 
 /// Resolve either an explicit/env/saved LAN or loopback endpoint, or discover the local Core on Windows.
 pub async fn resolve_endpoint(options: &Options, saved: Option<&Credential>) -> R<Endpoint> {
-    let explicit_url = options.url.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| non_empty_env("GALROON_URL"));
-    let explicit_fp = options.fingerprint.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| non_empty_env("GALROON_FINGERPRINT"));
+    let explicit_url = options
+        .url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| non_empty_env("GALROON_URL"));
+    let explicit_fp = options
+        .fingerprint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| non_empty_env("GALROON_FINGERPRINT"));
     let raw_url = explicit_url.or_else(|| saved.and_then(|c| c.url.clone()).filter(|s| !s.trim().is_empty()));
     if let Some(raw_url) = raw_url {
         // Only inherit a saved SPKI pin when the URL matches the saved endpoint.
@@ -142,7 +161,9 @@ pub async fn resolve_endpoint(options: &Options, saved: Option<&Credential>) -> 
 async fn discover() -> R<Endpoint> {
     let base = desktop_base().ok_or("LOCALAPPDATA is not set")?;
     let dir = active_collection(&base)?;
-    let exe = core_exe()?.canonicalize().map_err(|_| "galroon-core.exe was not found next to galroon-mcp.exe; set GALROON_CORE_EXE".to_string())?;
+    let exe = core_exe()?.canonicalize().map_err(|_| {
+        "galroon-core.exe was not found next to galroon-mcp.exe; set GALROON_CORE_EXE".to_string()
+    })?;
     // Connect only; never launch Core from an MCP client.
     let session = galroon_core::local_core::request(&dir, &exe, "session")
         .await
@@ -175,8 +196,20 @@ pub fn load_credential() -> R<Credential> {
 }
 
 pub fn load_credential_with(options: &Options) -> R<Credential> {
-    let library_override = options.library_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| non_empty_env("GALROON_LIBRARY"));
-    let device_override = options.device_id.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| non_empty_env("GALROON_DEVICE"));
+    let library_override = options
+        .library_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| non_empty_env("GALROON_LIBRARY"));
+    let device_override = options
+        .device_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| non_empty_env("GALROON_DEVICE"));
     if let Some(token) = options.token.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         return Ok(Credential {
             token: token.to_owned(),
@@ -189,7 +222,11 @@ pub fn load_credential_with(options: &Options) -> R<Credential> {
         });
     }
     if let Some(var) = options.token_env.as_deref() {
-        let token = std::env::var(var).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).ok_or_else(|| format!("Token environment variable {var} is not set or empty"))?;
+        let token = std::env::var(var)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("Token environment variable {var} is not set or empty"))?;
         return Ok(Credential {
             token,
             library_id: library_override.unwrap_or_default(),
@@ -213,7 +250,8 @@ pub fn load_credential_with(options: &Options) -> R<Credential> {
     }
     let path = credential_path()?;
     let bytes = std::fs::read(&path).map_err(|_| format!("Not paired yet. Create a pairing code in Galroon (Settings > Access) and run: galroon-mcp pair <CODE>  [{}]", path.display()))?;
-    let mut credential: Credential = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid credential file {}: {e}", path.display()))?;
+    let mut credential: Credential = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Invalid credential file {}: {e}", path.display()))?;
     if let Some(lib) = library_override {
         credential.library_id = lib;
     }
@@ -241,7 +279,12 @@ pub fn save_credential(credential: &Credential) -> R<PathBuf> {
 fn write_private(path: &Path, bytes: &[u8]) -> R<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).map_err(|e| e.to_string())?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| e.to_string())?;
     file.write_all(bytes).and_then(|_| file.sync_all()).map_err(|e| e.to_string())
 }
 
@@ -249,7 +292,8 @@ fn write_private(path: &Path, bytes: &[u8]) -> R<()> {
 #[cfg(not(unix))]
 fn write_private(path: &Path, bytes: &[u8]) -> R<()> {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| e.to_string())?;
+    let mut file =
+        std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| e.to_string())?;
     file.write_all(bytes).and_then(|_| file.sync_all()).map_err(|e| e.to_string())
 }
 
@@ -261,7 +305,14 @@ mod tests {
     fn only_loopback_addresses_are_accepted() {
         assert_eq!(normalize_url("http://localhost:4000/").unwrap(), "http://127.0.0.1:4000");
         assert_eq!(normalize_url(" http://127.0.0.1:51234 ").unwrap(), "http://127.0.0.1:51234");
-        for bad in ["https://127.0.0.1:1", "http://192.168.1.2:80", "http://127.0.0.1", "http://127.0.0.1:0", "http://user@127.0.0.1:80", "http://127.0.0.1:80/api"] {
+        for bad in [
+            "https://127.0.0.1:1",
+            "http://192.168.1.2:80",
+            "http://127.0.0.1",
+            "http://127.0.0.1:0",
+            "http://user@127.0.0.1:80",
+            "http://127.0.0.1:80/api",
+        ] {
             assert!(normalize_url(bad).is_err(), "{bad}");
         }
     }
@@ -269,19 +320,36 @@ mod tests {
     #[test]
     fn lan_endpoints_require_https_private_host_and_valid_spki_pin() {
         let fp = galroon_core::lan_tls::format_spki_fingerprint(&[7u8; 32]);
-        assert_eq!(normalize_endpoint("https://192.168.50.154:14831/", Some(&fp)).unwrap(), ("https://192.168.50.154:14831".into(), Some(fp.clone())));
-        assert_eq!(normalize_endpoint("https://nas.local:14830", Some(&fp)).unwrap(), ("https://nas.local:14830".into(), Some(fp.clone())));
-        assert_eq!(normalize_endpoint("https://[fd00::1]:14830", Some(&fp)).unwrap(), ("https://[fd00::1]:14830".into(), Some(fp.clone())));
+        assert_eq!(
+            normalize_endpoint("https://192.168.50.154:14831/", Some(&fp)).unwrap(),
+            ("https://192.168.50.154:14831".into(), Some(fp.clone()))
+        );
+        assert_eq!(
+            normalize_endpoint("https://nas.local:14830", Some(&fp)).unwrap(),
+            ("https://nas.local:14830".into(), Some(fp.clone()))
+        );
+        assert_eq!(
+            normalize_endpoint("https://[fd00::1]:14830", Some(&fp)).unwrap(),
+            ("https://[fd00::1]:14830".into(), Some(fp.clone()))
+        );
         // HTTPS without pin or with invalid pin is rejected.
         assert!(normalize_endpoint("https://192.168.50.154:14831", None).is_err());
         assert!(normalize_endpoint("https://192.168.50.154:14831", Some("invalid")).is_err());
         // Public/loopback IP literals and paths/credentials are rejected for LAN HTTPS.
-        for bad in ["https://8.8.8.8:14830", "https://127.0.0.1:14830", "https://user@192.168.50.154:14830", "https://192.168.50.154:14830/api"] {
+        for bad in [
+            "https://8.8.8.8:14830",
+            "https://127.0.0.1:14830",
+            "https://user@192.168.50.154:14830",
+            "https://192.168.50.154:14830/api",
+        ] {
             assert!(normalize_endpoint(bad, Some(&fp)).is_err(), "{bad}");
         }
         // Loopback HTTP must reject SPKI pin and accept plain loopback without pin.
         assert!(normalize_endpoint("http://127.0.0.1:51234", Some(&fp)).is_err());
-        assert_eq!(normalize_endpoint("http://127.0.0.1:51234", None).unwrap(), ("http://127.0.0.1:51234".into(), None));
+        assert_eq!(
+            normalize_endpoint("http://127.0.0.1:51234", None).unwrap(),
+            ("http://127.0.0.1:51234".into(), None)
+        );
     }
 
     #[test]
@@ -291,9 +359,14 @@ mod tests {
         std::fs::create_dir_all(base.join("collections/a")).unwrap();
         assert_eq!(active_collection(&base).unwrap(), base);
         let inside = base.join("collections/a").canonicalize().unwrap();
-        std::fs::write(base.join("active-library.json"), serde_json::json!({"current": inside}).to_string()).unwrap();
+        std::fs::write(base.join("active-library.json"), serde_json::json!({"current": inside}).to_string())
+            .unwrap();
         assert_eq!(active_collection(&base).unwrap(), inside);
-        std::fs::write(base.join("active-library.json"), serde_json::json!({"current": t.path()}).to_string()).unwrap();
+        std::fs::write(
+            base.join("active-library.json"),
+            serde_json::json!({"current": t.path()}).to_string(),
+        )
+        .unwrap();
         assert!(active_collection(&base).is_err());
     }
 }

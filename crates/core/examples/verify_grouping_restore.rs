@@ -1,29 +1,73 @@
 //! Installed HTTP merge/split private-data preservation; generated metadata only.
-use galroon_core::{backup,db,local_core::{self,Session},plans};
-use serde_json::{json,Value};
-use std::{fs,path::PathBuf,time::Duration};
-async fn request(s:&Session,path:&str,body:Option<Value>)->(u16,Value) {
-    let c=reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build().unwrap();let url=format!("{}/api{path}",s.url);
-    let req=if let Some(body)=body {c.post(url).json(&body)} else {c.get(url)};
-    let r=req.bearer_auth(&s.token).send().await.unwrap();let status=r.status().as_u16();let text=r.text().await.unwrap();
-    (status,serde_json::from_str(&text).unwrap_or(json!({"text":text})))
+use galroon_core::{
+    backup, db,
+    local_core::{self, Session},
+    plans,
+};
+use serde_json::{json, Value};
+use std::{fs, path::PathBuf, time::Duration};
+async fn request(s: &Session, path: &str, body: Option<Value>) -> (u16, Value) {
+    let c = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build().unwrap();
+    let url = format!("{}/api{path}", s.url);
+    let req = if let Some(body) = body { c.post(url).json(&body) } else { c.get(url) };
+    let r = req.bearer_auth(&s.token).send().await.unwrap();
+    let status = r.status().as_u16();
+    let text = r.text().await.unwrap();
+    (status, serde_json::from_str(&text).unwrap_or(json!({"text":text})))
 }
-async fn api(s:&Session,path:&str,body:Option<Value>)->Value {let (status,v)=request(s,path,body).await;assert!((200..300).contains(&status),"{path}: {status}: {v}");v}
-async fn le(s:&Session,revision:i64,action:Value)->Value {api(s,"/lists/l",Some(json!({"revision":revision,"request_id":format!("list-{revision}"),"edit":action}))).await}
-fn choices(preview:&Value,follow:&str)->Value {
-    let choices=|key:&str|{let ids:std::collections::BTreeSet<_>=preview[key].as_array().unwrap().iter().map(|v|v["id"].as_str().unwrap()).collect();ids.into_iter().map(|id|json!({"id":id,"follow":follow})).collect::<Vec<_>>()};
+async fn api(s: &Session, path: &str, body: Option<Value>) -> Value {
+    let (status, v) = request(s, path, body).await;
+    assert!((200..300).contains(&status), "{path}: {status}: {v}");
+    v
+}
+async fn le(s: &Session, revision: i64, action: Value) -> Value {
+    api(
+        s,
+        "/lists/l",
+        Some(json!({"revision":revision,"request_id":format!("list-{revision}"),"edit":action})),
+    )
+    .await
+}
+fn choices(preview: &Value, follow: &str) -> Value {
+    let choices = |key: &str| {
+        let ids: std::collections::BTreeSet<_> =
+            preview[key].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
+        ids.into_iter().map(|id| json!({"id":id,"follow":follow})).collect::<Vec<_>>()
+    };
     json!({"digest":preview["digest"],"tags":choices("tags"),"entries":choices("entries")})
 }
-#[tokio::main] async fn main() {
-    let args:Vec<_>=std::env::args().collect();let out=PathBuf::from(&args[1]);let exe=PathBuf::from(&args[2]).canonicalize().unwrap();assert!(!out.exists());fs::create_dir_all(&out).unwrap();let out=out.canonicalize().unwrap();let mut cases=vec![];
-    for follow in ["original","new","both"] {
-        let folder=out.join(follow);fs::create_dir(&folder).unwrap();let state=folder.join("state");let restored=folder.join("restored");let generated=folder.join("generated-empty-source");fs::create_dir(&generated).unwrap();
-        {let d=db::open(&state.join("library.sqlite")).unwrap();let c=d.lock().unwrap();
-            c.execute("INSERT INTO roots(id,path,label) VALUES('r',?1,'Generated empty source')",[generated.to_str().unwrap()]).unwrap();
+#[tokio::main]
+async fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let out = PathBuf::from(&args[1]);
+    let exe = PathBuf::from(&args[2]).canonicalize().unwrap();
+    assert!(!out.exists());
+    fs::create_dir_all(&out).unwrap();
+    let out = out.canonicalize().unwrap();
+    let mut cases = vec![];
+    for follow in ["original", "new", "both"] {
+        let folder = out.join(follow);
+        fs::create_dir(&folder).unwrap();
+        let state = folder.join("state");
+        let restored = folder.join("restored");
+        let generated = folder.join("generated-empty-source");
+        fs::create_dir(&generated).unwrap();
+        {
+            let d = db::open(&state.join("library.sqlite")).unwrap();
+            let c = d.lock().unwrap();
+            c.execute(
+                "INSERT INTO roots(id,path,label) VALUES('r',?1,'Generated empty source')",
+                [generated.to_str().unwrap()],
+            )
+            .unwrap();
             c.execute_batch("INSERT INTO works(id,title,original_title,notes) VALUES('a','Generated A','Generated A','Private work A'),('b','Generated B','Generated B','Private work B'); INSERT INTO releases(id,label) VALUES('ra','Generated edition A'),('rb','Generated edition B'); INSERT INTO work_releases VALUES('a','ra'),('b','rb'); INSERT INTO resources(id,root_id,relative_path,title,kind,work_id) VALUES('x','r','empty','Generated resource','archive','a'); INSERT INTO resource_bindings(resource_id,work_id,release_id,role) VALUES('x','a','ra','main');").unwrap();
             c.execute("INSERT INTO source_watch(root_id,path,enabled,status) SELECT id,path,0,'disabled' FROM roots",[]).unwrap();
         }
-        let s=local_core::connect_or_start(state.clone(),exe.clone()).await.unwrap();let ss=state.clone();let rr=restored.clone();let ee=exe.clone();let ff=folder.clone();
+        let s = local_core::connect_or_start(state.clone(), exe.clone()).await.unwrap();
+        let ss = state.clone();
+        let rr = restored.clone();
+        let ee = exe.clone();
+        let ff = folder.clone();
         let outcome=tokio::spawn(async move {
             let tag=api(&s,"/custom-tags",Some(json!({"name":"Private grouping","work_ids":["a"]}))).await;let tid=tag["id"].clone();
             le(&s,0,json!({"action":"create","name":"Private variants"})).await;
@@ -54,7 +98,11 @@ fn choices(preview:&Value,follow:&str)->Value {
             fs::write(ff.join("merged-list.json"),serde_json::to_vec_pretty(&merged).unwrap()).unwrap();fs::write(ff.join("split-list.json"),serde_json::to_vec_pretty(&after).unwrap()).unwrap();
             json!({"follow":follow,"merge_two_notes_and_preferences_retained":true,"exact_list_after_restore":true,"stale_split_preview_rejected_without_new_work":true,"reviewed_inheritance":true,"restart_exact":true,"files":0,"file_operations":0,"backup_sha256":manifest.sha256})
         }).await;
-        let _=local_core::request(&state,&exe,"stop").await;let _=local_core::request(&restored,&exe,"stop").await;cases.push(outcome.expect("Grouping failed; stop attempted"));
+        let _ = local_core::request(&state, &exe, "stop").await;
+        let _ = local_core::request(&restored, &exe, "stop").await;
+        cases.push(outcome.expect("Grouping failed; stop attempted"));
     }
-    let report=json!({"schema":db::SCHEMA_VERSION,"core_sha256":plans::hash(&exe).unwrap().1,"separate_installed_core_http":true,"cases":cases,"native_ui":false,"full_mvp":false});fs::write(out.join("report.json"),serde_json::to_vec_pretty(&report).unwrap()).unwrap();println!("{report}");
+    let report = json!({"schema":db::SCHEMA_VERSION,"core_sha256":plans::hash(&exe).unwrap().1,"separate_installed_core_http":true,"cases":cases,"native_ui":false,"full_mvp":false});
+    fs::write(out.join("report.json"), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    println!("{report}");
 }

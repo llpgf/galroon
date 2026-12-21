@@ -36,7 +36,11 @@ fn parse_args(raw: Vec<String>) -> Result<(Vec<String>, config::Options, bool), 
             _ => (arg, None),
         };
         let mut take_val = |name: &str| -> Result<String, String> {
-            inline.clone().or_else(|| iter.next()).filter(|s| !s.is_empty()).ok_or_else(|| format!("Missing value for {name}\n\n{USAGE}"))
+            inline
+                .clone()
+                .or_else(|| iter.next())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| format!("Missing value for {name}\n\n{USAGE}"))
         };
         match flag.as_str() {
             "--url" => options.url = Some(take_val("--url")?),
@@ -79,7 +83,8 @@ async fn read_token_line<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> 
 
 #[tokio::main]
 async fn main() {
-    let (positional, mut options, token_stdin) = parse_args(std::env::args().skip(1).collect()).unwrap_or_else(|e| fail(e));
+    let (positional, mut options, token_stdin) =
+        parse_args(std::env::args().skip(1).collect()).unwrap_or_else(|e| fail(e));
     match positional.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] | ["serve"] => {
             let mut input = tokio::io::BufReader::new(tokio::io::stdin());
@@ -108,20 +113,32 @@ async fn main() {
             let endpoint = config::resolve_endpoint(&options, None).await.unwrap_or_else(|e| fail(e));
             let (session, core, saved_url, saved_fp) = match &endpoint.fingerprint {
                 Some(fp) => {
-                    let session = client::redeem_lan(&endpoint.url, fp, &code).await.unwrap_or_else(|e| fail(e));
-                    let token = session["token"].as_str().unwrap_or_else(|| fail("Core did not return a credential")).to_owned();
-                    let core = client::Core::new_lan(endpoint.url.clone(), fp, token, None, None).unwrap_or_else(|e| fail(e));
+                    let session =
+                        client::redeem_lan(&endpoint.url, fp, &code).await.unwrap_or_else(|e| fail(e));
+                    let token = session["token"]
+                        .as_str()
+                        .unwrap_or_else(|| fail("Core did not return a credential"))
+                        .to_owned();
+                    let core = client::Core::new_lan(endpoint.url.clone(), fp, token, None, None)
+                        .unwrap_or_else(|e| fail(e));
                     (session, core, Some(endpoint.url.clone()), Some(fp.clone()))
                 }
                 None => {
                     let session = client::redeem(&endpoint.url, &code).await.unwrap_or_else(|e| fail(e));
-                    let token = session["token"].as_str().unwrap_or_else(|| fail("Core did not return a credential")).to_owned();
-                    let core = client::Core::new(endpoint.url.clone(), token, None).unwrap_or_else(|e| fail(e));
+                    let token = session["token"]
+                        .as_str()
+                        .unwrap_or_else(|| fail("Core did not return a credential"))
+                        .to_owned();
+                    let core =
+                        client::Core::new(endpoint.url.clone(), token, None).unwrap_or_else(|e| fail(e));
                     (session, core, None, None)
                 }
             };
             let (library_id, device_id) = core.identity().await.unwrap_or_else(|e| fail(e));
-            let token = session["token"].as_str().unwrap_or_else(|| fail("Core did not return a credential")).to_owned();
+            let token = session["token"]
+                .as_str()
+                .unwrap_or_else(|| fail("Core did not return a credential"))
+                .to_owned();
             let credential = config::Credential {
                 token,
                 library_id,
@@ -132,7 +149,11 @@ async fn main() {
                 device_id: if saved_url.is_some() { device_id } else { None },
             };
             let path = config::save_credential(&credential).unwrap_or_else(|e| fail(e));
-            eprintln!("Paired with collection {}. Credential saved to {}", credential.library_id, path.display());
+            eprintln!(
+                "Paired with collection {}. Credential saved to {}",
+                credential.library_id,
+                path.display()
+            );
             eprintln!("It can be revoked any time in Galroon > Settings > Access.");
         }
         ["check"] => {

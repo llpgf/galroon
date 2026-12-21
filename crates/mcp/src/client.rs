@@ -75,7 +75,12 @@ impl Core {
         Self::new_with_device(base, token, library_id, None)
     }
 
-    pub fn new_with_device(base: String, token: String, library_id: Option<String>, device_id: Option<String>) -> R<Self> {
+    pub fn new_with_device(
+        base: String,
+        token: String,
+        library_id: Option<String>,
+        device_id: Option<String>,
+    ) -> R<Self> {
         Ok(Self {
             http: http()?,
             base,
@@ -87,7 +92,13 @@ impl Core {
     }
 
     /// Connect to a remote LAN HTTPS Core using strict SPKI certificate pinning.
-    pub fn new_lan(base: String, fingerprint: &str, token: String, library_id: Option<String>, device_id: Option<String>) -> R<Self> {
+    pub fn new_lan(
+        base: String,
+        fingerprint: &str,
+        token: String,
+        library_id: Option<String>,
+        device_id: Option<String>,
+    ) -> R<Self> {
         let base = config::normalize_lan_url(&base)?;
         let fp = galroon_core::lan_client::decode_fingerprint(fingerprint.trim())?;
         let http = galroon_core::lan_client::pinned_client(fp)?;
@@ -101,12 +112,29 @@ impl Core {
         })
     }
 
-    pub async fn request(&self, method: Method, path: &str, query: &[(&str, String)], body: Option<&Value>) -> R<Value> {
+    pub async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<&Value>,
+    ) -> R<Value> {
         self.request_within(method, path, query, body, None).await
     }
 
-    async fn request_within(&self, method: Method, path: &str, query: &[(&str, String)], body: Option<&Value>, timeout: Option<Duration>) -> R<Value> {
-        let mut request = self.http.request(method, format!("{}/api{}", self.base, path)).bearer_auth(&self.token).query(query);
+    async fn request_within(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, String)],
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+    ) -> R<Value> {
+        let mut request = self
+            .http
+            .request(method, format!("{}/api{}", self.base, path))
+            .bearer_auth(&self.token)
+            .query(query);
         if self.lan {
             request = request.header(header::ORIGIN, &self.base);
         }
@@ -152,8 +180,10 @@ impl Core {
             request = request.header("x-galroon-device", id);
         }
         let response = request.send().await.map_err(|e| transport_error(&self.base, e))?;
-        let library = response.headers().get("x-galroon-library").and_then(|v| v.to_str().ok()).map(str::to_owned);
-        let device = response.headers().get("x-galroon-device").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let library =
+            response.headers().get("x-galroon-library").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let device =
+            response.headers().get("x-galroon-device").and_then(|v| v.to_str().ok()).map(str::to_owned);
         decode(response).await?;
         Ok((library.ok_or_else(|| "Core did not report its collection identity".to_string())?, device))
     }
@@ -182,7 +212,8 @@ pub async fn redeem_lan(base: &str, fingerprint: &str, code: &str) -> R<Value> {
     let fp = galroon_core::lan_client::decode_fingerprint(fingerprint.trim())?;
     let client = galroon_core::lan_client::pinned_client(fp)?;
     // Verify the TLS SPKI pin via /api/health before sending the pairing code.
-    let health = client.get(format!("{base}/api/health")).send().await.map_err(|e| transport_error(&base, e))?;
+    let health =
+        client.get(format!("{base}/api/health")).send().await.map_err(|e| transport_error(&base, e))?;
     decode(health).await?;
     let response = client
         .post(format!("{base}/api/access/pair"))
