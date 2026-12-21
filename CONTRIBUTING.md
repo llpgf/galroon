@@ -14,6 +14,10 @@ Choose checks for the affected behavior. The Core examples under `crates/core/ex
 
 Frontend code lives under `src/`, Core logic under `crates/core/src/`, and native Windows integration under `apps/desktop/src-tauri/src/`. Keep related tests near their implementation. [Architecture](docs/development/ARCHITECTURE.md) describes the boundaries.
 
+## Formatting
+
+`npm run format` formats everything: Rust with rustfmt (`rustfmt.toml`), TypeScript, CSS and JSON with Biome (`biome.json`). CI rejects unformatted files. The one-time reformat is listed in `.git-blame-ignore-revs`; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so blame skips it.
+
 ## Preparing changes
 
 Run `python scripts/check_repository.py` to check the upload candidate, local document links and Tauri resource paths. Review `git status --short` and the actual staged diff before committing. The checker uses tracked and non-ignored paths; it does not stage files, publish anything or guarantee that every possible secret can be detected.
