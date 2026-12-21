@@ -1859,15 +1859,13 @@ const en = {
 export function resolveLanguage(value: string) {
   return value.toLowerCase().startsWith('zh') ? 'zh-TW' : 'en';
 }
-void i18n
-  .use(initReactI18next)
-  .init({
-    resources: { en: { translation: en }, 'zh-TW': { translation: zhTW } },
-    fallbackLng: 'en',
-    supportedLngs: ['en', 'zh-TW'],
-    lng: resolveLanguage(localStorage.getItem('galroon.language') || navigator.language),
-    interpolation: { escapeValue: false },
-  });
+void i18n.use(initReactI18next).init({
+  resources: { en: { translation: en }, 'zh-TW': { translation: zhTW } },
+  fallbackLng: 'en',
+  supportedLngs: ['en', 'zh-TW'],
+  lng: resolveLanguage(localStorage.getItem('galroon.language') || navigator.language),
+  interpolation: { escapeValue: false },
+});
 document.documentElement.lang = i18n.language;
 i18n.on('languageChanged', language => {
   document.documentElement.lang = language;

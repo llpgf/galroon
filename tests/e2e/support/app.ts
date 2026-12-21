@@ -72,11 +72,9 @@ export async function openMatcher(page: Page, text: string) {
 
 /** Collection card for a work, located by its accessible "open" label (display title). */
 export function card(page: Page, work: { title: string }) {
-  return page
-    .locator('.book-grid .book')
-    .filter({
-      has: page.getByRole('button', { name: T('openWorkNamed', { name: work.title }), exact: true }),
-    });
+  return page.locator('.book-grid .book').filter({
+    has: page.getByRole('button', { name: T('openWorkNamed', { name: work.title }), exact: true }),
+  });
 }
 
 export async function searchCollection(page: Page, text: string) {

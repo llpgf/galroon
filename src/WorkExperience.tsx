@@ -161,12 +161,10 @@ export function WorkExperience({
     return true;
   });
   const jump = (id: string) =>
-    container.current
-      ?.querySelector<HTMLElement>('#' + id)
-      ?.scrollIntoView({
-        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: 'start',
-      });
+    container.current?.querySelector<HTMLElement>('#' + id)?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    });
   // Works without a VNDB link have no credits to explore, so one notice replaces three empty sections.
   const local = !work.vndb_id;
   const role = (p: Person) => t('staff_' + p.role, { defaultValue: p.role || t('staffCredit') });

@@ -85,13 +85,11 @@ it('uses native Blob consumption for known lengths and enforces declared and rec
   for (const length of ['1', String(16 * 1024 * 1024 + 1)]) {
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(new Uint8Array(16 * 1024 * 1024 + 1), {
-            headers: { 'content-type': 'image/png', 'content-length': length },
-          }),
-        ),
+      vi.fn().mockResolvedValue(
+        new Response(new Uint8Array(16 * 1024 * 1024 + 1), {
+          headers: { 'content-type': 'image/png', 'content-length': length },
+        }),
+      ),
     );
     await expect(artworkBlob(url, new AbortController().signal)).rejects.toThrow(
       'Artwork exceeds size limit',
@@ -102,16 +100,14 @@ it('uses native Blob consumption for known lengths and enforces declared and rec
 it('stops invalid credentials from triggering more artwork requests until a new session is supplied', async () => {
   const { RepairRequiredError } = await import('./api');
   const { clientArtworkGeneration } = await import('./clientArtworkCache');
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() =>
-      Promise.resolve(
-        new Response('{"code":"credential_invalid"}', {
-          status: 401,
-          headers: { 'content-type': 'application/json' },
-        }),
-      ),
-    );
+  const fetcher = vi.fn().mockImplementation(() =>
+    Promise.resolve(
+      new Response('{"code":"credential_invalid"}', {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  );
   vi.stubGlobal('fetch', fetcher);
   await expect(artworkBlob(url, new AbortController().signal)).rejects.toBeInstanceOf(RepairRequiredError);
   const generation = clientArtworkGeneration();
