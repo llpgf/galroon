@@ -1,0 +1,66 @@
+name: UI
+
+on:
+  pull_request:
+  push:
+    branches: ['lab/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Drives the built front end against a real Core with a fictional collection and keeps a picture of every screen.
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        id: core
+        with:
+          path: ui-core
+          key: ui-core-${{ runner.os }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml') }}
+      - if: steps.core.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.core.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.core.outputs.cache-hit != 'true'
+        run: cargo build --release -p galroon-core --example ui_core && mkdir -p ui-core && cp target/release/examples/ui_core ui-core/
+      - run: npm ci
+      - run: npx vite build
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
+      - run: npx playwright test -c playwright.ui.config.ts
+        env:
+          GALROON_UI_CORE: ${{ github.workspace }}/ui-core/ui_core
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: test-output/ui
+          retention-days: 14
+
+  # For lab/* branches the pictures are also kept on an orphan shots/* branch, so they can be compared and linked.
+  publish:
+    if: always() && github.event_name == 'push'
+    needs: screens
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: screens
+          path: shots
+      - run: |
+          cd shots && git init -q -b shots && git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Screens of ${GITHUB_REF_NAME} at ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/shots/${GITHUB_REF_NAME#lab/}"
+        env:
+          TOKEN: ${{ github.token }}

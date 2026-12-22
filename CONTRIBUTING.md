@@ -23,3 +23,14 @@ Frontend code lives under `src/`, Core logic under `crates/core/src/`, and nativ
 Run `python scripts/check_repository.py` to check the upload candidate, local document links and Tauri resource paths. Review `git status --short` and the actual staged diff before committing. The checker uses tracked and non-ignored paths; it does not stage files, publish anything or guarantee that every possible secret can be detected.
 
 No remote, release publication or license selection is performed by the local preparation scripts. Do not commit databases, game files, sessions, `.env` values, installers or local acceptance archives.
+
+## Seeing the interface
+
+`tests/ui` holds a fictional collection (invented works, drawn covers, an offline stand-in for VNDB) and photographs every screen of it:
+
+```bash
+cargo build --release -p galroon-core --example ui_core
+npx vite build && npx playwright test -c playwright.ui.config.ts
+```
+
+Pictures land in `test-output/ui`. The `UI` workflow does the same for every pull request and keeps them as the `screens` artifact; pushes to a `lab/*` branch also keep them on `shots/*`. Add a new screen or state to `tests/ui/screens.ts` when you add one to the app.
