@@ -83,7 +83,7 @@ pub(crate) async fn load_entity(a: &App, kind: &str, id: &str) -> Result<Value, 
     if let Some(error) = error {
         return Err(error);
     }
-    values.pop().ok_or_else(|| "VNDB entry not found".into())
+    values.pop().ok_or_else(|| crate::say::VNDB_ENTRY_NOT_FOUND.into())
 }
 fn entity_fields(kind: &str) -> (&'static str, &'static str) {
     match kind {
@@ -197,14 +197,17 @@ async fn entity(a: &App, kind: &str, id: &str, refresh: bool, gate: &mut i64) ->
         gate,
     )
     .await?;
-    let profile =
-        response["results"].as_array().and_then(|v| v.first()).ok_or("VNDB entry not found")?.clone();
+    let profile = response["results"]
+        .as_array()
+        .and_then(|v| v.first())
+        .ok_or(crate::say::VNDB_ENTRY_NOT_FOUND)?
+        .clone();
     save(a, &profile_key, &json!({"profile":profile,"fetched_at":crate::db::now()}))?;
     Ok(profile)
 }
 pub(crate) async fn query(endpoint: &str, body: Value, cooldown: &mut i64) -> Result<Value, String> {
     if *cooldown > crate::db::now() {
-        return Err("VNDB is cooling down. Try again in a few minutes.".into());
+        return Err(crate::say::VNDB_COOLING_DOWN.into());
     }
     crate::vndb_rate::wait(std::time::Duration::from_millis(1600)).await;
     let response = reqwest::Client::new()
@@ -216,7 +219,7 @@ pub(crate) async fn query(endpoint: &str, body: Value, cooldown: &mut i64) -> Re
         .map_err(|e| e.to_string())?;
     if !response.status().is_success() {
         *cooldown = crate::db::now() + if response.status().as_u16() == 429 { 300 } else { 30 };
-        return Err(format!("VNDB returned {}. Try again later.", response.status()));
+        return Err(crate::say::VNDB_REFUSED.with(&[("status", &response.status())]));
     }
     response.json().await.map_err(|e| e.to_string())
 }
@@ -262,7 +265,7 @@ pub(crate) async fn load(a: &App, kind: &str, id: &str, page: u32, refresh: bool
     let result=async {
         let mut value=if kind=="work" {
             let vn=query("vn",json!({"filters":["id","=",id],"fields":WORK_FIELDS,"results":1}),&mut gate).await?;
-            let vn=vn["results"].as_array().and_then(|v|v.first()).ok_or("VNDB work not found")?.clone();
+            let vn=vn["results"].as_array().and_then(|v|v.first()).ok_or(crate::say::VNDB_WORK_NOT_FOUND)?.clone();
             let mut characters=Vec::new();let mut more=false;let mut warning=None;
             for p in 1..=10 {
                 let response=match query("character",json!({"filters":["vn","=",["id","=",id]],"fields":CHARACTER_FIELDS,"results":100,"page":p}),&mut gate).await {Ok(value)=>value,Err(error)=>{warning=Some(error);break;}};
@@ -313,7 +316,7 @@ pub async fn work(
         return Ok(Json(json!({"vn":null,"characters":[],"more":false,"local":true})));
     };
     if !valid_id(&vndb, 'v') {
-        return Err(ApiError("Invalid VNDB work ID".into()));
+        return Err(ApiError(crate::say::VNDB_WORK_ID_INVALID.into()));
     }
     let mut value = load(&a, "work", &vndb, 1, page.refresh).await?;
     let c = a.db.read();
@@ -329,7 +332,7 @@ pub async fn reference_work(
 ) -> Result<Json<Value>, ApiError> {
     crate::auth(&a, &h)?;
     if !valid_id(&id, 'v') {
-        return Err(ApiError("Invalid VNDB work ID".into()));
+        return Err(ApiError(crate::say::VNDB_WORK_ID_INVALID.into()));
     }
     let mut value = load(&a, "work", &id, 1, page.refresh).await?;
     let c = a.db.read();

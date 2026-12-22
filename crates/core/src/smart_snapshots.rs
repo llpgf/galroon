@@ -26,7 +26,7 @@ fn require_cached(c: &Connection, id: &str) -> R<()> {
         |r| r.get(0),
     )?;
     if expired {
-        return Err(ApiError("Snapshot expired. Reload the smart list to review current results.".into()));
+        return Err(ApiError(crate::say::SNAPSHOT_EXPIRED.into()));
     }
     Ok(())
 }
@@ -70,7 +70,7 @@ pub(crate) fn evaluate_scope(
     }
     crate::smart_rules::validate(&definition.rule).map_err(ApiError)?;
     if !crate::smart_lists::broken_dependencies(c, definition)?.is_empty() {
-        return Err(ApiError("Repair missing or deleted tag conditions before previewing".into()));
+        return Err(ApiError(crate::say::RULE_REPAIR_PREVIEW.into()));
     }
     let mut q = c.prepare("SELECT id,title FROM works WHERE merged_into IS NULL ORDER BY id LIMIT 100001")?;
     let locals = q
@@ -200,7 +200,7 @@ pub async fn preview(
         .get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
         .clone()
         .try_acquire_owned()
-        .map_err(|_| ApiError("Other previews are running. Retry in a moment.".into()))?;
+        .map_err(|_| ApiError(crate::say::PREVIEWS_BUSY.into()))?;
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let _guard = PreviewCancellation(cancelled.clone());
     let path = a.state_dir.join("library.sqlite");
@@ -315,12 +315,10 @@ pub(crate) fn build_using(
 
     let row = crate::smart_lists::read_one(c, list)?;
     if row["deleted"] == true || row["revision"].as_i64() != Some(input.revision) {
-        return Err(ApiError("Smart list changed. Reload before computing.".into()));
+        return Err(ApiError(crate::say::SMART_LIST_CHANGED_COMPUTE.into()));
     }
     if row["needs_repair"] == true {
-        return Err(ApiError(
-            "Repair tag dependencies before computing. Previous results are retained.".into(),
-        ));
+        return Err(ApiError(crate::say::RULE_REPAIR_COMPUTE.into()));
     }
     let definition: Definition =
         serde_json::from_value(row["definition"].clone()).map_err(|e| ApiError(e.to_string()))?;
@@ -368,7 +366,7 @@ pub fn convert(c: &Connection, list: &str, input: &Convert) -> R<Value> {
         || input.name.chars().count() > 80
         || input.name.chars().any(char::is_control)
     {
-        return Err(ApiError("Valid name and request ID required".into()));
+        return Err(ApiError(crate::say::LIST_NAME_AND_ID_REQUIRED.into()));
     }
     let digest = hex::encode(Sha256::digest(
         serde_json::to_vec(&("snapshot_to_manual", list, input)).map_err(|e| ApiError(e.to_string()))?,
@@ -394,7 +392,7 @@ pub fn convert(c: &Connection, list: &str, input: &Convert) -> R<Value> {
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     if total != input.expected_total || current["revision"].as_i64() != Some(revision) {
-        return Err(ApiError("Result scope changed. Review the snapshot again.".into()));
+        return Err(ApiError(crate::say::SCOPE_CHANGED.into()));
     }
     require_cached(c, &input.snapshot)?;
     let actual: i64 = c.query_row(
@@ -525,7 +523,7 @@ fn compute_unlocked(
         c.path().ok_or_else(|| ApiError("Catalog path unavailable".into()))?.to_owned()
     };
     let _claim = crate::smart_updates::claim(&catalog_path, id)
-        .ok_or_else(|| ApiError("This smart list is already computing. Retry when it finishes.".into()))?;
+        .ok_or_else(|| ApiError(crate::say::LIST_COMPUTING.into()))?;
     let (observed, roots) = {
         let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
         let revision: i64 = c.query_row("SELECT revision FROM smart_catalog_state", [], |r| r.get(0))?;
@@ -542,9 +540,7 @@ fn compute_unlocked(
         let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
         let current: i64 = c.query_row("SELECT revision FROM smart_catalog_state", [], |r| r.get(0))?;
         if current != observed {
-            return Err(ApiError(
-                "Collection changed during computation. Retry to use the latest data.".into(),
-            ));
+            return Err(ApiError(crate::say::COMPUTED_WHILE_CHANGING.into()));
         }
         crate::smart_updates::observe_roots(&c, &online).map_err(ApiError)?;
         c.query_row("SELECT revision FROM smart_catalog_state", [], |r| r.get::<_, i64>(0))?
@@ -557,13 +553,11 @@ fn compute_unlocked(
         let tx = read.transaction()?;
         let revision: i64 = tx.query_row("SELECT revision FROM smart_catalog_state", [], |r| r.get(0))?;
         if revision != expected {
-            return Err(ApiError(
-                "Collection changed during computation. Retry to use the latest data.".into(),
-            ));
+            return Err(ApiError(crate::say::COMPUTED_WHILE_CHANGING.into()));
         }
         let row = crate::smart_lists::read_one(&tx, id)?;
         if row["deleted"] == true || row["revision"].as_i64() != Some(input.revision) {
-            return Err(ApiError("Smart list changed. Reload before computing.".into()));
+            return Err(ApiError(crate::say::SMART_LIST_CHANGED_COMPUTE.into()));
         }
         let definition: Definition =
             serde_json::from_value(row["definition"].clone()).map_err(|e| ApiError(e.to_string()))?;
@@ -579,7 +573,7 @@ fn compute_unlocked(
     }
     let current: i64 = tx.query_row("SELECT revision FROM smart_catalog_state", [], |r| r.get(0))?;
     if current != revision {
-        return Err(ApiError("Collection changed during computation. Retry to use the latest data.".into()));
+        return Err(ApiError(crate::say::COMPUTED_WHILE_CHANGING.into()));
     }
     let now = crate::db::now();
     let snapshot = build_using(&tx, id, input, &online, cancelled, now, Some(prepared))?;
@@ -599,7 +593,7 @@ pub async fn refresh(
         .get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
         .clone()
         .try_acquire_owned()
-        .map_err(|_| ApiError("Other computations are running. Retry in a moment.".into()))?;
+        .map_err(|_| ApiError(crate::say::COMPUTATIONS_BUSY.into()))?;
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let _guard = PreviewCancellation(cancelled.clone());
     let snapshot = tokio::task::spawn_blocking(move || {
@@ -645,7 +639,7 @@ pub async fn read(
     crate::off_thread(move || {
         let c = db.lock_or_recover();
         if who.role == "web" && crate::smart_lists::read_one(&c, &id)?["deleted"] == true {
-            return Err(ApiError("Desktop access required".into()));
+            return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
         }
         Ok(Json(page(&c, &id, &q)?))
     })

@@ -27,7 +27,7 @@ fn sql<T>(r: rusqlite::Result<T>) -> R<T> {
 fn cookie_name(a: &App) -> String {
     format!("galroon_sid_{}", &hash(&a.state_dir.to_string_lossy())[..16])
 }
-pub(crate) const CREDENTIAL_INVALID: &str = "Credential is no longer valid. Pair again.";
+pub(crate) const CREDENTIAL_INVALID: &str = crate::say::CREDENTIAL_INVALID.text;
 const WEB_LIFETIME: i64 = 12 * 60 * 60;
 const OWNER_WEB_LIFETIME: i64 = 30 * 24 * 60 * 60;
 #[derive(Clone, Debug)]
@@ -99,13 +99,13 @@ fn configured(c: &Connection) -> R<bool> {
 fn name(value: &str) -> R<String> {
     let v = value.trim();
     if v.is_empty() || v.chars().count() > 80 || v.chars().any(char::is_control) {
-        return Err("Choose a device name between 1 and 80 characters".into());
+        return Err(crate::say::DEVICE_NAME_LENGTH.into());
     }
     Ok(v.into())
 }
 fn password_hash(password: &str) -> R<String> {
     if password.chars().count() < 12 || password.len() > 1024 {
-        return Err("Use a password of at least 12 characters and at most 1024 bytes".into());
+        return Err(crate::say::PASSWORD_LENGTH.into());
     }
     let salt = SaltString::encode_b64(uuid::Uuid::new_v4().as_bytes()).map_err(|e| e.to_string())?;
     Argon2::default()
@@ -117,14 +117,14 @@ pub fn setup(db: &Db, password: &str, replace: bool) -> R<()> {
     {
         let c = db.lock().map_err(|e| e.to_string())?;
         if configured(&c)? && !replace {
-            return Err("An owner is already configured".into());
+            return Err(crate::say::OWNER_EXISTS.into());
         }
     }
     let encoded = password_hash(password)?;
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = sql(c.transaction())?;
     if configured(&tx)? && !replace {
-        return Err("An owner is already configured".into());
+        return Err(crate::say::OWNER_EXISTS.into());
     }
     sql(tx.execute("INSERT INTO settings(key,value) VALUES('owner_password',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[encoded]))?;
     sql(tx.execute("UPDATE sessions SET revoked=1", []))?;
@@ -166,14 +166,14 @@ fn budget_from(c: &Connection, kind: &str, source: IpAddr) -> R<()> {
             .query_row("SELECT count FROM access_attempts WHERE kind=?1", [key], |r| r.get(0))
             .optional())?;
         if count.unwrap_or(0) >= *limit {
-            return Err("Too many attempts. Wait one minute and try again.".into());
+            return Err(crate::say::TOO_MANY_ATTEMPTS.into());
         }
         if count.is_none() && !key.ends_with(":global") {
             missing += 1;
         }
     }
     if !local && records + missing > SOURCE_RECORD_CAP {
-        return Err("Too many attempt sources. Wait one minute and try again.".into());
+        return Err(crate::say::TOO_MANY_SOURCES.into());
     }
     for (key, _) in keys {
         sql(c.execute("INSERT INTO access_attempts(kind,started,count) VALUES(?1,?2,1) ON CONFLICT(kind) DO UPDATE SET count=count+1",params![key,now]))?;
@@ -210,24 +210,24 @@ fn login_from(db: &Db, password: &str, device_name: &str, source: IpAddr) -> R<(
         let c = db.lock().map_err(|e| e.to_string())?;
         budget_from(&c, "login", source)?;
         if password.len() > 1024 {
-            return Err("Unable to sign in".into());
+            return Err(crate::say::SIGN_IN_FAILED.into());
         }
         sql(c
             .query_row("SELECT value FROM settings WHERE key='owner_password'", [], |r| r.get::<_, String>(0))
             .optional())?
-        .ok_or("Set up the owner in the local Windows app first")?
+        .ok_or(crate::say::OWNER_NOT_SET_UP)?
     };
     let valid = PasswordHash::new(&encoded)
         .ok()
         .is_some_and(|p| Argon2::default().verify_password(password.as_bytes(), &p).is_ok());
     if !valid {
-        return Err("Unable to sign in".into());
+        return Err(crate::say::SIGN_IN_FAILED.into());
     }
     let c = db.lock().map_err(|e| e.to_string())?;
     let current: String =
         sql(c.query_row("SELECT value FROM settings WHERE key='owner_password'", [], |r| r.get(0)))?;
     if current != encoded {
-        return Err("Owner settings changed. Sign in again.".into());
+        return Err(crate::say::OWNER_CHANGED.into());
     }
     issue(&c, &device_name, "web_owner", Mode::Bypass, Some(OWNER_WEB_LIFETIME))
 }
@@ -246,14 +246,14 @@ fn create_pair(db: &Db, device_name: &str, role: &str, permission: Option<&str>)
     let device_name = name(device_name)?;
     let c = db.lock().map_err(|e| e.to_string())?;
     if !configured(&c)? {
-        return Err("Set up the owner before pairing a device".into());
+        return Err(crate::say::OWNER_NEEDED_TO_PAIR.into());
     }
     let code = uuid::Uuid::new_v4().simple().to_string()[..12].to_uppercase();
     let expires = db::now() + 300;
     sql(c.execute("DELETE FROM pairing_codes WHERE expires<=?1", [db::now()]))?;
     let count: i64 = sql(c.query_row("SELECT count(*) FROM pairing_codes", [], |r| r.get(0)))?;
     if count >= 5 {
-        return Err("Five pairing codes are already active. Wait for one to expire.".into());
+        return Err(crate::say::TOO_MANY_PAIRING_CODES.into());
     }
     sql(c.execute(
         "INSERT INTO pairing_codes(hash,name,expires,role,id,permission) VALUES(?1,?2,?3,?4,?5,?6)",
@@ -270,7 +270,7 @@ fn redeem_from(db: &Db, code: &str, role: &str, source: IpAddr) -> R<(String, Va
     budget_from(&c, "pair", source)?;
     let code = code.replace('-', "").to_uppercase();
     if code.len() != 12 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Pairing code is invalid or expired".into());
+        return Err(crate::say::PAIRING_CODE_INVALID.into());
     }
     let tx = sql(c.transaction())?;
     let verifier = hash(&code);
@@ -281,7 +281,7 @@ fn redeem_from(db: &Db, code: &str, role: &str, source: IpAddr) -> R<(String, Va
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )
         .optional())?
-    .ok_or("Pairing code is invalid or expired")?;
+    .ok_or(crate::say::PAIRING_CODE_INVALID)?;
     let permission = Mode::parse(&permission).unwrap_or(Mode::Read);
     let (token, result) =
         issue(&tx, &device_name, role, permission, if role == "web" { Some(WEB_LIFETIME) } else { None })?;
@@ -314,11 +314,11 @@ pub fn authenticate(a: &App, h: &HeaderMap) -> R<Identity> {
             .split(';')
             .filter_map(|part| part.trim().split_once('='))
             .find_map(|(key, value)| (key == wanted).then_some(value))
-            .ok_or("Authentication required")?;
+            .ok_or(crate::say::SIGN_IN_REQUIRED)?;
         (token, "web")
     };
     if token.len() != 72 {
-        return Err("Authentication required".into());
+        return Err(crate::say::SIGN_IN_REQUIRED.into());
     }
     let now = db::now();
     let (identity, last_used) = {
@@ -357,7 +357,7 @@ fn touch_session(db: &Db, id: &str, now: i64) -> R<()> {
 }
 fn local(a: &App, h: &HeaderMap) -> Result<(), ApiError> {
     if authenticate(a, h)?.role != "owner" {
-        return Err(ApiError("Local owner access required".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(())
 }
@@ -480,8 +480,7 @@ pub async fn guard(State(a): State<App>, mut request: Request, next: Next) -> Re
                 && request.method() != axum::http::Method::HEAD
                 && path != "/api/access/logout"
             {
-                return (StatusCode::FORBIDDEN, Json(json!({"error":"This browser session is read-only"})))
-                    .into_response();
+                return crate::say::respond(crate::say::BROWSER_READ_ONLY.text);
             }
             if matches!(who.role.as_str(), "web" | "web_owner")
                 && !matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD)
@@ -595,11 +594,8 @@ pub(crate) async fn web_login_from(
     Json(v): Json<Value>,
 ) -> Result<Response, ApiError> {
     let cookie_name = cookie_name(&a);
-    let permit = a
-        .login_gate
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| ApiError("A sign-in is already being checked. Try again shortly.".into()))?;
+    let permit =
+        a.login_gate.clone().try_acquire_owned().map_err(|_| ApiError(crate::say::SIGN_IN_BUSY.into()))?;
     let password = crate::text(&v, "password")?;
     let device_name = v["name"].as_str().unwrap_or("Web browser").to_owned();
     let (token, value) = tokio::task::spawn_blocking(move || {

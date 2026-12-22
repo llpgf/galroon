@@ -149,7 +149,7 @@ async fn lan_login_requires_exact_origin_socket_peer_and_keeps_login_budget() {
         json!({"password":PASSWORD}),
     )
     .await;
-    assert_eq!(response.status(), 400);
+    assert_eq!(response.status(), 429);
     assert!(body(response).await["error"].as_str().unwrap().contains("Too many attempts"));
     assert_eq!(
         a.db.lock().unwrap().query_row("SELECT count(*) FROM sessions", [], |r| r.get::<_, i64>(0)).unwrap(),

@@ -44,7 +44,7 @@ pub fn hash(p: &Path) -> R<(u64, String)> {
     let after = f.metadata().map_err(|e| e.to_string())?;
     if before.len() != after.len() || bytes != before.len() || before.modified().ok() != after.modified().ok()
     {
-        return Err("Source changed during verification".into());
+        return Err(crate::say::SOURCE_CHANGED.into());
     }
     Ok((bytes, hex::encode(h.finalize())))
 }
@@ -119,10 +119,10 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
     validate_chain(a)?;
     validate_chain(b)?;
     if b.exists() {
-        return Err("Destination already exists; no file was overwritten".into());
+        return Err(crate::say::DESTINATION_EXISTS.into());
     }
     if !same_volume(a, &existing_parent(b)?)? {
-        return Err("Cross-volume moves are not supported. Choose a folder on the source volume.".into());
+        return Err(crate::say::OTHER_VOLUME.into());
     }
     fs::create_dir_all(b.parent().ok_or("Missing destination parent")?).map_err(|e| e.to_string())?;
     validate_chain(b)?;
@@ -137,7 +137,7 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
             validate_chain(a)?;
             validate_chain(b)?;
             if b.exists() {
-                return Err("Destination already exists; no file was overwritten".into());
+                return Err(crate::say::DESTINATION_EXISTS.into());
             }
             if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(aw.as_ptr(), bw.as_ptr(), 0x8) }
                 != 0
@@ -146,7 +146,11 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
             }
             let error = std::io::Error::last_os_error();
             if attempt == 5 || !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
-                return Err(format!("Move {} to {} failed: {}", a.display(), b.display(), error));
+                return Err(crate::say::MOVE_FAILED.with(&[
+                    ("from", &a.display()),
+                    ("to", &b.display()),
+                    ("reason", &error),
+                ]));
             }
             std::thread::sleep(std::time::Duration::from_millis(100 * (attempt + 1)));
         }
@@ -168,9 +172,13 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
         if rc != 0 {
             let error = std::io::Error::last_os_error();
             if error.kind() == std::io::ErrorKind::AlreadyExists {
-                return Err("Destination already exists; no file was overwritten".into());
+                return Err(crate::say::DESTINATION_EXISTS.into());
             }
-            return Err(format!("Move {} to {} failed: {}", a.display(), b.display(), error));
+            return Err(crate::say::MOVE_FAILED.with(&[
+                ("from", &a.display()),
+                ("to", &b.display()),
+                ("reason", &error),
+            ]));
         }
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -204,7 +212,7 @@ fn store(db: &Db, kind: &str, items: Vec<Item>) -> R<Value> {
 }
 pub(crate) fn store_in(c: &rusqlite::Connection, kind: &str, items: Vec<Item>) -> R<Value> {
     if items.is_empty() {
-        return Err("There are no files to move".into());
+        return Err(crate::say::NOTHING_TO_MOVE.into());
     }
     let payload = serde_json::to_string(&items).map_err(|e| e.to_string())?;
     let digest = hex::encode(Sha256::digest(payload.as_bytes()));
@@ -262,13 +270,13 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
         let c = db.lock().map_err(|e| e.to_string())?;
         let pending:i64=c.query_row("SELECT count(*) FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=?1 AND p.state IN ('approved','executing','partial')",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
         if pending > 0 {
-            return Err("Finish the existing approved plan for this resource first".into());
+            return Err(crate::say::RESOURCE_HAS_PLAN.into());
         }
     }
     let dest = scan::canonical(Path::new(destination))?;
     validate_chain(&dest)?;
     if !dest.is_dir() {
-        return Err("Choose an existing managed folder".into());
+        return Err(crate::say::MANAGED_FOLDER_REQUIRED.into());
     }
     {
         let c = db.lock().map_err(|e| e.to_string())?;
@@ -276,7 +284,7 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
     }
     let (root, relative, original, workid, external, release, edition_id, role, files) = {
         let c = db.lock().map_err(|e| e.to_string())?;
-        let (root,rel,original,wid,ext,release,edition_id,role):(String,String,String,String,Option<String>,String,Option<String>,Option<String>)=c.query_row("SELECT rt.path,r.relative_path,w.original_title,w.id,w.vndb_id,r.release_label,b.release_id,b.role FROM resources r JOIN roots rt ON rt.id=r.root_id JOIN works w ON w.id=r.work_id LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id WHERE r.id=?1",[rid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(|_|"Match this resource to a work first")?;
+        let (root,rel,original,wid,ext,release,edition_id,role):(String,String,String,String,Option<String>,String,Option<String>,Option<String>)=c.query_row("SELECT rt.path,r.relative_path,w.original_title,w.id,w.vndb_id,r.release_label,b.release_id,b.role FROM resources r JOIN roots rt ON rt.id=r.root_id JOIN works w ON w.id=r.work_id LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id WHERE r.id=?1",[rid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(|_|crate::say::MATCH_FIRST)?;
         let mut s=c.prepare("SELECT f.id,f.path FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 AND f.availability='present' ORDER BY f.path").map_err(|e|e.to_string())?;
         let rows = s
             .query_map([rid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
@@ -293,7 +301,7 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
         .query_row("SELECT manual_group FROM resources WHERE id=?1", [rid], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     if !manual && dest.starts_with(&source) {
-        return Err("Managed folder must not be inside the resource".into());
+        return Err(crate::say::MANAGED_FOLDER_IN_RESOURCE.into());
     }
     if !manual && source.is_dir() {
         let (root_path, exclude): (String, String) = {
@@ -302,10 +310,7 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
         };
         let exclude: Vec<String> = serde_json::from_str(&exclude).unwrap_or_default();
         if let Some(found) = uncatalogued(db, &scan::canonical(Path::new(&root_path))?, &source, &exclude)? {
-            return Err(format!(
-                "{} appeared after the last scan. Scan this source first so it moves with the resource.",
-                found.display()
-            ));
+            return Err(crate::say::FILES_NEW_UNSCANNED.with(&[("file", &found.display())]));
         }
     }
     let title: String = db
@@ -337,10 +342,10 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
             continue;
         }
         if target.exists() {
-            return Err(format!("Destination exists: {}", target.display()));
+            return Err(crate::say::DESTINATION_EXISTS_AT.with(&[("path", &target.display())]));
         }
         if !same_volume(&p, &dest)? {
-            return Err("Managed folder must be on the same volume".into());
+            return Err(crate::say::MANAGED_OTHER_VOLUME.into());
         }
         let (size, sha256) = hash(&p)?;
         items.push(Item {
@@ -357,7 +362,7 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
     let tx = c.transaction().map_err(|e| e.to_string())?;
     crate::managed_root::validate(&tx, &dest)?;
     if crate::undo::capture(&tx, rid)? != origin {
-        return Err("Resource location changed during preview. Create a new plan.".into());
+        return Err(crate::say::PLAN_MOVED.into());
     }
     let plan = store_in(&tx, "organize", items)?;
     crate::undo::store(&tx, plan["id"].as_str().unwrap(), &origin)?;
@@ -426,7 +431,7 @@ pub fn require_resource_available(db: &Db, rid: &str) -> R<()> {
     let c = db.read();
     let n:i64=c.query_row("SELECT count(*) FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 AND f.availability!='present'",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
     if n > 0 {
-        return Err("This resource contains missing or unverified files. Reconnect its source and scan it before continuing.".into());
+        return Err(crate::say::FILES_UNVERIFIED.into());
     }
     Ok(())
 }
@@ -440,7 +445,7 @@ pub fn approve(db: &Db, pid: &str, digest: &str) -> R<()> {
         )
         .map_err(|e| e.to_string())?;
     if n != 1 {
-        return Err("Plan has changed or is not awaiting approval".into());
+        return Err(crate::say::PLAN_CHANGED.into());
     }
     crate::managed_root::select_plan(&tx, pid)?;
     tx.commit().map_err(|e| e.to_string())?;
@@ -450,7 +455,7 @@ fn verify(p: &Path, item: &Item) -> R<()> {
     validate_chain(p)?;
     let (size, h) = hash(p)?;
     if size != item.size || h != item.sha256 {
-        return Err("File content changed since preview. Create a new plan.".into());
+        return Err(crate::say::PLAN_CONTENT_CHANGED.into());
     }
     Ok(())
 }
@@ -464,10 +469,10 @@ pub fn execute(db: &Db, pid: &str) -> R<Value> {
             })
             .map_err(|e| e.to_string())?;
         if state != "approved" && state != "partial" {
-            return Err("Preview and approve the exact plan before execution".into());
+            return Err(crate::say::PLAN_NOT_APPROVED.into());
         }
         if hex::encode(Sha256::digest(payload.as_bytes())) != digest {
-            return Err("Plan integrity check failed".into());
+            return Err(crate::say::PLAN_INTEGRITY.into());
         }
         let items = serde_json::from_str::<Vec<Item>>(&payload).map_err(|e| e.to_string())?;
         if kind == "undo_organize" {
@@ -513,7 +518,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
             if source.exists() {
                 verify(source, item)?;
                 if target.exists() {
-                    return Err("Destination conflict: nothing overwritten".into());
+                    return Err(crate::say::DESTINATION_CONFLICT.into());
                 }
                 {
                     let c = db.lock().map_err(|e| e.to_string())?;
@@ -521,7 +526,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
                 }
                 no_replace_move(source, target)?;
             } else if state.is_none() {
-                return Err("Source disappeared before execution".into());
+                return Err(crate::say::SOURCE_GONE.into());
             }
             verify(target, item)?;
             let mut c = db.lock().map_err(|e| e.to_string())?;
@@ -609,7 +614,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
 }
 pub fn isolate(db: &Db, fid: &str, keep: &str, dest: &str) -> R<Value> {
     if fid == keep {
-        return Err("Choose a different copy to retain".into());
+        return Err(crate::say::KEEP_ANOTHER_COPY.into());
     }
     let (source, retained) = {
         let c = db.lock().map_err(|e| e.to_string())?;
@@ -623,33 +628,31 @@ pub fn isolate(db: &Db, fid: &str, keep: &str, dest: &str) -> R<Value> {
         // The retained copy must stay where it is: otherwise quarantining A for B, then B for A, isolates both.
         let quarantined:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM files f JOIN roots rt ON rt.id=f.root_id WHERE f.id=?1 AND rt.role='quarantine') OR EXISTS(SELECT 1 FROM quarantine WHERE current=?2 AND state='isolated')",params![keep,paths.1],|r|r.get(0)).map_err(|e|e.to_string())?;
         if quarantined {
-            return Err(
-                "The copy to retain is itself in quarantine. Restore it first or choose another copy.".into(),
-            );
+            return Err(crate::say::KEEP_COPY_QUARANTINED.into());
         }
         let pending:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM plans p,json_each(p.items) i WHERE p.state IN ('approved','executing','partial') AND json_extract(i.value,'$.file_id')=?1)",[keep],|r|r.get(0)).map_err(|e|e.to_string())?;
         if pending {
-            return Err("The copy to retain is part of another file plan. Finish that plan first, or choose another copy.".into());
+            return Err(crate::say::KEEP_COPY_IN_PLAN.into());
         }
         paths
     };
     let src = scan::canonical(Path::new(&source))?;
     let retained = scan::canonical(Path::new(&retained))?;
     if src == retained {
-        return Err("Both entries refer to the same path".into());
+        return Err(crate::say::KEEP_SAME_PATH.into());
     }
     let (size, sha256) = hash(&src)?;
     let (kbytes, khash) = hash(&retained)?;
     if size != kbytes || sha256 != khash {
-        return Err("Copies do not have identical content".into());
+        return Err(crate::say::COPIES_DIFFER.into());
     }
     let dest = scan::canonical(Path::new(dest))?;
     validate_chain(&dest)?;
     if !dest.is_dir() {
-        return Err("Choose a quarantine folder".into());
+        return Err(crate::say::QUARANTINE_FOLDER_REQUIRED.into());
     }
     if !same_volume(&src, &dest)? {
-        return Err("Quarantine must be on the same volume".into());
+        return Err(crate::say::QUARANTINE_OTHER_VOLUME.into());
     }
     let target = dest.join(id()).join(src.file_name().ok_or("Invalid name")?);
     store(
@@ -672,7 +675,7 @@ pub fn restore(db: &Db, qid: &str) -> R<Value> {
         c.query_row("SELECT q.current,q.original,f.id FROM quarantine q JOIN files f ON f.path=q.current WHERE q.id=?1 AND q.state='isolated'",[qid],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(|e|e.to_string())?
     };
     if Path::new(&target).exists() {
-        return Err("Original location is occupied. Restore cannot overwrite it.".into());
+        return Err(crate::say::RESTORE_OCCUPIED.into());
     }
     let (size, sha256) = hash(Path::new(&source))?;
     store(db, "restore", vec![Item { id: id(), file_id: fid, source, target, sha256, size, retained: None }])

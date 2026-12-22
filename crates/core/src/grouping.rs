@@ -5,16 +5,16 @@ type R<T> = Result<T, String>;
 // Grouping changes only catalog bindings. Source files are never touched.
 pub fn merge(db: &Db, source: &str, target: &str, source_revision: i64, target_revision: i64) -> R<Value> {
     if source == target {
-        return Err("Choose a different destination work".into());
+        return Err(crate::say::GROUPING_SAME_WORK.into());
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
     for (w, revision) in [(source, source_revision), (target, target_revision)] {
         let current: i64 = tx
             .query_row("SELECT revision FROM works WHERE id=?1 AND merged_into IS NULL", [w], |r| r.get(0))
-            .map_err(|_| "Work is unavailable")?;
+            .map_err(|_| crate::say::WORK_UNAVAILABLE)?;
         if current != revision {
-            return Err("A work changed. Reload the grouping preview.".into());
+            return Err(crate::say::GROUPING_WORK_CHANGED.into());
         }
     }
     let resources: Vec<String> = {
@@ -55,7 +55,7 @@ pub fn split_reviewed(
     private: Option<&crate::split_private::Selection>,
 ) -> R<Value> {
     if title.trim().is_empty() || members.is_empty() {
-        return Err("Choose resources and enter a title for the new work".into());
+        return Err(crate::say::SPLIT_INCOMPLETE.into());
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
@@ -63,7 +63,7 @@ pub fn split_reviewed(
         .query_row("SELECT revision FROM works WHERE id=?1 AND merged_into IS NULL", [source], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     if current != revision {
-        return Err("The work changed. Reload the grouping preview.".into());
+        return Err(crate::say::GROUPING_THE_WORK_CHANGED.into());
     }
     let distinct: std::collections::HashSet<_> = members.iter().collect();
     if distinct.len() != members.len() {
@@ -78,7 +78,7 @@ pub fn split_reviewed(
             )
             .map_err(|e| e.to_string())?;
         if matches != 1 {
-            return Err("Resource bindings changed. Reload the grouping preview.".into());
+            return Err(crate::say::GROUPING_BINDINGS_CHANGED.into());
         }
     }
     let target = id();

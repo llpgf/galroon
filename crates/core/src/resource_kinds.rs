@@ -202,21 +202,21 @@ pub struct Apply {
 /// Set the chosen kinds in one transaction. A resource that changed since the review fails the whole apply.
 pub fn apply(c: &mut rusqlite::Connection, input: Apply) -> Result<serde_json::Value, String> {
     if input.items.is_empty() {
-        return Err("Choose at least one resource".into());
+        return Err(crate::say::KINDS_EMPTY.into());
     }
     if input.items.len() > 1000 {
-        return Err("Apply at most 1000 changes at a time".into());
+        return Err(crate::say::KINDS_TOO_MANY.into());
     }
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let mut grouped: std::collections::BTreeMap<String, (i64, Vec<(String, String)>)> =
         std::collections::BTreeMap::new();
     for item in input.items {
         if !ROLES.contains(&item.role.as_str()) {
-            return Err("Invalid resource role".into());
+            return Err(crate::say::ROLE_INVALID.into());
         }
         let entry = grouped.entry(item.resource_id.clone()).or_insert((item.revision, Vec::new()));
         if entry.0 != item.revision {
-            return Err("Resource changed. Review the suggestions again.".into());
+            return Err(crate::say::KINDS_CHANGED.into());
         }
         entry.1.push((item.work_id, item.role));
     }
@@ -224,13 +224,10 @@ pub fn apply(c: &mut rusqlite::Connection, input: Apply) -> Result<serde_json::V
     for (rid, (revision, roles)) in grouped {
         let primary: Option<String> = tx
             .query_row("SELECT work_id FROM resources WHERE id=?1", [&rid], |r| r.get(0))
-            .map_err(|_| "Resource is unavailable".to_string())?;
+            .map_err(|_| crate::say::RESOURCE_UNAVAILABLE.to_string())?;
         let mut list = crate::editions::bindings(&tx, &rid)?;
         for (wid, role) in roles {
-            let b = list
-                .iter_mut()
-                .find(|b| b.work_id == wid)
-                .ok_or("Resource changed. Review the suggestions again.")?;
+            let b = list.iter_mut().find(|b| b.work_id == wid).ok_or(crate::say::KINDS_CHANGED)?;
             b.role = role;
         }
         crate::editions::manual_bindings_in(

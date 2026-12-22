@@ -64,6 +64,7 @@ pub fn page(c: &Connection, before: Option<&str>) -> std::result::Result<Value, 
         .map(|(_, mut item)| {
             item["summary"] =
                 crate::job_summary::read(c, item["id"].as_str().unwrap()).map_err(|e| e.to_string())?;
+            crate::say::label(&mut item, "message");
             Ok(item)
         })
         .collect::<std::result::Result<Vec<_>, String>>()?;
@@ -97,6 +98,7 @@ pub async fn detail(
         "id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"processed":r.get::<_,i64>(3)?,"discovered":r.get::<_,i64>(4)?,"bytes":r.get::<_,i64>(5)?,"errors":r.get::<_,i64>(6)?,"current_path":r.get::<_,String>(7)?,"message":r.get::<_,String>(8)?,"created":r.get::<_,i64>(9)?,"updated":r.get::<_,i64>(10)?,"automatic":r.get::<_,bool>(11)?,"reuse_existing":r.get::<_,bool>(12)?
     })))?;
     item["summary"]=crate::job_summary::read(c,item["id"].as_str().unwrap())?;
+    crate::say::label(&mut item, "message");
     Ok(Json(item))
     }).await
 }

@@ -21,7 +21,7 @@ struct Work {
 }
 fn writer(a: &App, h: &HeaderMap) -> Result<(), ApiError> {
     if crate::access::authenticate(a, h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(())
 }
@@ -67,7 +67,7 @@ fn enqueue_works(a: &App, automatic: bool) -> R<Option<String>> {
         if automatic {
             return Ok(None);
         }
-        return Err("Pause running tasks and wait for file operations to finish first".into());
+        return Err(crate::say::TASKS_RUNNING.into());
     }
     let query = if automatic {
         "SELECT w.id,w.title,w.cover,w.vndb_id,d.generation FROM works w JOIN collection_downloads d ON d.work_id=w.id WHERE w.merged_into IS NULL AND d.retry_at<=?1 ORDER BY w.id LIMIT 20"

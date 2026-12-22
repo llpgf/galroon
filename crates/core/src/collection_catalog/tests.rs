@@ -430,7 +430,7 @@ async fn http_readonly_pages_and_owner_selection_enforce_scope_without_catalog_w
             .await
             .unwrap()
             .status(),
-        reqwest::StatusCode::BAD_REQUEST
+        reqwest::StatusCode::CONFLICT
     );
     server.abort();
     let _ = server.await;

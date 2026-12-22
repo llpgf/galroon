@@ -114,12 +114,13 @@ fn queue(c: &Connection, refresh: bool) -> R<Option<String>> {
 pub fn status(db: &Db) -> R<Value> {
     let c = db.read();
     let latest=sql(c.query_row("SELECT id,state,processed,discovered,current_path,message FROM jobs WHERE kind='match' ORDER BY rowid DESC LIMIT 1",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).optional())?;
-    let job = if let Some((id, state, processed, total, current, message)) = latest {
+    let mut job = if let Some((id, state, processed, total, current, message)) = latest {
         let counts: (i64,i64,i64)=sql(c.query_row("SELECT coalesce(sum(state='matched'),0),coalesce(sum(state='review'),0),coalesce(sum(state='skipped'),0) FROM match_items WHERE job_id=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))))?;
         json!({"id":id,"state":state,"processed":processed,"total":total,"current":current,"message":message,"matched":counts.0,"review":counts.1,"skipped":counts.2})
     } else {
         Value::Null
     };
+    crate::say::label(&mut job, "message");
     let waiting = sql(c
         .query_row("SELECT value FROM settings WHERE key='auto_match_requested'", [], |r| {
             r.get::<_, String>(0)
@@ -354,48 +355,44 @@ pub fn review_reason(response: &Value) -> Option<String> {
     if response["incomplete"] == true {
         return Some(
             if response["warning"].is_string() {
-                "Search incomplete. Refresh when VNDB is available."
+                crate::say::MATCH_SEARCH_INCOMPLETE.text
             } else {
-                "VNDB has too many works with this name to be sure. Choose the work manually."
+                crate::say::MATCH_TOO_MANY.text
             }
             .into(),
         );
     }
     // No recorded search yet (queued, or matching paused before reaching it): never claim VNDB has no candidate.
     if response.get("results").is_none() {
-        return Some("Not checked against VNDB yet.".into());
+        return Some(crate::say::MATCH_NOT_CHECKED.into());
     }
     let Some(candidate) = response["results"].as_array().and_then(|v| v.first()) else {
         return Some(if response["needs_title"] == true {
             if let Some(err) = response["dlsite_error"].as_str() {
                 format!("DLsite lookup failed ({err}). Choose the work manually.")
             } else {
-                "No usable work title in this resource.".into()
+                crate::say::MATCH_NO_TITLE.into()
             }
         } else {
-            "No VNDB candidate found.".into()
+            crate::say::MATCH_NO_CANDIDATE.into()
         });
     };
     if candidate["match"]["ambiguous"] == true {
-        return Some("Multiple works have equally strong evidence.".into());
+        return Some(crate::say::MATCH_AMBIGUOUS.into());
     }
     if candidate["match"]["strength"] != "strong" {
         return Some(
             match candidate["match"]["reason"].as_str() {
-                Some("release_conflict") => {
-                    "The folder's brand and release date belong to a different work with the same name."
-                }
-                Some("different_subtitle") => {
-                    "Only a partial title matches; the subtitle or edition needs confirmation."
-                }
-                Some("number_conflict") => "The title and candidate have different sequel numbers.",
-                _ => "The name is too short or the candidate evidence is not exact.",
+                Some("release_conflict") => crate::say::MATCH_RELEASE_CONFLICT.text,
+                Some("different_subtitle") => crate::say::MATCH_PARTIAL_TITLE.text,
+                Some("number_conflict") => crate::say::MATCH_NUMBER_CONFLICT.text,
+                _ => crate::say::MATCH_WEAK.text,
             }
             .into(),
         );
     }
     let Some(titles) = response["titles"].as_array() else {
-        return Some("Source title evidence is missing.".into());
+        return Some(crate::say::MATCH_MISSING_TITLES.into());
     };
     let bound = bound_candidates(response);
     let release_id = &candidate["match"]["compilation"]["release_id"];
@@ -422,7 +419,7 @@ pub fn review_reason(response: &Value) -> Option<String> {
         }
         for (work_index, &candidate) in bound.iter().enumerate() {
             let Ok(mut input) = matching::prepare(title, &[]) else {
-                return Some("Source title cannot be interpreted.".into());
+                return Some(crate::say::MATCH_UNREADABLE_TITLE.into());
             };
             // Re-ranking one cleaned title keeps the resource's own brand/date corroboration.
             input.brands = strings(&response["brands"]);
@@ -519,7 +516,7 @@ pub fn review_reason(response: &Value) -> Option<String> {
                 continue 'members;
             }
         }
-        return Some(format!("A different source name needs review: {title}"));
+        return Some(crate::say::MATCH_OTHER_NAME.with(&[("name", &title)]));
     }
     None
 }

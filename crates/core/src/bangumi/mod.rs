@@ -36,12 +36,12 @@ impl From<Error> for ApiError {
 type Result<T> = std::result::Result<T, Error>;
 fn writable(a: &App, h: &HeaderMap) -> std::result::Result<(), ApiError> {
     if crate::access::authenticate(a, h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(())
 }
 fn connected(a: &App) -> Result<Account> {
-    store::account(&a.db.lock().unwrap())?.ok_or_else(|| Error("Connect a Bangumi account first".into()))
+    store::account(&a.db.lock().unwrap())?.ok_or_else(|| Error(crate::say::BANGUMI_NOT_CONNECTED.into()))
 }
 fn client(a: &App, account: &Account) -> Result<remote::Client> {
     remote::Client::new(credentials::read(&a.device_dir, &account.credential)?)
@@ -65,16 +65,15 @@ pub struct Connect {
 }
 pub async fn connect(State(a): State<App>, h: HeaderMap, Json(input): Json<Connect>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     let token = input.token.trim();
     if token.is_empty() || token.len() > 4096 {
-        return Err(ApiError("Enter a valid Bangumi personal token".into()));
+        return Err(ApiError(crate::say::BANGUMI_TOKEN_INVALID.into()));
     }
     let user = remote::Client::new(token.into())?.me().await?;
     let old = store::account(&a.db.lock().unwrap())?;
     if old.as_ref().is_some_and(|old| old.user.id != user.id) {
-        return Err(ApiError("Disconnect the current Bangumi account before switching accounts".into()));
+        return Err(ApiError(crate::say::BANGUMI_OTHER_ACCOUNT.into()));
     }
     let credential = crate::db::id();
     credentials::write(&a.device_dir, &credential, token)?;
@@ -113,8 +112,7 @@ pub async fn connect(State(a): State<App>, h: HeaderMap, Json(input): Json<Conne
 }
 pub async fn disconnect(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     if let Some(account) = store::account(&a.db.lock().unwrap())? {
         credentials::delete(&a.device_dir, &account.credential)?;
     }
@@ -140,14 +138,13 @@ pub async fn settings(
     Json(input): Json<Settings>,
 ) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     if !["full", "existing"].contains(&input.mode.as_str()) {
         return Err(ApiError("Invalid Bangumi import mode".into()));
     }
     let mut account = connected(&a)?;
     if input.automatic && !account.initialized {
-        return Err(ApiError("Review the first sync before enabling automatic sync".into()));
+        return Err(ApiError(crate::say::BANGUMI_REVIEW_FIRST.into()));
     }
     account.mode = input.mode;
     account.automatic = input.automatic;
@@ -168,8 +165,7 @@ async fn fetch(a: &App, account: &mut Account, client: &remote::Client) -> Resul
 }
 pub async fn preview(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     let mut account = connected(&a)?;
     let client = client(&a, &account)?;
     fetch(&a, &mut account, &client).await?;
@@ -195,11 +191,11 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
         return Err(Error("Invalid Bangumi sync action".into()));
     }
     if row.kind == "hidden" {
-        return Err(Error("Restore this hidden card before syncing".into()));
+        return Err(Error(crate::say::SYNC_RESTORE_FIRST.into()));
     }
     if choice.action == "skip" {
         if row.work_id.is_some() {
-            return Err(Error("Only unlinked subjects can be ignored".into()));
+            return Err(Error(crate::say::SYNC_IGNORE_ONLY_UNLINKED.into()));
         }
         a.db.lock()
             .unwrap()
@@ -209,12 +205,12 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
     // Check the remote status again before applying a reviewed choice. Bangumi has no CAS API.
     let actual = client.status(&account.user.username, row.subject_id).await?;
     if actual != row.remote {
-        return Err(Error("Bangumi status changed after preview. Preview again.".into()));
+        return Err(Error(crate::say::BANGUMI_STATUS_CHANGED.into()));
     }
     if choice.action == "local" {
-        let status = row.local.ok_or_else(|| Error("Link a local work before uploading".into()))?;
+        let status = row.local.ok_or_else(|| Error(crate::say::SYNC_LINK_FIRST.into()))?;
         if status == 0 {
-            return Err(Error("Bangumi cannot clear a collection status".into()));
+            return Err(Error(crate::say::BANGUMI_CANNOT_CLEAR.into()));
         }
         let subject = if actual.is_none() { Some(client.subject(row.subject_id).await?) } else { None };
         store::current(&a.db.lock().unwrap(), &account.mode, choice.subject_id, &choice.fingerprint)?;
@@ -235,17 +231,17 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
     match choice.action.as_str() {
         "import" => {
             if row.work_id.is_some() {
-                return Err(Error("This subject already has a local card".into()));
+                return Err(Error(crate::say::SYNC_CARD_EXISTS.into()));
             }
             store::import(&tx, row.subject_id)?;
         }
         "match" => {
             if row.work_id.is_some() {
-                return Err(Error("This subject already has a local card".into()));
+                return Err(Error(crate::say::SYNC_CARD_EXISTS.into()));
             }
-            let id = choice.work_id.as_ref().ok_or_else(|| Error("Choose a local work".into()))?;
+            let id = choice.work_id.as_ref().ok_or_else(|| Error(crate::say::SYNC_CHOOSE_WORK.into()))?;
             if !row.candidates.iter().any(|candidate| &candidate.id == id) {
-                return Err(Error("Choose a matching candidate or link from the work page".into()));
+                return Err(Error(crate::say::SYNC_CHOOSE_CANDIDATE.into()));
             }
             tx.execute(
                 "INSERT INTO bangumi_links(work_id,subject_id) VALUES(?1,?2)",
@@ -256,15 +252,11 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
             // Matching establishes identity only; differing statuses remain an explicit initial conflict.
         }
         "remote" => {
-            store::pull(
-                &tx,
-                &row,
-                row.remote.ok_or_else(|| Error("Bangumi has no collection status for this work".into()))?,
-            )?;
+            store::pull(&tx, &row, row.remote.ok_or_else(|| Error(crate::say::BANGUMI_NO_STATUS.into()))?)?;
         }
         "same" => {
             if row.local != Some(row.remote.unwrap_or(0)) {
-                return Err(Error("Statuses are no longer equal".into()));
+                return Err(Error(crate::say::BANGUMI_NOT_EQUAL.into()));
             }
             store::baseline(&tx, row.subject_id, row.local.unwrap())?;
         }
@@ -302,11 +294,10 @@ async fn apply_choices(
 }
 pub async fn apply(State(a): State<App>, h: HeaderMap, Json(input): Json<Apply>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     let mut account = connected(&a)?;
     if input.preview.is_empty() || input.preview != account.preview {
-        return Err(ApiError("Bangumi preview expired. Preview again.".into()));
+        return Err(ApiError(crate::say::BANGUMI_PREVIEW_EXPIRED.into()));
     }
     let client = client(&a, &account)?;
     let results = apply_choices(&a, &mut account, &client, &input.choices).await?;
@@ -326,18 +317,21 @@ pub(crate) fn subject_id(value: &str) -> Result<i64> {
     let number = if value.bytes().all(|v| v.is_ascii_digit()) {
         value.to_owned()
     } else {
-        let url = reqwest::Url::parse(value)
-            .map_err(|_| Error("Enter a Bangumi subject URL or numeric ID".into()))?;
+        let url = reqwest::Url::parse(value).map_err(|_| Error(crate::say::BANGUMI_LINK_NEEDED.into()))?;
         if url.scheme() != "https" || !matches!(url.host_str(), Some("bgm.tv" | "bangumi.tv" | "chii.in")) {
-            return Err(Error("Enter a Bangumi subject URL".into()));
+            return Err(Error(crate::say::BANGUMI_LINK_INVALID.into()));
         }
         url.path()
             .trim_end_matches('/')
             .strip_prefix("/subject/")
-            .ok_or_else(|| Error("Enter a Bangumi subject URL".into()))?
+            .ok_or_else(|| Error(crate::say::BANGUMI_LINK_INVALID.into()))?
             .to_owned()
     };
-    number.parse::<i64>().ok().filter(|id| *id > 0).ok_or_else(|| Error("Invalid Bangumi subject ID".into()))
+    number
+        .parse::<i64>()
+        .ok()
+        .filter(|id| *id > 0)
+        .ok_or_else(|| Error(crate::say::BANGUMI_ID_INVALID.into()))
 }
 pub(crate) async fn fetch_subject_for_app(a: &App, raw: &str) -> Result<remote::Subject> {
     let id = subject_id(raw)?;
@@ -350,8 +344,7 @@ pub(crate) async fn fetch_subject_for_app(a: &App, raw: &str) -> Result<remote::
 }
 pub async fn link(State(a): State<App>, h: HeaderMap, Json(input): Json<Link>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     let account = connected(&a)?;
     let subject = if input.subject.trim().is_empty() {
         None
@@ -366,14 +359,14 @@ pub async fn link(State(a): State<App>, h: HeaderMap, Json(input): Json<Link>) -
         |r| r.get(0),
     )?;
     if revision != input.revision {
-        return Err(ApiError("This work changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::WORK_CHANGED.into()));
     }
     if let Some(subject) = &subject {
         let other: Option<String> = tx
             .query_row("SELECT work_id FROM bangumi_links WHERE subject_id=?1", [subject.id], |r| r.get(0))
             .optional()?;
         if other.as_ref().is_some_and(|id| id != &input.work_id) {
-            return Err(ApiError("This Bangumi subject already has a card. Use Group works to attach the local resources to that card.".into()));
+            return Err(ApiError(crate::say::BANGUMI_CARD_EXISTS.into()));
         }
         tx.execute("INSERT INTO bangumi_links(work_id,subject_id) VALUES(?1,?2) ON CONFLICT(work_id) DO UPDATE SET subject_id=excluded.subject_id,base_status=NULL,hidden=0",params![input.work_id,subject.id])?;
         tx.execute("INSERT INTO bangumi_remote(subject_id,status,subject) VALUES(?1,0,?2) ON CONFLICT(subject_id) DO UPDATE SET subject=excluded.subject",params![subject.id,serde_json::to_string(subject).map_err(|e|ApiError(e.to_string()))?])?;
@@ -407,17 +400,16 @@ pub struct Hide {
 }
 pub async fn hide(State(a): State<App>, h: HeaderMap, Json(input): Json<Hide>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.bangumi_gate.try_lock().map_err(|_| ApiError("Bangumi sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.bangumi_gate.try_lock().map_err(|_| ApiError(crate::say::BANGUMI_SYNC_BUSY.into()))?;
     let mut c = a.db.lock().unwrap();
     let tx = c.transaction()?;
-    if input.hidden&&tx.query_row("SELECT EXISTS(SELECT 1 FROM resource_bindings b JOIN resource_files rf ON rf.resource_id=b.resource_id WHERE b.work_id=?1)",[&input.work_id],|r|r.get::<_,bool>(0))?{return Err(ApiError("Only cards without local resources can be hidden here".into()));}
+    if input.hidden&&tx.query_row("SELECT EXISTS(SELECT 1 FROM resource_bindings b JOIN resource_files rf ON rf.resource_id=b.resource_id WHERE b.work_id=?1)",[&input.work_id],|r|r.get::<_,bool>(0))?{return Err(ApiError(crate::say::SYNC_HIDE_ONLY_EMPTY.into()));}
     if tx.execute(
         "UPDATE bangumi_links SET hidden=?2 WHERE work_id=?1",
         params![input.work_id, input.hidden],
     )? != 1
     {
-        return Err(ApiError("Work is not linked to Bangumi".into()));
+        return Err(ApiError(crate::say::BANGUMI_NOT_LINKED.into()));
     }
     tx.execute("UPDATE works SET revision=revision+1 WHERE id=?1", [&input.work_id])?;
     tx.commit()?;

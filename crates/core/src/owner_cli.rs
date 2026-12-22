@@ -342,12 +342,28 @@ pub(crate) async fn execute(app: &crate::App, command: OwnerCommand) -> R<Value>
         }
         OwnerCommand::Restore { from, confirm_original_offline } => {
             let app = app.clone();
-            tokio::task::spawn_blocking(move||{
-    if !crate::backup::is_fresh_core(&app.db)?{return Err("First-run restore is only available on a fresh Core with no owner, roots, works or sessions".into());}
-    let path=std::path::Path::new(&from);
-    let manifest=crate::backup::inspect(path)?;
-    crate::backup::perform_first_run_restore(&app,path,&manifest.sha256,confirm_original_offline).map_err(|e|if e=="CORE_NOT_FRESH"{"First-run restore is only available on a fresh Core with no owner, roots, works or sessions".into()}else{e})
-   }).await.map_err(|_|"Owner restore failed")?
+            tokio::task::spawn_blocking(move || {
+                if !crate::backup::is_fresh_core(&app.db)? {
+                    return Err(crate::say::CORE_NOT_FRESH.into());
+                }
+                let path = std::path::Path::new(&from);
+                let manifest = crate::backup::inspect(path)?;
+                crate::backup::perform_first_run_restore(
+                    &app,
+                    path,
+                    &manifest.sha256,
+                    confirm_original_offline,
+                )
+                .map_err(|e| {
+                    if e == "CORE_NOT_FRESH" {
+                        crate::say::CORE_NOT_FRESH.into()
+                    } else {
+                        e
+                    }
+                })
+            })
+            .await
+            .map_err(|_| "Owner restore failed")?
         }
         OwnerCommand::Session => Err("Use the session control command".into()),
     }

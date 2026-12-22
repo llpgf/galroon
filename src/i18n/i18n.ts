@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { coreMessagesEn, coreMessagesZhTW } from './coreMessages';
 import { zhTW } from './locales/zh-TW';
 const en = {
   // App shell, search and shared controls
@@ -250,12 +251,8 @@ const en = {
   updateStage_desktop_downloading: 'Downloading Desktop {{version}}…',
   updateStage_desktop_installing: 'Installing Desktop {{version}} and restarting…',
   updateStage_reloading: 'Core updated. Reloading Web UI…',
-  coreText_revisionConflict: 'This item was changed on another device. Reload it.',
   home: 'Home',
-  coreText_nonUtf8Skipped: 'File name is not valid UTF-8 and was skipped: {{name}}',
   bonusOnly: 'Bonus only',
-  coreText_deviceIdentity:
-    "This collection folder's device identity (device.json) belongs to another computer or operating system. To move a collection, use Settings → Backup & restore, or close the app, move device.json aside and reopen.",
   collectionRestarted: 'The collection just changed, so paging restarted from the first page.',
   sameWorkCards: 'Other cards for this work',
   sameWorkHint:
@@ -1908,7 +1905,10 @@ export function resolveLanguage(value: string) {
   return value.toLowerCase().startsWith('zh') ? 'zh-TW' : 'en';
 }
 void i18n.use(initReactI18next).init({
-  resources: { en: { translation: en }, 'zh-TW': { translation: zhTW } },
+  resources: {
+    en: { translation: { ...en, ...coreMessagesEn } },
+    'zh-TW': { translation: { ...zhTW, ...coreMessagesZhTW } },
+  },
   fallbackLng: 'en',
   supportedLngs: ['en', 'zh-TW'],
   lng: resolveLanguage(localStorage.getItem('galroon.language') || navigator.language),

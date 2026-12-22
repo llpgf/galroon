@@ -55,10 +55,10 @@ pub fn apply(c: &Connection, source: &str, target: &str, selection: Option<&Sele
         {
             return Ok(());
         }
-        return Err("Review tag and list inheritance before splitting".into());
+        return Err(crate::say::SPLIT_REVIEW_NEEDED.into());
     };
     if snapshot["digest"].as_str() != Some(&selection.digest) {
-        return Err("Private classifications changed. Reload the split preview.".into());
+        return Err(crate::say::PRIVATE_CHANGED.into());
     }
     for (field, choices) in [("tags", &selection.tags), ("entries", &selection.entries)] {
         let expected = snapshot[field]
@@ -72,7 +72,7 @@ pub fn apply(c: &Connection, source: &str, target: &str, selection: Option<&Sele
             || actual.len() != choices.len()
             || choices.iter().any(|v| !matches!(v.follow.as_str(), "original" | "new" | "both"))
         {
-            return Err("Choose inheritance for each tag and list entry".into());
+            return Err(crate::say::SPLIT_CHOICES_MISSING.into());
         }
     }
     for choice in &selection.tags {

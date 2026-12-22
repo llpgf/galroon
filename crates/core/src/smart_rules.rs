@@ -209,7 +209,7 @@ fn validate_predicate<F>(p: &Predicate<F>) -> Result<(), String> {
         || p.values.len() > 100
         || p.values.iter().any(|v| v.is_empty() || v.len() > 256 || v.chars().any(char::is_control))
     {
-        return Err("Select 1–100 bounded values per condition".into());
+        return Err(crate::say::RULE_VALUES.into());
     }
     if p.values.iter().collect::<BTreeSet<_>>().len() != p.values.len() {
         return Err("Duplicate condition values".into());
@@ -220,12 +220,12 @@ pub fn validate(rule: &Rule) -> Result<(), String> {
     fn visit(rule: &Rule, depth: usize, count: &mut usize) -> Result<(), String> {
         *count += 1;
         if *count > 64 {
-            return Err("A rule can contain at most 64 conditions and groups".into());
+            return Err(crate::say::RULE_TOO_MANY.into());
         }
         match rule {
             Rule::Group { children, .. } => {
                 if depth >= 2 || children.is_empty() {
-                    return Err("Use nonempty groups, at most two levels".into());
+                    return Err(crate::say::RULE_TOO_DEEP.into());
                 }
                 for child in children {
                     visit(child, depth + 1, count)?;
@@ -249,7 +249,7 @@ pub fn validate(rule: &Rule) -> Result<(), String> {
             }
             Rule::Year { from, to, .. } => {
                 if *from < 1 || from > to || *to > 9999 {
-                    return Err("Invalid year range".into());
+                    return Err(crate::say::YEAR_RANGE_INVALID.into());
                 }
             }
             Rule::Edition { conditions, .. } => {

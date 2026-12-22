@@ -1,5 +1,6 @@
 import {
   api,
+  ApiRequestError,
   type Root,
   type Plan,
   type Isolated,
@@ -21,7 +22,7 @@ export async function readCatalogView(target: string | null) {
     api<{ works: number; unassigned: number; revision: number }>('/dashboard'),
     target
       ? api<Work>(`/works/${encodeURIComponent(target)}`).catch(e => {
-          if (e instanceof Error && e.message === 'Work not found or merged') return null;
+          if (e instanceof ApiRequestError && e.code === 'work_not_found') return null;
           throw e;
         })
       : Promise.resolve(undefined),

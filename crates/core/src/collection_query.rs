@@ -42,7 +42,7 @@ impl Default for Query {
 impl Query {
     pub fn validate(&self) -> Result<(), String> {
         if self.query.encode_utf16().count() > 200 || self.locale.len() > 64 {
-            return Err("Collection search is too long".into());
+            return Err(crate::say::COLLECTION_SEARCH_TOO_LONG.into());
         }
         if !["all", "favorite", "none", "backlog", "playing", "completed", "on_hold", "dropped"]
             .contains(&self.status.as_str())

@@ -93,21 +93,17 @@ impl Client {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().await.map_err(|_| {
-            Error("Bangumi is unavailable. Your local changes are saved; retry sync later.".into())
-        })?;
+        let response = request.send().await.map_err(|_| Error(crate::say::BANGUMI_UNREACHABLE.into()))?;
         match response.status().as_u16() {
             200..=299 | 404 => Ok(response),
-            401 | 403 => {
-                Err(Error("Bangumi authorization failed. Reconnect with a valid personal token.".into()))
-            }
-            429 => Err(Error("Bangumi rate limit reached. Retry sync later.".into())),
-            code => Err(Error(format!("Bangumi request failed ({code}). Retry sync later."))),
+            401 | 403 => Err(Error(crate::say::BANGUMI_REJECTED.into())),
+            429 => Err(Error(crate::say::BANGUMI_RATE_LIMIT.into())),
+            code => Err(Error(crate::say::BANGUMI_FAILED.with(&[("status", &code)]))),
         }
     }
     async fn json<T: serde::de::DeserializeOwned>(response: reqwest::Response) -> Result<T> {
         if response.status() == 404 {
-            return Err(Error("Bangumi item was not found".into()));
+            return Err(Error(crate::say::BANGUMI_NOT_FOUND.into()));
         }
         response.json().await.map_err(|_| Error("Bangumi returned an invalid response".into()))
     }
@@ -123,7 +119,7 @@ impl Client {
         let subject: Subject =
             Self::json(self.send(reqwest::Method::GET, &format!("/v0/subjects/{id}"), None).await?).await?;
         if subject.kind != 4 {
-            return Err(Error("Choose a Bangumi game subject".into()));
+            return Err(Error(crate::say::BANGUMI_SUBJECT_INVALID.into()));
         }
         Ok(subject)
     }
@@ -142,7 +138,7 @@ impl Client {
             .await?;
             if page.data.is_empty() {
                 if rows.len() < page.total {
-                    return Err(Error("Bangumi collection changed during paging. Preview again.".into()));
+                    return Err(Error(crate::say::BANGUMI_CHANGED_PAGING.into()));
                 }
                 break;
             }
@@ -181,14 +177,14 @@ impl Client {
     }
     pub async fn set_status(&self, id: i64, status: i64, exists: bool) -> Result<()> {
         if !(1..=5).contains(&status) {
-            return Err(Error("Bangumi cannot clear a collection status".into()));
+            return Err(Error(crate::say::BANGUMI_CANNOT_CLEAR.into()));
         }
         // Only status is patched. Existing ratings, comments, tags and visibility are untouched.
         let body = if exists { json!({"type":status}) } else { json!({"type":status,"private":true}) };
         let method = if exists { reqwest::Method::PATCH } else { reqwest::Method::POST };
         let response = self.send(method, &format!("/v0/users/-/collections/{id}"), Some(body)).await?;
         if !response.status().is_success() {
-            return Err(Error("Bangumi collection changed. Preview again.".into()));
+            return Err(Error(crate::say::BANGUMI_COLLECTION_CHANGED.into()));
         }
         Ok(())
     }

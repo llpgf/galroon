@@ -1,78 +1,45 @@
 import type { TFunction } from 'i18next';
-// Core reports review reasons and task outcomes as fixed English sentences. Known ones are
-// shown in the interface language; anything else is shown as Core wrote it.
-const exact: Record<string, string> = {
-  'Search incomplete. Refresh when VNDB is available.': 'coreText_searchIncomplete',
-  'VNDB has too many works with this name to be sure. Choose the work manually.': 'coreText_tooManyResults',
-  'No usable work title in this resource.': 'coreText_noTitle',
-  'No VNDB candidate found.': 'coreText_noCandidate',
-  'Multiple works have equally strong evidence.': 'coreText_ambiguous',
-  'Only a partial title matches; the subtitle or edition needs confirmation.': 'coreText_partialTitle',
-  'The title and candidate have different sequel numbers.': 'coreText_numberConflict',
-  'The name is too short or the candidate evidence is not exact.': 'coreText_weakEvidence',
-  'Source title evidence is missing.': 'coreText_missingTitles',
-  'Source title cannot be interpreted.': 'coreText_unreadableTitle',
-  'Scan complete': 'coreText_scanComplete',
-  'Scan completed with errors. Some folders could not be read.': 'coreText_scanErrors',
-  'Matching complete. Uncertain resources remain Unmatched.': 'coreText_matchComplete',
-  'Not checked against VNDB yet.': 'coreText_notChecked',
-  'Local device identity is invalid': 'coreText_deviceIdentity',
-  "The folder's brand and release date belong to a different work with the same name.":
-    'coreText_releaseConflict',
-  'VNDB could not be reached within 8 seconds. Try again later.': 'coreText_vndbUnreachable',
-  'Collection or filters changed. Reload before continuing.': 'coreText_collectionChanged',
-  'Collection or filters changed. Reload before selecting works.': 'coreText_collectionChanged',
-};
-const prefixed: [string, string][] = [
-  ['A different source name needs review: ', 'coreText_otherSourceName'],
-  ['File name is not valid UTF-8 and was skipped: ', 'coreText_nonUtf8Skipped'],
-  ['VNDB returned ', 'coreText_vndbStatus'],
-];
-export function coreText(t: TFunction, message: string | null | undefined): string {
-  if (!message) return '';
-  if (revisionConflicts.has(message)) return t('coreText_revisionConflict');
-  const key = exact[message];
-  if (key) return t(key, { defaultValue: message });
-  for (const [prefix, k] of prefixed)
-    if (message.startsWith(prefix))
-      return t(k, { name: message.slice(prefix.length), defaultValue: message });
-  return message;
+import catalogue from './coreMessages.json';
+
+/** A sentence from Core, with the code and parts that newer Cores send along. */
+export type CoreMessage = { message: string; code?: string; params?: Record<string, string> };
+
+// Texts that an older Core sent, or that a finished task left in the catalog, carry no code. They are looked up by
+// their English text in the same list Core keeps, where `{name}` stands for a part that varies.
+const whole = new Map<string, string>();
+const patterns: { code: string; names: string[]; pattern: RegExp }[] = [];
+for (const [code, texts] of Object.entries(catalogue))
+  for (const text of texts) {
+    if (!text.includes('{')) {
+      whole.set(text, code);
+      continue;
+    }
+    const names: string[] = [];
+    const pattern = text.split(/\{(\w+)\}/).map((part, i) => {
+      if (i % 2 === 0) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      names.push(part);
+      return '(.*?)';
+    });
+    patterns.push({ code, names, pattern: new RegExp(`^${pattern.join('')}$`, 's') });
+  }
+function recognise(message: string): Pick<CoreMessage, 'code' | 'params'> {
+  const code = whole.get(message);
+  if (code) return { code };
+  for (const { code, names, pattern } of patterns) {
+    const found = pattern.exec(message);
+    if (found) return { code, params: Object.fromEntries(names.map((name, i) => [name, found[i + 1]])) };
+  }
+  return {};
 }
 
-const revisionConflicts = new Set([
-  'List changed. Reload first.',
-  'A work changed. Reload the grouping preview.',
-  'Tag impact changed. Reload and review deletion again.',
-  'Tag or collection changed. Refresh tags before continuing.',
-  'Collection changed. Close and reopen the edition editor before saving.',
-  'Edition changed. Close and reopen the edition editor before saving.',
-  'Edition membership changed. Close and reopen the editor.',
-  'This work changed. Reload before editing.',
-  'The work changed. Reload the grouping preview.',
-  'Resource bindings changed. Reload the grouping preview.',
-  'A selected work changed. Reload first.',
-  'A selected work changed. Reload the collection and try again.',
-  'Tag changed. Reload before editing.',
-  'Tag changed or deleted. Reload before editing.',
-  'Relationship corrections changed. Reload before editing.',
-  'Watch settings changed. Reload before saving.',
-  'Destination resource changed. Reload the preview.',
-  'File membership changed. Reload the preview.',
-  'Source resource changed. Reload its files.',
-  'Private classifications changed. Reload the split preview.',
-  'Smart list changed. Reload before editing.',
-  'Resource changed. Reload its references before saving.',
-  'Work changed. Reload before selecting a preferred edition.',
-  'Edition changed. Reload before saving.',
-  'Smart list changed. Reload before computing.',
-  'Relationship decisions changed. Reload first.',
-  'Entity changed. Reload before editing.',
-  'Collection name changed. Refresh before saving.',
-  'Issue changed. Refresh before retrying.',
-  'Issue changed. Refresh before trying again.',
-  'Issue changed. Refresh before reviewing the source.',
-  'List changed. Reload from the first page.',
-]);
-export function revisionConflictText(t: TFunction, message: string): string {
-  return revisionConflicts.has(message) ? t('coreText_revisionConflict') : message;
+/** The code that came with a sentence, or the one an older Core's sentence stands for. */
+export const coreCode = (message: string, sent?: string) => sent ?? recognise(message).code;
+/** Core's sentence in the interface language, or as Core wrote it when nobody has translated it. */
+export function coreMessage(t: TFunction, sent: CoreMessage): string {
+  const known = sent.code && Object.hasOwn(catalogue, sent.code) ? sent : recognise(sent.message);
+  if (!known.code) return sent.message;
+  return t(`core_${known.code}`, { ...known.params, message: sent.message, defaultValue: sent.message });
+}
+export function coreText(t: TFunction, message: string | null | undefined): string {
+  return message ? coreMessage(t, { message }) : '';
 }

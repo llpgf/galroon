@@ -387,7 +387,7 @@ pub async fn search(
         let c = a.db.read();
         for (id, revision) in observed {
             if crate::relation_overrides::read(&c, &id)?.0 != revision {
-                return Err(ApiError("Relationship decisions changed during search. Retry.".into()));
+                return Err(ApiError(crate::say::DISCOVERY_CHANGED.into()));
             }
         }
     }

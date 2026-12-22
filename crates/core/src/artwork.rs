@@ -107,7 +107,7 @@ async fn manage(
     clear: bool,
 ) -> Result<axum::Json<crate::artwork_cache::Stats>, ApiError> {
     if crate::access::authenticate(&a, &h)?.role != "owner" {
-        return Err(ApiError("Local owner access required".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     let result = tokio::task::spawn_blocking(move || {
         let mut cache = Cache::open(&a.state_dir)?;
@@ -129,19 +129,19 @@ async fn download(url: &str) -> Result<Vec<u8>, ApiError> {
         .build()
         .map_err(|e| ApiError(e.to_string()))?;
     let mut remote =
-        client.get(url).send().await.map_err(|_| ApiError("Artwork download unavailable".into()))?;
+        client.get(url).send().await.map_err(|_| ApiError(crate::say::ARTWORK_UNAVAILABLE.into()))?;
     if !remote.status().is_success() {
-        return Err(ApiError("Artwork download failed".into()));
+        return Err(ApiError(crate::say::ARTWORK_FAILED.into()));
     }
     if remote.content_length().is_some_and(|n| n > MAX_IMAGE_BYTES as u64) {
-        return Err(ApiError("Artwork exceeds size limit".into()));
+        return Err(ApiError(crate::say::ARTWORK_TOO_LARGE.into()));
     }
     let mut bytes = Vec::new();
     while let Some(chunk) =
-        remote.chunk().await.map_err(|_| ApiError("Artwork download interrupted".into()))?
+        remote.chunk().await.map_err(|_| ApiError(crate::say::ARTWORK_INTERRUPTED.into()))?
     {
         if chunk.len() > MAX_IMAGE_BYTES - bytes.len() {
-            return Err(ApiError("Artwork exceeds size limit".into()));
+            return Err(ApiError(crate::say::ARTWORK_TOO_LARGE.into()));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -234,14 +234,14 @@ fn decode_base64_bounded(input: &str, limit: usize) -> Result<Vec<u8>, String> {
         if bits >= 8 {
             bits -= 8;
             if out.len() >= limit {
-                return Err("Cover image exceeds 16 MiB limit".into());
+                return Err(crate::say::COVER_TOO_LARGE.into());
             }
             out.push((buf >> bits) as u8);
             buf &= (1 << bits) - 1;
         }
     }
     if out.is_empty() {
-        return Err("Image file is empty".into());
+        return Err(crate::say::IMAGE_EMPTY.into());
     }
     Ok(out)
 }
@@ -252,7 +252,7 @@ pub async fn upload_work_cover(
     axum::Json(v): axum::Json<UploadCover>,
 ) -> Result<axum::Json<serde_json::Value>, ApiError> {
     if crate::access::authenticate(&a, &h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     let exists: bool = a.db.lock().map_err(|e| ApiError(e.to_string()))?.query_row(
         "SELECT EXISTS(SELECT 1 FROM works WHERE id=?1 AND merged_into IS NULL)",
@@ -260,15 +260,14 @@ pub async fn upload_work_cover(
         |r| r.get(0),
     )?;
     if !exists {
-        return Err(ApiError("Work not found".into()));
+        return Err(ApiError(crate::say::WORK_NOT_FOUND.into()));
     }
     let base = a.state_dir.clone();
     let raw = v.data_base64;
     let stored = tokio::task::spawn_blocking(move || -> Result<(String, String, usize), String> {
         use sha2::{Digest, Sha256};
         let bytes = decode_base64_bounded(&raw, MAX_IMAGE_BYTES)?;
-        let kind = crate::artwork_cache::mime(&bytes)
-            .ok_or_else(|| "Only PNG, JPEG, and WebP images are supported".to_string())?;
+        let kind = crate::artwork_cache::mime(&bytes).ok_or_else(|| crate::say::IMAGE_TYPE.to_string())?;
         let ext = match kind {
             "image/png" => "png",
             "image/jpeg" => "jpg",

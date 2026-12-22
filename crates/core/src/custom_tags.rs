@@ -54,7 +54,7 @@ pub struct ListQuery {
 }
 pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<ListQuery>) -> Result<Value> {
     if q.include_deleted && crate::access::authenticate(&a, &h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     crate::auth(&a, &h)?;
     crate::read_blocking(&a, move |c| Ok(Json(list_data(&c, q.include_deleted, q.summary)?))).await
@@ -138,7 +138,7 @@ pub async fn membership(
     Query(q): Query<MembershipQuery>,
 ) -> Result<Value> {
     if crate::access::authenticate(&a, &h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     let ids: Vec<String> = serde_json::from_str(&q.ids).map_err(|_| ApiError("Invalid work IDs".into()))?;
     crate::read_blocking(&a, move |c| Ok(Json(membership_data(c, &id, &ids, q.revision, q.impact_revision)?)))
@@ -157,7 +157,7 @@ fn membership_data(
     let actual: i64 = c.query_row("SELECT revision FROM custom_tags WHERE id=?1", [id], |r| r.get(0))?;
     let impact = tag_impact_revision(c, id)?;
     if actual != revision || impact != impact_revision {
-        return Err(ApiError("Tag or collection changed. Refresh tags before continuing.".into()));
+        return Err(ApiError(crate::say::TAG_LIST_CHANGED.into()));
     }
     // Walk backwards from the requested active identities, including legacy merged assignments.
     let encoded = serde_json::to_string(ids).map_err(|e| ApiError(e.to_string()))?;
@@ -178,10 +178,10 @@ pub struct Create {
 fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, ApiError> {
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-        return Err(ApiError("Use a tag name of 1–80 characters without control characters.".into()));
+        return Err(ApiError(crate::say::TAG_NAME_LENGTH.into()));
     }
     if input.work_ids.len() > 10000 {
-        return Err(ApiError("Too many selected works.".into()));
+        return Err(ApiError(crate::say::TAG_TOO_MANY_WORKS.into()));
     }
     let key = name_key(name);
     let mut connection = db.lock().unwrap();
@@ -189,7 +189,7 @@ fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, A
     if c.query_row("SELECT EXISTS(SELECT 1 FROM custom_tags WHERE name_key=?1)", [&key], |r| {
         r.get::<_, bool>(0)
     })? {
-        return Err(ApiError("A custom tag with this name already exists.".into()));
+        return Err(ApiError(crate::say::TAG_EXISTS.into()));
     }
     let id = crate::db::id();
     c.execute("INSERT INTO custom_tags(id,name,name_key) VALUES(?1,?2,?3)", params![id, name, key])?;
@@ -199,7 +199,7 @@ fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, A
             [work_id],
             |r| r.get::<_, bool>(0),
         )? {
-            return Err(ApiError("A selected work changed. Reload the collection and try again.".into()));
+            return Err(ApiError(crate::say::SELECTION_CHANGED.into()));
         }
         c.execute(
             "INSERT OR IGNORE INTO custom_tag_works(tag_id,work_id) VALUES(?1,?2)",
@@ -326,13 +326,13 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
             Ok((r.get(0)?, r.get(1)?))
         })?;
     if revision != input.revision {
-        return Err(ApiError("Tag changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::TAG_CHANGED.into()));
     }
     if input.action == "delete" {
         if let Some(expected) = input.impact_revision {
             let current = tag_impact_revision(c, id)?;
             if current != expected {
-                return Err(ApiError("Tag impact changed. Reload and review deletion again.".into()));
+                return Err(ApiError(crate::say::TAG_IMPACT_CHANGED.into()));
             }
         }
     }
@@ -369,12 +369,12 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
             let old = decode(&old)?;
             let after = decode(&after)?;
             if raw_members(c, id)? != after {
-                return Err(ApiError("Tag links changed. Undo is unavailable.".into()));
+                return Err(ApiError(crate::say::TAG_UNDO_GONE.into()));
             }
             let saved: Vec<(String, Option<String>)> =
                 serde_json::from_str(&identity).map_err(|e| ApiError(e.to_string()))?;
             if topology(c, &saved.iter().map(|v| v.0.clone()).collect::<Vec<_>>())? != saved {
-                return Err(ApiError("Work identities changed. Review tag assignments instead.".into()));
+                return Err(ApiError(crate::say::TAG_UNDO_WORKS_CHANGED.into()));
             }
             c.execute("DELETE FROM custom_tag_works WHERE tag_id=?1", [id])?;
             for wid in old {
@@ -384,7 +384,7 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
         "rename" if !deleted && input.work_ids.is_empty() => {
             let name = input.name.as_deref().unwrap_or("").trim();
             if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-                return Err(ApiError("Use a tag name of 1–80 characters without control characters.".into()));
+                return Err(ApiError(crate::say::TAG_NAME_LENGTH.into()));
             }
             let key = name_key(name);
             if c.query_row(
@@ -392,13 +392,13 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
                 params![key, id],
                 |r| r.get::<_, bool>(0),
             )? {
-                return Err(ApiError("A custom tag with this name already exists.".into()));
+                return Err(ApiError(crate::say::TAG_EXISTS.into()));
             }
             c.execute("UPDATE custom_tags SET name=?2,name_key=?3 WHERE id=?1", params![id, name, key])?;
         }
         "add" | "remove" if !deleted => {
             if input.work_ids.is_empty() {
-                return Err(ApiError("Select works first".into()));
+                return Err(ApiError(crate::say::SELECT_WORKS.into()));
             }
             for wid in &input.work_ids {
                 if !c.query_row(
@@ -406,7 +406,7 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
                     [wid],
                     |r| r.get::<_, bool>(0),
                 )? {
-                    return Err(ApiError("A selected work changed. Reload first.".into()));
+                    return Err(ApiError(crate::say::SELECTED_WORK_CHANGED.into()));
                 }
                 if input.action == "add" {
                     c.execute(
@@ -424,13 +424,13 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
                 .into
                 .as_deref()
                 .filter(|t| *t != id)
-                .ok_or(ApiError("Choose another tag to merge into.".into()))?;
+                .ok_or(ApiError(crate::say::TAG_MERGE_SAME.into()))?;
             if !c.query_row(
                 "SELECT EXISTS(SELECT 1 FROM custom_tags WHERE id=?1 AND deleted=0)",
                 [target],
                 |r| r.get::<_, bool>(0),
             )? {
-                return Err(ApiError("The target tag is unavailable. Reload first.".into()));
+                return Err(ApiError(crate::say::TAG_TARGET_GONE.into()));
             }
             c.execute("INSERT OR IGNORE INTO custom_tag_works(tag_id,work_id) SELECT ?2,work_id FROM custom_tag_works WHERE tag_id=?1",params![id,target])?;
             c.execute("INSERT OR IGNORE INTO custom_tag_entities(tag_id,entity_id) SELECT ?2,entity_id FROM custom_tag_entities WHERE tag_id=?1",params![id,target])?;

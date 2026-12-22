@@ -223,7 +223,7 @@ fn render(
         check(cancelled)?;
         items.push(
             crate::work_catalog::one(c, id)?
-                .ok_or_else(|| ApiError("Collection changed. Reload before continuing.".into()))?,
+                .ok_or_else(|| ApiError(crate::say::COLLECTION_CHANGED_PAGE.into()))?,
         );
     }
     let mut value = view.metadata.clone();
@@ -270,7 +270,7 @@ fn page_from(
             || cursor.roots != root_hash
             || cursor.limit != page_size
         {
-            return Err(ApiError("Collection or filters changed. Reload before continuing.".into()));
+            return Err(ApiError(crate::say::VIEW_CHANGED.into()));
         }
         if cursor.offset == 0 || cursor.offset % page_size != 0 {
             return Err(ApiError("Invalid collection cursor".into()));
@@ -399,8 +399,7 @@ async fn run_observed(
     app: App,
     action: impl FnOnce(&Connection, &Roots, &dyn Fn() -> bool) -> Result<Value, ApiError> + Send + 'static,
 ) -> crate::Result<Value> {
-    let permit =
-        admit_reader(&QUERY_GATE, "Other collection queries are running. Retry in a moment.").await?;
+    let permit = admit_reader(&QUERY_GATE, crate::say::COLLECTION_QUERIES_BUSY.text).await?;
     let cancelled = Arc::new(AtomicBool::new(false));
     let _guard = Cancellation(cancelled.clone());
     let result = tokio::task::spawn_blocking(move || {
@@ -419,7 +418,7 @@ pub async fn get(
     crate::auth(&app, &headers)?;
     let query = if let Some(raw) = request.query {
         if raw.len() > 32768 {
-            return Err(ApiError("Collection query is too long".into()));
+            return Err(ApiError(crate::say::COLLECTION_QUERY_TOO_LONG.into()));
         }
         serde_json::from_str::<Query>(&raw).map_err(|_| ApiError("Invalid collection query".into()))?
     } else {
@@ -454,7 +453,7 @@ fn members_from(
 ) -> Result<Value, ApiError> {
     request.query.validate().map_err(ApiError)?;
     if request.view_token != view_token(c, roots, &request.query)? {
-        return Err(ApiError("Collection or filters changed. Reload before selecting works.".into()));
+        return Err(ApiError(crate::say::VIEW_CHANGED_SELECT.into()));
     }
     let chosen = if let Some(ids) = &request.ids {
         if ids.is_empty()
@@ -462,19 +461,19 @@ fn members_from(
             || ids.iter().any(|id| id.len() > 128)
             || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
         {
-            return Err(ApiError("Select 1–10000 distinct works".into()));
+            return Err(ApiError(crate::say::SELECT_DISTINCT_10000.into()));
         }
         ids.iter().map(|id| Arc::from(id.as_str())).collect()
     } else if let Some(view) = reuse.and_then(|r| cached(&format!("{}:{}", r.instance, request.view_token))) {
         if view.ids.len() > 10000 {
-            return Err(ApiError("Select 1–10000 works; refine the filters before continuing".into()));
+            return Err(ApiError(crate::say::SELECT_UP_TO_10000.into()));
         }
         view.ids.clone()
     } else {
         index(c, roots, reuse, cancelled)?.select(&request.query)?
     };
     if chosen.is_empty() || chosen.len() > 10000 {
-        return Err(ApiError("Select 1–10000 works; refine the filters before continuing".into()));
+        return Err(ApiError(crate::say::SELECT_UP_TO_10000.into()));
     }
     let mut rows = Vec::new();
     let mut s =
@@ -483,7 +482,7 @@ fn members_from(
         check(cancelled)?;
         let (display, original) = s
             .query_row([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(|_| ApiError("A selected work changed. Reload the collection and try again.".into()))?;
+            .map_err(|_| ApiError(crate::say::SELECTION_CHANGED.into()))?;
         let title = if request.query.title_mode == "original" {
             if original.is_empty() {
                 display

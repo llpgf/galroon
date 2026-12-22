@@ -237,7 +237,7 @@ fn extract_one(archive: &Path, password: Option<&str>, control: &Control) -> R<(
     archive_manifest::require_space(needed, fs2::available_space(parent).map_err(|e| e.to_string())?)?;
     let name = archive.file_name().unwrap_or_default().to_string_lossy();
     let out = parent.join(format!("{name}-extracted"));
-    let exe = acquire::helper().ok_or("Archive helper unavailable")?;
+    let exe = acquire::helper().ok_or(crate::say::ARCHIVE_TOOL_MISSING_COPY)?;
     let mut cmd = acquire::hidden_command(&exe);
     cmd.args(["x", "-y", "-sccUTF-8", "-bd"])
         .arg(format!("-o{}", out.display()))

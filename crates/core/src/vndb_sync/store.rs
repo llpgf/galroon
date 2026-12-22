@@ -57,7 +57,7 @@ pub fn local_status(status: i64) -> Result<&'static str> {
         3 => Ok("on_hold"),
         4 => Ok("dropped"),
         5 => Ok("backlog"),
-        _ => Err(Error("VNDB has no unambiguous play status. Choose the local status explicitly.".into())),
+        _ => Err(Error(crate::say::SYNC_STATUS_AMBIGUOUS.into())),
     }
 }
 pub fn remote_status(status: &str) -> Result<i64> {
@@ -224,15 +224,15 @@ pub fn current(c: &Connection, mode: &str, id: i64, field: &str, fingerprint: &s
     let row = rows(c, mode)?
         .into_iter()
         .find(|r| r.subject_id == id && r.field == field)
-        .ok_or_else(|| Error("VNDB preview changed. Preview again.".into()))?;
+        .ok_or_else(|| Error(crate::say::VNDB_PREVIEW_CHANGED.into()))?;
     if row.fingerprint != fingerprint {
-        return Err(Error("VNDB or local state changed. Preview again.".into()));
+        return Err(Error(crate::say::VNDB_STATE_CHANGED.into()));
     }
     Ok(row)
 }
 pub fn import(c: &Connection, id: i64) -> Result<String> {
     if !candidates(c, id)?.is_empty() {
-        return Err(Error("Link the existing VNDB card instead of creating a duplicate".into()));
+        return Err(Error(crate::say::VNDB_CARD_DUPLICATE.into()));
     }
     let (status, rating, raw): (i64, i64, String) =
         c.query_row("SELECT status,rating,subject FROM vndb_sync_remote WHERE subject_id=?1", [id], |r| {
@@ -288,12 +288,12 @@ pub fn merge(c: &Connection, source: &str, target: &str) -> Result<()> {
     if c.query_row("SELECT EXISTS(SELECT 1 FROM vndb_sync_links WHERE work_id=?1)", [target], |r| {
         r.get::<_, bool>(0)
     })? {
-        return Err(Error("Both works have VNDB sync links. Unlink one before merging.".into()));
+        return Err(Error(crate::say::MERGE_BOTH_SYNCED.into()));
     }
     let target_vn: Option<String> =
         c.query_row("SELECT vndb_id FROM works WHERE id=?1", [target], |r| r.get(0))?;
     if target_vn.is_some_and(|v| !v.is_empty() && v != format!("v{id}")) {
-        return Err(Error("Cannot merge sync links for different VNDB works".into()));
+        return Err(Error(crate::say::MERGE_SYNC_DIFFERENT.into()));
     }
     c.execute("UPDATE works SET status=(SELECT status FROM works WHERE id=?1),personal_rating=(SELECT personal_rating FROM works WHERE id=?1),status_since=coalesce((SELECT status_since FROM works WHERE id=?1),status_since) WHERE id=?2",params![source,target])?;
     c.execute("UPDATE vndb_sync_links SET work_id=?2,hidden=0 WHERE work_id=?1", params![source, target])?;

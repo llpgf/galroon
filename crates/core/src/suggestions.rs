@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     response::{IntoResponse, Response},
     Json,
 };
@@ -33,15 +33,11 @@ impl From<crate::ApiError> for Error {
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        if self.0.starts_with("Conflict:") {
-            (StatusCode::CONFLICT, Json(json!({"error":self.0,"code":"suggestion_changed"}))).into_response()
-        } else {
-            crate::ApiError(self.0).into_response()
-        }
+        crate::say::respond(&self.0)
     }
 }
 fn conflict() -> Error {
-    Error("Conflict: resource or suggestion changed. Reload before confirming.".into())
+    Error(crate::say::SUGGESTION_CHANGED.into())
 }
 pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS match_suggestions(id TEXT PRIMARY KEY,resource_id TEXT NOT NULL REFERENCES resources(id),resource_revision INTEGER NOT NULL,works TEXT NOT NULL CHECK(json_valid(works) AND json_array_length(works)>0),query TEXT NOT NULL,rationale TEXT NOT NULL,source TEXT NOT NULL,verified INTEGER NOT NULL CHECK(verified IN (0,1)),verification TEXT NOT NULL CHECK(json_valid(verification)),state TEXT NOT NULL CHECK(state IN ('open','confirmed','dismissed','stale')),created INTEGER NOT NULL,updated INTEGER NOT NULL);
@@ -76,7 +72,7 @@ pub struct Batch {
 fn writable(a: &App, h: &HeaderMap) -> R<String> {
     let who = crate::access::authenticate(a, h)?;
     if !matches!(who.role.as_str(), "owner" | "desktop" | "web_owner") {
-        return Err(Error("Desktop access required".into()));
+        return Err(Error(crate::say::DESKTOP_ONLY.into()));
     }
     let name = if who.role == "owner" {
         "owner".into()
@@ -134,12 +130,14 @@ fn store(c: &Connection, rid: &str, v: &Create, source: &str, candidates: &[Valu
     validate(v)?;
     available(c, rid, v.revision)?;
     let input = crate::automatch::catalog_input(c, rid)?
-        .ok_or_else(|| Error("Resource has no usable files".into()))?;
+        .ok_or_else(|| Error(crate::say::FILES_NONE_USABLE.into()))?;
     let mut works = Vec::new();
     let mut reasons = Vec::new();
     for id in &v.works {
-        let work =
-            candidates.iter().find(|w| w["id"] == *id).ok_or_else(|| Error("VNDB work not found".into()))?;
+        let work = candidates
+            .iter()
+            .find(|w| w["id"] == *id)
+            .ok_or_else(|| Error(crate::say::VNDB_WORK_NOT_FOUND.into()))?;
         let title = work["title"]
             .as_str()
             .filter(|t| !t.is_empty())
@@ -231,7 +229,7 @@ fn pending(c: &Connection, id: &str, revision: i64, verified_only: bool) -> R<Va
     }
     available(c, v["resource_id"].as_str().unwrap(), revision)?;
     if verified_only && v["verified"] != true {
-        return Err(Error("Only verified suggestions may be batch confirmed".into()));
+        return Err(Error(crate::say::SUGGESTIONS_UNVERIFIED.into()));
     }
     Ok(v)
 }
@@ -249,7 +247,7 @@ fn bind(db: &Db, id: &str, revision: i64, verified_only: bool, candidates: &[Val
         let candidate = candidates
             .iter()
             .find(|c| c["id"] == work["vndb_id"])
-            .ok_or_else(|| Error("VNDB work not found".into()))?;
+            .ok_or_else(|| Error(crate::say::VNDB_WORK_NOT_FOUND.into()))?;
         let work = crate::create_work_in(&tx, &work_fields(candidate))?;
         let wid = work["id"].as_str().unwrap().to_owned();
         if bindings.iter().any(|b: &editions::Binding| b.work_id == wid) {
@@ -305,7 +303,11 @@ pub async fn batch_confirm(State(a): State<App>, h: HeaderMap, Json(v): Json<Bat
     for (id, revision) in v.ids.iter().zip(v.revisions) {
         results.push(match confirm_one(&a.db, id, revision, true).await {
             Ok(value) => value,
-            Err(e) => json!({"id":id,"error":e.0,"confirmed":false}),
+            Err(e) => {
+                let mut refused = json!({"id":id,"error":e.0,"confirmed":false});
+                crate::say::label(&mut refused, "error");
+                refused
+            }
         });
     }
     Ok(Json(json!({"results":results})))

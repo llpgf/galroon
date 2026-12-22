@@ -32,7 +32,7 @@ export function useWork(id: string, seed?: Work) {
       })
       .catch(error => {
         if (!live) return;
-        if (error instanceof ApiRequestError && /not found|merged/i.test(error.message)) setMissing(true);
+        if (error instanceof ApiRequestError && error.code === 'work_not_found') setMissing(true);
         else reportError(error);
       });
     return () => {

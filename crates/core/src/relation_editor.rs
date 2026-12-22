@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 type R<T> = Result<T, ApiError>;
 fn authorize(a: &App, h: &HeaderMap) -> R<()> {
     if !matches!(crate::access::authenticate(a, h)?.role.as_str(), "owner" | "desktop" | "web_owner") {
-        return Err(ApiError("Local owner access required".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(())
 }
@@ -28,9 +28,7 @@ pub struct Page {
 }
 fn revealed(value: bool) -> R<()> {
     if !value {
-        return Err(ApiError(
-            "Relationship editing includes hidden credits. Enable spoilers to review them.".into(),
-        ));
+        return Err(ApiError(crate::say::SPOILERS_HIDDEN.into()));
     }
     Ok(())
 }
@@ -163,7 +161,7 @@ fn prepare(c: &Connection, id: &str, input: &Edit, history_revision: Option<i64>
     }
     let (revision, before) = store::read(c, id)?;
     if revision != input.revision {
-        return Err(ApiError("Relationship corrections changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::CORRECTIONS_CHANGED.into()));
     }
     let historical = if let Some(target) = history_revision {
         if target <= 0 {
@@ -261,9 +259,7 @@ pub async fn commit(
     }
     let preview = prepare(&c, &id, &input.edit, input.history_revision)?;
     if preview["preview_digest"] != input.preview_digest {
-        return Err(ApiError(
-            "Relationship preview changed. Review the current before and after again.".into(),
-        ));
+        return Err(ApiError(crate::say::RELATIONSHIP_PREVIEW_CHANGED.into()));
     }
     Ok(Json(store::change(&mut c, &id, &input.edit)?))
 }
@@ -305,7 +301,7 @@ fn cached_candidate(c: &Connection, id: &str) -> R<Value> {
         .ok_or_else(|| ApiError(format!("Resolve candidate {id} before reviewing this change.")))?;
     let profile = if kind == "work" { &value["vn"] } else { &value["profile"] };
     if profile["id"] != id {
-        return Err(ApiError("Candidate identity changed. Resolve it again.".into()));
+        return Err(ApiError(crate::say::CANDIDATE_CHANGED.into()));
     }
     Ok(
         json!({"id":id,"kind":kind,"name":if kind=="work"{&profile["title"]}else{&profile["name"]},"original":if kind=="work"{&profile["alttitle"]}else{&profile["original"]},"aliases":profile["aliases"],"fetched_at":value["fetched_at"]}),

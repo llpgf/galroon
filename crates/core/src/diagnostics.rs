@@ -109,7 +109,7 @@ pub async fn requests(request: Request, next: Next) -> Response {
 pub async fn read(State(a): State<crate::App>, h: HeaderMap) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role != "owner" {
-        return Err(crate::ApiError("Local owner access required".into()));
+        return Err(crate::ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(Json(snapshot().map_err(crate::ApiError)?))
 }

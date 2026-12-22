@@ -101,7 +101,7 @@ impl Stored {
             || self.weekday.is_some_and(|v| v > 6)
             || matches!(self.frequency, Frequency::Weekly) && self.weekday.is_none()
         {
-            return Err("Invalid backup schedule time, weekday or keep (1-100)".into());
+            return Err(crate::say::BACKUP_SCHEDULE_INVALID.into());
         }
         Ok(())
     }
@@ -237,7 +237,7 @@ impl Schedule {
         value
     }
     fn configure(&self, a: &App, v: Settings) -> R<()> {
-        let _gate = self.gate.try_lock().map_err(|_| "A backup is already running. Retry in a moment.")?;
+        let _gate = self.gate.try_lock().map_err(|_| crate::say::BACKUP_RUNNING)?;
         let mut state = self.state.lock().unwrap();
         let mut next = state.stored.clone();
         next.configure(v);
@@ -260,7 +260,7 @@ impl Schedule {
         let _gate = match self.gate.try_lock() {
             Ok(g) => g,
             Err(_) if role.is_none() => return Ok(None),
-            Err(_) => return Err("A backup is already running. Retry in a moment.".into()),
+            Err(_) => return Err(crate::say::BACKUP_RUNNING.into()),
         };
         let now = (self.clock)();
         let settings = {
@@ -275,11 +275,7 @@ impl Schedule {
             }
             // A failed attempt is retried hourly, including across restarts and manual Run clicks.
             if s.last_error.is_some() && s.last_started.is_some_and(|t| now - t < 3600) {
-                return if role.is_some() {
-                    Err("Backup retry is limited to once per hour".into())
-                } else {
-                    Ok(None)
-                };
+                return if role.is_some() { Err(crate::say::BACKUP_RETRY_LIMIT.into()) } else { Ok(None) };
             }
             let due = s.slot(now) > state.observed && s.last_success.is_none_or(|t| t < s.slot(now));
             let catchup = !state.catchup_checked
@@ -359,21 +355,20 @@ impl Schedule {
         result.map(Some)
     }
     pub(crate) fn export(&self, a: &App, path: &Path, mode: Mode) -> R<PathBuf> {
-        let _gate = self.gate.try_lock().map_err(|_| "A backup is already running. Retry in a moment.")?;
-        let _mutation =
-            a.mutation_lock.try_lock().map_err(|_| "Another change is in progress. Retry in a moment.")?;
+        let _gate = self.gate.try_lock().map_err(|_| crate::say::BACKUP_RUNNING)?;
+        let _mutation = a.mutation_lock.try_lock().map_err(|_| crate::say::ANOTHER_CHANGE_RUNNING)?;
         preflight(a, path, &*self.space)?;
         backup::export_with(&a.db, path, Some(&a.device_dir), backup::Options { mode, ..Default::default() })
     }
 }
 fn destination(a: &App, path: &Path) -> R<PathBuf> {
     plans::validate_chain(path)?;
-    let path = path.canonicalize().map_err(|_| "Choose an existing backup destination folder")?;
+    let path = path.canonicalize().map_err(|_| crate::say::BACKUP_FOLDER_REQUIRED)?;
     if !path.is_dir() {
-        return Err("Choose an existing backup destination folder".into());
+        return Err(crate::say::BACKUP_FOLDER_REQUIRED.into());
     }
     if path.starts_with(a.state_dir.canonicalize().map_err(|e| e.to_string())?) {
-        return Err("Backup destination must be outside the data directory".into());
+        return Err(crate::say::BACKUP_IN_DATA.into());
     }
     let roots = {
         let c = a.db.lock().map_err(|e| e.to_string())?;
@@ -389,7 +384,7 @@ fn destination(a: &App, path: &Path) -> R<PathBuf> {
         let root = Path::new(&root);
         let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         if path.starts_with(root) {
-            return Err("Backup destination must be outside library roots".into());
+            return Err(crate::say::BACKUP_IN_SOURCE.into());
         }
     }
     let probe = path.join(format!(".galroon-backup-probe-{}", db::id()));
@@ -397,7 +392,7 @@ fn destination(a: &App, path: &Path) -> R<PathBuf> {
         .write(true)
         .create_new(true)
         .open(&probe)
-        .map_err(|e| format!("Backup destination is not writable: {e}"))?;
+        .map_err(|e| crate::say::BACKUP_FOLDER_NOT_WRITABLE.with(&[("reason", &e)]))?;
     let result = file.write_all(b"backup preflight").and_then(|_| file.sync_all());
     drop(file);
     let removed = fs::remove_file(probe);
@@ -430,13 +425,13 @@ fn preflight(a: &App, path: &Path, space: &(dyn Fn(&Path) -> R<u64> + Send + Syn
     let required = (catalog + artwork).saturating_mul(6).div_ceil(5).saturating_add(1 << 30);
     let available = space(&path)?;
     if available < required {
-        return Err(format!("Insufficient backup space: need {required} bytes, available {available}"));
+        return Err(crate::say::BACKUP_NO_SPACE.with(&[("needed", &required), ("available", &available)]));
     }
     Ok(())
 }
 fn folder_manifest(path: &Path, library: &str, origin: Origin) -> R<backup::Manifest> {
     if !path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Galroon-backup-")) {
-        return Err("Not a Galroon backup folder".into());
+        return Err(crate::say::BACKUP_NOT_GALROON.into());
     }
     plans::validate_chain(path)?;
     let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
@@ -499,8 +494,7 @@ fn mark_deleted(a: &App, path: &Path) -> R<()> {
     Ok(())
 }
 fn delete_manual(a: &App, id: &str) -> R<()> {
-    let _gate =
-        a.backup_schedule.gate.try_lock().map_err(|_| "A backup is already running. Retry in a moment.")?;
+    let _gate = a.backup_schedule.gate.try_lock().map_err(|_| crate::say::BACKUP_RUNNING)?;
     let (path, origin, deleted): (String, String, bool) =
         a.db.lock()
             .map_err(|e| e.to_string())?
@@ -509,7 +503,7 @@ fn delete_manual(a: &App, id: &str) -> R<()> {
             })
             .map_err(|e| e.to_string())?;
     if origin != "manual" {
-        return Err("Only manual backups can be deleted".into());
+        return Err(crate::say::BACKUP_NOT_DELETABLE.into());
     }
     if deleted {
         return Ok(());
@@ -523,10 +517,10 @@ fn delete_manual(a: &App, id: &str) -> R<()> {
 }
 fn permission(role: &str, mode: Mode) -> R<()> {
     if !matches!(role, "owner" | "desktop" | "web_owner") {
-        return Err("Desktop access required".into());
+        return Err(crate::say::DESKTOP_ONLY.into());
     }
     if mode == Mode::Full && role != "owner" {
-        return Err("Owner access required for full backups".into());
+        return Err(crate::say::OWNER_ONLY_FULL_BACKUP.into());
     }
     Ok(())
 }
