@@ -188,9 +188,11 @@ pub(crate) async fn read_snapshot(
     a: App,
     action: impl FnOnce(&Connection) -> Result<Value, ApiError> + Send + 'static,
 ) -> crate::Result<Value> {
-    let permit =
-        crate::collection_catalog::admit(&READ_GATE, "Other work queries are running. Retry in a moment.")
-            .await?;
+    let permit = crate::collection_catalog::admit_reader(
+        &READ_GATE,
+        "Other work queries are running. Retry in a moment.",
+    )
+    .await?;
     // spawn_blocking outlives its awaiting future. Keep cancellation sticky so it
     // also interrupts SQL started after the request future has already gone away.
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

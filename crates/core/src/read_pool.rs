@@ -13,6 +13,8 @@ use std::{
 
 /// Enough for a page that starts several requests at once; each idle reader keeps at most a 2 MB page cache.
 const READERS: usize = 6;
+/// How many of them the heavier catalog queries may hold, so small polled reads always find one free.
+pub(crate) const HEAVY_READERS: usize = 4;
 /// Page queries are prepared once per reader and reused.
 const CACHED_STATEMENTS: usize = 48;
 /// How long a read queues before it opens a connection of its own. Reads are short, so this only happens

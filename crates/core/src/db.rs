@@ -1,4 +1,8 @@
-use crate::read_pool::{ReadPool, Reader};
+use crate::{
+    collection_catalog::SharedIndex,
+    read_pool::{ReadPool, Reader},
+    LockExt,
+};
 use rusqlite::{params, Connection};
 use std::{
     path::Path,
@@ -13,6 +17,7 @@ pub struct Db {
     // the writer, as the last connection, closes, and a restore can replace the files on Windows.
     readers: Arc<ReadPool>,
     writer: Arc<Mutex<Connection>>,
+    collection: Arc<SharedIndex>,
 }
 impl Db {
     pub(crate) fn new(writer: Connection, path: &Path) -> Self {
@@ -21,7 +26,12 @@ impl Db {
         Self {
             readers: Arc::new(ReadPool::new(shared.then(|| path.to_path_buf()))),
             writer: Arc::new(Mutex::new(writer)),
+            collection: Default::default(),
         }
+    }
+    /// The in-memory index behind collection queries. It learns of changes from the writer connection.
+    pub(crate) fn collection(&self) -> &SharedIndex {
+        &self.collection
     }
     /// A read-only view of everything committed so far, without waiting for the writer.
     /// Do not call this while holding `lock()` or another reader on the same thread.
@@ -231,7 +241,9 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     c.pragma_update(None, "foreign_keys", true)?;
     c.execute("UPDATE jobs SET state='interrupted',message='Core restarted. Resume when ready.' WHERE state IN ('queued','running','pausing','cancelling')", [])?;
     c.execute("UPDATE frontier SET state='pending' WHERE state='running'", [])?;
-    Ok(Db::new(c, path))
+    let db = Db::new(c, path);
+    db.collection.watch(&db.lock_or_recover())?;
+    Ok(db)
 }
 /// Pre-migration snapshots kept per collection. Each upgrade adds one full copy of the catalog.
 const KEEP_MIGRATION_BACKUPS: usize = 5;
