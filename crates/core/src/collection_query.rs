@@ -1,6 +1,6 @@
 //! Collection filtering shared by bounded catalog reads. Keep parity with src/library.ts.
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::OnceLock};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -105,6 +105,9 @@ impl Entry {
     }
 }
 pub fn normalized(s: &str) -> String {
+    if s.is_ascii() {
+        return s.trim().to_ascii_lowercase();
+    }
     s.nfkc().collect::<String>().trim().to_lowercase()
 }
 pub fn tag_names(value: &serde_json::Value) -> Vec<String> {
@@ -121,63 +124,111 @@ pub fn tag_names(value: &serde_json::Value) -> Vec<String> {
     }
     out
 }
-pub fn fold(s: &str) -> String {
-    static MARKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static OTHER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let decomposed = s.nfkd().collect::<String>();
-    // Katakana folds to hiragana so 「まがるみな」 finds 「マガルミナ」. Keep parity with src/search.ts.
-    let lower = MARKS
-        .get_or_init(|| regex::Regex::new(r"\p{M}").unwrap())
-        .replace_all(&decomposed, "")
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if ('\u{30a1}'..='\u{30f6}').contains(&c) {
-                char::from_u32(c as u32 - 0x60).unwrap()
-            } else {
-                c
-            }
-        })
-        .collect::<String>();
-    OTHER
-        .get_or_init(|| regex::Regex::new(r"[^\p{L}\p{N}]+").unwrap())
-        .replace_all(&lower, " ")
-        .trim()
-        .to_owned()
+/// Characters every Unicode version agrees are letters: the bulk of Japanese and Chinese titles.
+fn common_letter(c: char) -> bool {
+    matches!(c, 'a'..='z' | 'A'..='Z' | 'ぁ'..='ゖ' | 'ァ'..='ヺ' | '\u{4e00}'..='\u{9fff}')
 }
-fn close_word(a: &str, b: &str) -> bool {
-    // JS uses UTF-16 units, including the length thresholds and transpositions.
-    let a = a.encode_utf16().collect::<Vec<_>>();
-    let b = b.encode_utf16().collect::<Vec<_>>();
-    let limit = if a.len() >= 8 { 2 } else { 1 };
-    if a.len() < 4 || a.len().abs_diff(b.len()) > limit {
-        return false;
+fn is_mark(c: char) -> bool {
+    static MARK: OnceLock<regex::Regex> = OnceLock::new();
+    c >= '\u{300}'
+        && !common_letter(c)
+        && MARK.get_or_init(|| regex::Regex::new(r"\p{M}").unwrap()).is_match(c.encode_utf8(&mut [0; 4]))
+}
+fn is_word(c: char) -> bool {
+    static WORD: OnceLock<regex::Regex> = OnceLock::new();
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric();
     }
-    let mut previous = (0..=b.len()).collect::<Vec<_>>();
-    let mut older = previous.clone();
-    for i in 1..=a.len() {
-        let mut row = vec![i; b.len() + 1];
-        for j in 1..=b.len() {
-            row[j] = (previous[j] + 1)
-                .min(row[j - 1] + 1)
-                .min(previous[j - 1] + usize::from(a[i - 1] != b[j - 1]));
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                row[j] = row[j].min(older[j - 2] + 1);
+    common_letter(c)
+        || WORD
+            .get_or_init(|| regex::Regex::new(r"[\p{L}\p{N}]").unwrap())
+            .is_match(c.encode_utf8(&mut [0; 4]))
+}
+/// Katakana folds to hiragana so 「まがるみな」 finds 「マガルミナ」. Keep parity with src/search.ts.
+fn hiragana(c: char) -> char {
+    match c {
+        '\u{30a1}'..='\u{30f6}' => char::from_u32(c as u32 - 0x60).unwrap(),
+        _ => c,
+    }
+}
+/// Text as search compares it: compatibility forms, accents, case and kana unified, and everything that is
+/// neither a letter nor a number turned into single spaces. Folding pieces and joining them with a space
+/// gives the same result as folding the joined text, which lets the collection index reuse folded tags.
+pub fn fold(s: &str) -> String {
+    // Whole-string lowercasing, because a final sigma depends on its neighbours.
+    let lower = if s.is_ascii() {
+        s.to_ascii_lowercase()
+    } else {
+        s.nfkd().filter(|c| !is_mark(*c)).collect::<String>().to_lowercase()
+    };
+    let mut out = String::with_capacity(lower.len());
+    let mut gap = false;
+    for c in lower.chars().map(hiragana) {
+        if is_word(c) {
+            if gap && !out.is_empty() {
+                out.push(' ');
             }
+            gap = false;
+            out.push(c);
+        } else {
+            gap = true;
         }
-        if *row.iter().min().unwrap() > limit {
+    }
+    out
+}
+/// Finds words within a small edit distance of one search word.
+/// JS uses UTF-16 units, including the length thresholds and transpositions.
+pub(crate) struct CloseTo {
+    word: Vec<u16>,
+    limit: usize,
+    other: Vec<u16>,
+    rows: [Vec<usize>; 3],
+}
+impl CloseTo {
+    /// None for words too short to be matched loosely.
+    pub(crate) fn new(word: &str) -> Option<Self> {
+        let word = word.encode_utf16().collect::<Vec<_>>();
+        let limit = if word.len() >= 8 { 2 } else { 1 };
+        (word.len() >= 4).then(|| Self { word, limit, other: Vec::new(), rows: Default::default() })
+    }
+    pub(crate) fn matches(&mut self, candidate: &str) -> bool {
+        let (a, b, limit) = (&self.word, &mut self.other, self.limit);
+        b.clear();
+        b.extend(candidate.encode_utf16());
+        if a.len().abs_diff(b.len()) > limit {
             return false;
         }
-        older = previous;
-        previous = row;
+        let [older, previous, row] = &mut self.rows;
+        previous.clear();
+        previous.extend(0..=b.len());
+        older.clone_from(previous);
+        for i in 1..=a.len() {
+            row.clear();
+            row.resize(b.len() + 1, i);
+            for j in 1..=b.len() {
+                row[j] = (previous[j] + 1)
+                    .min(row[j - 1] + 1)
+                    .min(previous[j - 1] + usize::from(a[i - 1] != b[j - 1]));
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    row[j] = row[j].min(older[j - 2] + 1);
+                }
+            }
+            if *row.iter().min().unwrap() > limit {
+                return false;
+            }
+            std::mem::swap(older, previous);
+            std::mem::swap(previous, row);
+        }
+        previous[b.len()] <= limit
     }
-    previous[b.len()] <= limit
 }
 pub fn fuzzy_folded(hay: &str, q: &str) -> bool {
     if q.is_empty() || hay.contains(q) || hay.replace(' ', "").contains(&q.replace(' ', "")) {
         return true;
     }
-    q.split(' ').all(|w| hay.contains(w) || hay.split(' ').any(|candidate| close_word(w, candidate)))
+    q.split(' ').all(|w| {
+        hay.contains(w) || CloseTo::new(w).is_some_and(|mut w| hay.split(' ').any(|word| w.matches(word)))
+    })
 }
 fn value_matches<'a>(filter: &str, values: impl IntoIterator<Item = &'a str>) -> bool {
     if filter.is_empty() {
@@ -226,6 +277,49 @@ pub fn matches(e: &Entry, q: &Query, folded_query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The definition `fold` must keep matching, as src/search.ts writes it.
+    fn fold_with_regexes(s: &str) -> String {
+        let marks = regex::Regex::new(r"\p{M}").unwrap();
+        let other = regex::Regex::new(r"[^\p{L}\p{N}]+").unwrap();
+        let decomposed = s.nfkd().collect::<String>();
+        let lower =
+            marks.replace_all(&decomposed, "").to_lowercase().chars().map(hiragana).collect::<String>();
+        other.replace_all(&lower, " ").trim().to_owned()
+    }
+    #[test]
+    fn folding_every_character_matches_the_regex_definition() {
+        // Everything up to plane 2; beyond it are more ideographs and tags, which are only sampled.
+        let all = (0..0x20000u32).chain((0x20000..=0x10ffff).step_by(97)).filter_map(char::from_u32);
+        for block in all.collect::<Vec<_>>().chunks(2048) {
+            let text = block.iter().map(|c| format!("a{c}b")).collect::<String>();
+            assert_eq!(fold(&text), fold_with_regexes(&text), "block at {:?}", block[0]);
+        }
+        for text in ["", " ", "ΟΔΥΣΣΕΥΣ ΟΔΟΣ", "İstanbul ß Straße", "が か\u{3099} ｶﾞ", "\u{301}a\u{301}"]
+        {
+            assert_eq!(fold(text), fold_with_regexes(text), "{text:?}");
+        }
+    }
+    #[test]
+    fn folding_pieces_equals_folding_the_joined_text() {
+        let pieces = [
+            "ΟΔΟΣ",
+            "\u{301}Σ",
+            "",
+            "  ",
+            "Ｓｔｅｉｎｓ;Gate",
+            "マガルミナ -",
+            "\u{3099}か",
+            "Café",
+            "2 & 3",
+        ];
+        for a in pieces {
+            for b in pieces {
+                let joined =
+                    [fold(a), fold(b)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+                assert_eq!(joined, fold(&format!("{a} {b}")), "{a:?} + {b:?}");
+            }
+        }
+    }
     #[test]
     fn fuzzy_search_preserves_accents_width_spacing_transposition_and_short_queries() {
         for (text, q, yes) in [
