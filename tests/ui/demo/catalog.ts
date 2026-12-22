@@ -310,11 +310,15 @@ const VOICES: [string, string][] = [
   ['Kujou Haruka', '九条 遥'],
   ['Mizuki Aoi', '水城 葵'],
 ];
-export const staff = [
+export const staff: { id: string; name: string; original: string; role: string; note?: string }[] = [
   ...VOICES.map(([name, original], i) => ({ id: `s${900 + i}`, name, original, role: 'voice' })),
   { id: 's950', name: 'Aizawa Kei', original: '相沢 圭', role: 'scenario' },
   { id: 's951', name: 'Mochizuki Ran', original: '望月 蘭', role: 'art' },
   { id: 's952', name: 'Kurosaki Jun', original: '黒崎 潤', role: 'music' },
+  { id: 's953', name: 'Hanamori Sora', original: '花守 そら', role: 'songs', note: 'オープニング' },
+  { id: 's954', name: 'Toono Makoto', original: '遠野 誠', role: 'director' },
+  { id: 's955', name: 'Nishikawa Emi', original: '西川 恵美', role: 'scenario', note: '共通ルート' },
+  { id: 's956', name: 'Fujisaki Yuu', original: '藤崎 悠', role: 'staff', note: '背景' },
 ];
 export function charactersOf(work: DemoWork): DemoCharacter[] {
   const n = Number(work.id.slice(1)) - 900001;
@@ -330,6 +334,19 @@ export function charactersOf(work: DemoWork): DemoCharacter[] {
     };
   });
 }
+
+export const traits = [
+  ['i1', 'Hair', 'Long'],
+  ['i2', 'Hair', 'Ribbon'],
+  ['i3', 'Eyes', 'Blue'],
+  ['i4', 'Personality', 'Kind'],
+  ['i5', 'Personality', 'Curious'],
+  ['i6', 'Role', 'Astronomy Club Member'],
+  ['i7', 'Engages in', 'Stargazing'],
+].map(([id, group_name, name]) => ({ id, group_name, name, spoiler: 0, lie: false, sexual: false }));
+
+/** One work comes in two editions; the bonus belongs to the limited one. */
+export const twoEditions = { work: 'v900005', limited: '初回限定版', holds: /特典|ドラマCD/ };
 
 export const calendarTitles = [
   '冬空のレクイエム',

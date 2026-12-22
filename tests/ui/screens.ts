@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { DemoCore } from './demo/core.ts';
+import { WORK_SCREENS } from './screens.work.ts';
 
 export type Screen = {
   name: string;
@@ -103,4 +104,5 @@ export const SCREENS: Screen[] = [
     height: 800,
     go,
   })),
+  ...WORK_SCREENS,
 ];

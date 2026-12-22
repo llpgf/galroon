@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, openSync, rmSync, truncateSync, writeFileSync } f
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DemoCore } from './core.ts';
-import { inbox, works } from './catalog.ts';
+import { inbox, twoEditions, works } from './catalog.ts';
 import { coverUrl, DemoVndb } from './vndb.ts';
 
 function sparse(path: string, mib: number) {
@@ -75,10 +75,16 @@ export async function seed(state: string, library: string) {
       const resources =
         await core.api<{ id: string; path: string; revision: number; bindings: unknown[] }[]>('/resources');
       for (const r of resources) {
-        const wanted = byName.get(r.path.split('/').pop()!);
+        const name = r.path.split('/').pop()!,
+          wanted = byName.get(name);
+        const limited = wanted?.work === ids.get(twoEditions.work) && twoEditions.holds.test(name);
         if (wanted && !r.bindings.length)
           await core
-            .api(`/resources/${r.id}/bind`, { work_id: wanted.work, release: '通常版', revision: r.revision })
+            .api(`/resources/${r.id}/bind`, {
+              work_id: wanted.work,
+              release: limited ? twoEditions.limited : '通常版',
+              revision: r.revision,
+            })
             .catch(() => {});
       }
     }
@@ -93,6 +99,21 @@ export async function seed(state: string, library: string) {
         : [];
     });
     await core.api('/resource-kinds/apply', { items: kinds });
+
+    const { editions } = await core.api(`/works/${ids.get(twoEditions.work)}/assets`);
+    for (const { id, label, revision, vndb_id } of editions)
+      await core.api(`/releases/${id}`, {
+        label,
+        revision,
+        vndb_id,
+        work_ids: [ids.get(twoEditions.work)],
+        languages: label === twoEditions.limited ? ['ja'] : ['ja', 'zh-Hant'],
+        platforms: ['Windows'],
+        edition_type: 'original',
+        origin: 'official',
+        released_date: label === twoEditions.limited ? '2026-10-16' : '2026-11-27',
+        notes: label === twoEditions.limited ? '附小冊子與廣播劇' : '',
+      });
 
     for (const [name, kind, mib] of inbox) place(library, name, kind, mib);
     await scan();

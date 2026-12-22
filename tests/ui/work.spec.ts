@@ -1,0 +1,168 @@
+// The work page below its title: files, copies to this computer, editing, and exploring from one work to the next.
+import { expect, test, type Page } from '@playwright/test';
+import type { Work } from '../../src/core/api.ts';
+import { actAsPc } from './pc.ts';
+import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+
+const ONE = '夏空のアステリズム',
+  TWO = '千年桜と狐の嫁入り',
+  OTHER = '月下のカンパネラ',
+  LAST = '夕凪カレンダー';
+let stage: Stage, page: Page, errors: string[];
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
+  stage = await setStage(browser, 'work');
+  // VNDB is asked slowly and one work at a time; have what these pages show ready before anyone looks.
+  for (const title of [ONE, TWO, OTHER, LAST])
+    await stage.core.api(`/works/${(await byTitle(title)).id}/exploration?spoilers=false`);
+});
+test.afterAll(() => stage?.stop());
+test.beforeEach(async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 860 },
+    reducedMotion: 'reduce',
+  });
+  page = await context.newPage();
+  errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await connect(page, stage.core, 'en');
+});
+test.afterEach(async () => {
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+const byTitle = async (title: string) =>
+  (await stage.core.api<Work[]>('/works')).find(work => work.original_title === title)!;
+const openWork = async (title: string) => {
+  const { id } = await byTitle(title);
+  await page.goto(`${ORIGIN}/#/library/work/${id}`);
+  await expect(page.locator('.cast-character').first()).toBeVisible({ timeout: 20_000 });
+  return id;
+};
+const button = (name: string | RegExp, within = page.locator('body')) =>
+  within.getByRole('button', { name, exact: typeof name === 'string' });
+const sheet = () => page.locator('.sheet[open]').last();
+const pc = () => page.evaluate(() => (window as any).__pc);
+
+test('copies the game to this computer and goes on after the sheet is closed', async () => {
+  await actAsPc(page, stage.core);
+  await openWork(ONE);
+  await button('Copy to this PC', page.locator('.quick-files')).click();
+  // What is needed to play is ticked; bonus material is not.
+
+  const ticked = sheet().locator('.check-rows input:checked');
+  await expect(ticked).toHaveCount(3);
+  await expect(button('Start copying', sheet())).toBeDisabled();
+  await button('Choose folder', sheet()).click();
+  await expect(sheet().getByText(`D:\\Games\\${ONE}`)).toBeVisible();
+  await button('Start copying', sheet()).click();
+  await expect(sheet().getByText('40%')).toBeVisible();
+  await button('Close', sheet()).click();
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await expect(page.locator('.quick-files')).toContainText('40%');
+  await page.evaluate(() => ((window as any).__finishCopy = true));
+  await expect(page.locator('.toast')).toContainText('Copied to D:\\Games');
+  const { copies } = await pc();
+  expect(copies).toHaveLength(1);
+  expect(copies[0]).toMatchObject({ destination: 'D:\\Games', folder: ONE, extract: false });
+  expect(copies[0].items).toHaveLength(3);
+});
+
+test('asks a paired computer once where the source is, then opens the folder', async () => {
+  await actAsPc(page, stage.core, true);
+  await openWork(ONE);
+  await button('Open folder', page.locator('.quick-files')).click();
+  await sheet().getByRole('textbox').fill('Z:\\Galgame');
+  await expect(sheet().locator('.mapping.example')).toContainText('Z:\\Galgame\\');
+  await button('Save & open', sheet()).click();
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await expect.poll(async () => (await pc()).revealed.length).toBe(1);
+  await button('Open folder', page.locator('.quick-files')).click();
+  await expect.poll(async () => (await pc()).revealed.length).toBe(2);
+  for (const path of (await pc()).revealed) expect(path).toMatch(/^Z:\\Galgame\\.*夏空/);
+});
+
+test('protects unsaved details, saves an own title, and goes back to the source', async () => {
+  const id = await openWork(OTHER);
+  const edit = async () => {
+    await button('More options', page.locator('.work-actions')).click();
+    await page.locator('.work-actions .menu-item').first().click();
+  };
+  await edit();
+  const title = sheet().getByRole('textbox', { name: 'Display title' });
+  await title.fill('Moonlit Campanella');
+  await page.keyboard.press('Escape');
+  await expect(sheet()).toContainText('Discard unsaved changes?');
+  await button('Keep editing', sheet()).click();
+  await expect(title).toHaveValue('Moonlit Campanella');
+  await button('Save', sheet()).click();
+  await expect(page.locator('.work-info h1')).toHaveText('Moonlit Campanella');
+  await edit();
+  await button(/^Source of Display title: Your version/, sheet()).click();
+  await sheet().locator('.source-option').first().click();
+  await expect(title).not.toHaveValue('Moonlit Campanella');
+  await button('Save', sheet()).click();
+  await expect(page.locator('.work-info h1')).not.toHaveText('Moonlit Campanella');
+  expect((await stage.core.api<Work>(`/works/${id}`)).title).not.toBe('Moonlit Campanella');
+});
+
+test('explores from a character to a voice and into another work, and back the same way', async () => {
+  await openWork(ONE);
+  const character = page.locator('.cast-character').first(),
+    name = (await character.locator('strong').textContent())!;
+  await character.focus();
+  await page.keyboard.press('Enter');
+  const shown = page.locator('.exploration-frame:not([hidden])');
+  await expect(shown.locator('h1')).toHaveText(name);
+  await expect(shown.locator('.page-crumb')).toHaveText(ONE);
+  await shown.locator('.work-tile-parts button').first().click();
+  await expect(shown.locator('.page-crumb')).toHaveText(name);
+  // Works already here say so, and narrowing to them keeps only those.
+  await expect(shown.locator('.work-tile-owned').first()).toBeVisible();
+  const all = await shown.locator('.work-tile').count();
+  await shown.getByRole('radio', { name: /^In collection/ }).click();
+  await expect(shown.locator('.work-tile:not([data-owned])')).toHaveCount(0);
+  expect(await shown.locator('.work-tile').count()).toBeLessThanOrEqual(all);
+  await button('Back', shown.locator('.page-bar')).click();
+  await button('Back', shown.locator('.page-bar')).click();
+  await expect(shown.locator('.work-info h1')).toHaveText(ONE);
+  await expect(character).toBeFocused();
+});
+
+test('keeps files folded for one edition, and compares and prefers between two', async () => {
+  await openWork(ONE);
+  const section = page.locator('#work-files');
+  await expect(section.locator('.file-row')).toHaveCount(0);
+  await button('Editions and file details', page.locator('.quick-files')).click();
+  await expect(section.locator('.file-row')).toHaveCount(6);
+  await openWork(TWO);
+  await expect(section.locator('.file-row')).toHaveCount(3);
+  await button('Compare editions', section).click();
+  await expect(sheet().getByRole('columnheader')).toHaveCount(2);
+  await expect(sheet().getByRole('row', { name: /^Languages/ })).toContainText('Japanese');
+  await button('Use as preferred edition', sheet()).last().click();
+  await expect(sheet().locator('[aria-pressed="true"]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(section.locator('.prefer-toggle[aria-pressed="true"]')).toHaveCount(1);
+  expect((await byTitle(TWO)).preferred_release_id).toBeTruthy();
+});
+
+test('hides a character after review and can bring it back from the history', async () => {
+  await openWork(LAST);
+  const cast = page.locator('.cast-character'),
+    before = await cast.count(),
+    name = (await cast.first().locator('strong').textContent())!;
+  const edit = () => button('Edit relationships', page.locator('#work-related')).click();
+  await edit();
+  await button(`Hide: ${name}`, sheet()).click();
+  await button('Review 1 change', sheet()).click();
+  await expect(sheet().locator('.change-rows')).toContainText(name);
+  await button('Save changes', sheet()).click();
+  await expect(cast).toHaveCount(before - 1);
+  await edit();
+  await sheet().getByText('Decision history').click();
+  await button('Use previous state', sheet()).click();
+  await button('Review 1 change', sheet()).click();
+  await button('Save changes', sheet()).click();
+  await expect(cast).toHaveCount(before);
+});

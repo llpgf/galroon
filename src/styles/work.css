@@ -132,9 +132,6 @@
 .work-tags button:hover {
   color: var(--text);
 }
-.work-info .description {
-  max-width: 74ch;
-}
 
 /* Files, beside the title */
 .quick-files {
@@ -261,7 +258,7 @@
 .work-anchors .btn-icon {
   margin-left: auto;
 }
-.work-experience :is(section, .section)[id] {
+.work-section[id] {
   scroll-margin-top: calc(var(--bar-h) + 56px);
 }
 .work-loading {

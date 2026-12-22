@@ -1,10 +1,17 @@
-import { ListWorkChoice } from '../lists/ListWorkChoice';
-import { useWorkAssets } from './useWorkAssets';
-import { SplitPrivateReview, type SplitSelection } from './SplitPrivateReview';
 import { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
-import { api, type Work, type Resource } from '../../core/api';
+import { api, bytes, type Resource, type Work } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton, useToast } from '../../ui/Feedback';
+import { Segmented } from '../../ui/Segmented';
+import { ListWorkChoice } from '../lists/ListWorkChoice';
+import { SplitPrivateReview, type SplitSelection } from './SplitPrivateReview';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useWorkAssets } from './useWorkAssets';
+
+/** Joins two cards for the same work, or takes some files out into a work of their own. Nothing on disk moves. */
 export function GroupingEditor({
   work,
   onClose,
@@ -18,21 +25,22 @@ export function GroupingEditor({
     { t } = useTranslation();
   if (!assets.data)
     return (
-      <div className="scrim">
-        <aside className="drawer">
-          <button className="drawer-close icon-button" aria-label={t('close')} onClick={onClose}>
-            <X />
-          </button>
-          {assets.loading ? (
-            <p role="status">{t('loading')}</p>
-          ) : (
-            <div role="alert">
-              <p>{assets.error}</p>
-              <button onClick={assets.reload}>{t('retry')}</button>
-            </div>
-          )}
-        </aside>
-      </div>
+      <Drawer title={t('groupingTitle')} subtitle={work.title} onClose={onClose}>
+        {assets.error ? (
+          <Notice
+            tone="danger"
+            action={
+              <Button size="s" onClick={assets.reload}>
+                {t('retry')}
+              </Button>
+            }
+          >
+            {assets.error}
+          </Notice>
+        ) : (
+          <Skeleton className="skeleton-line" count={5} />
+        )}
+      </Drawer>
     );
   return (
     <GroupingForm
@@ -55,8 +63,9 @@ function GroupingForm({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
-  const [mode, setMode] = useState('merge'),
+  const { t } = useTranslation(),
+    toast = useToast();
+  const [mode, setMode] = useState<'merge' | 'split'>('merge'),
     [destination, setDestination] = useState<Work | null>(null),
     [title, setTitle] = useState(''),
     [selected, setSelected] = useState<string[]>([]),
@@ -66,6 +75,7 @@ function GroupingForm({
   const [privateSelection, setPrivateSelection] = useState<SplitSelection | null>(null);
   const members = resources.filter(r => r.bindings.some(b => b.work_id === work.id));
   const moved = mode === 'merge' ? members : members.filter(r => selected.includes(r.id));
+  const guard = useDiscardGuard(!!destination || !!title.trim() || selected.length > 0, onClose);
   const submit = async () => {
     setBusy(true);
     setError('');
@@ -77,6 +87,7 @@ function GroupingForm({
           : { revision: work.revision, title, resources: selected, private: privateSelection },
       );
       await onSaved();
+      toast(t('changesSaved'));
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -85,113 +96,130 @@ function GroupingForm({
     }
   };
   return (
-    <div className="scrim">
-      <aside className="drawer">
-        <button
-          className="drawer-close icon-button"
-          disabled={busy}
-          aria-label={t('close')}
-          onClick={onClose}
-        >
-          <X />
-        </button>
-        <h2>{t('groupingTitle')}</h2>
-        <p>{t('groupingHint')}</p>
-        {!preview ? (
+    <Drawer
+      title={t(preview ? 'reviewGrouping' : 'groupingTitle')}
+      subtitle={preview ? undefined : work.title}
+      locked={busy}
+      onClose={guard.close}
+      footer={guard.footer(
+        preview ? (
           <>
-            <label>
-              {t('groupingAction')}
-              <select aria-label={t('groupingAction')} value={mode} onChange={e => setMode(e.target.value)}>
-                <option value="merge">{t('mergeWork')}</option>
-                <option value="split">{t('splitWork')}</option>
-              </select>
-            </label>
-            {mode === 'merge' ? (
-              <ListWorkChoice
-                value={destination}
-                onChange={setDestination}
-                disabled={busy}
-                excludeId={work.id}
-              />
-            ) : (
-              <>
-                <label>
-                  {t('newWorkTitle')}
-                  <input value={title} onChange={e => setTitle(e.target.value)} />
-                </label>
-                {members.map(r => (
-                  <label className="checkbox-label" key={r.id}>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(r.id)}
-                      onChange={e =>
-                        setSelected(e.target.checked ? [...selected, r.id] : selected.filter(x => x !== r.id))
-                      }
-                    />
-                    <span>
-                      {r.title}
-                      <small className="path">{r.path}</small>
-                    </span>
-                  </label>
-                ))}
-              </>
-            )}
-            <footer>
-              <button
-                className="primary"
-                disabled={mode === 'merge' ? !destination : !title.trim() || selected.length === 0}
-                onClick={() => setPreview(true)}
-              >
-                {t('reviewGrouping')}
-              </button>
-            </footer>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setPrivateSelection(null);
+                setPreview(false);
+              }}
+            >
+              {t('back')}
+            </Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={mode === 'split' && !privateSelection}
+              onClick={() => void submit()}
+            >
+              {t('confirmGrouping')}
+            </Button>
           </>
         ) : (
           <>
-            <p>
-              <strong>{work.title}</strong> → <strong>{mode === 'merge' ? destination?.title : title}</strong>
-            </p>
-            <p>{t(mode === 'merge' ? 'mergePreviewHint' : 'splitPreviewHint')}</p>
-            <p>{t(mode === 'merge' ? 'mergePreferenceHint' : 'splitPreferenceHint')}</p>
-            {mode === 'merge' && work.bangumi_id && <p>{t('bgmMergeHint')}</p>}
-            {mode === 'merge' && work.vndb_sync_id && <p>{t('vnsMergeHint')}</p>}
-            <p>
-              {moved.length} {t('resources')}
-            </p>
-            {moved.map(r => (
-              <p className="path" key={r.id}>
-                {r.release} · {r.path}
-              </p>
-            ))}
-            <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
-              {mode === 'split' && <SplitPrivateReview workId={work.id} onChange={setPrivateSelection} />}
-            </fieldset>
-            <footer>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setPrivateSelection(null);
-                  setPreview(false);
-                }}
-              >
-                {t('back')}
-              </button>
-              <button
-                className="primary"
-                disabled={busy || (mode === 'split' && !privateSelection)}
-                onClick={() => void submit()}
-              >
-                {t('confirmGrouping')}
-              </button>
-            </footer>
+            <Button onClick={guard.close}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={mode === 'merge' ? !destination : !title.trim() || selected.length === 0}
+              onClick={() => setPreview(true)}
+            >
+              {t('reviewGrouping')}
+            </Button>
           </>
-        )}
-        {error && (
-          <p className="error-text" role="alert">
-            {error}
+        ),
+      )}
+    >
+      {error && <Notice tone="danger">{error}</Notice>}
+      {!preview ? (
+        <>
+          <Segmented
+            label={t('groupingAction')}
+            value={mode}
+            options={[
+              { value: 'merge', label: t('mergeWork') },
+              { value: 'split', label: t('splitWork') },
+            ]}
+            onChange={setMode}
+          />
+          <p className="hint">{t('groupingHint')}</p>
+          {mode === 'merge' ? (
+            <ListWorkChoice
+              value={destination}
+              onChange={setDestination}
+              disabled={busy}
+              excludeId={work.id}
+            />
+          ) : (
+            <>
+              <label>
+                {t('newWorkTitle')}
+                <input value={title} onChange={e => setTitle(e.target.value)} />
+              </label>
+              <ul className="check-rows files">
+                {members.map(r => (
+                  <li key={r.id}>
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(r.id)}
+                        onChange={e =>
+                          setSelected(
+                            e.target.checked ? [...selected, r.id] : selected.filter(x => x !== r.id),
+                          )
+                        }
+                      />
+                      <span className="file-name">
+                        <strong>{r.title}</strong>
+                        <small className="mono">{r.path}</small>
+                      </span>
+                      <span className="file-size">{bytes(r.bytes)}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="grouping-route">
+            <strong>{work.title}</strong>
+            <ArrowRight size={16} aria-hidden="true" />
+            <strong>{mode === 'merge' ? destination?.title : title}</strong>
           </p>
-        )}
-      </aside>
-    </div>
+          <p>
+            {t(mode === 'merge' ? 'mergePreviewHint' : 'splitPreviewHint')}{' '}
+            {t(mode === 'merge' ? 'mergePreferenceHint' : 'splitPreferenceHint')}
+          </p>
+          {mode === 'merge' && work.bangumi_id && <p>{t('bgmMergeHint')}</p>}
+          {mode === 'merge' && work.vndb_sync_id && <p>{t('vnsMergeHint')}</p>}
+          <section className="drawer-group">
+            <h3>{t('groupingFiles', { count: moved.length })}</h3>
+            <ul className="edge-rows">
+              {moved.map(r => (
+                <li key={r.id}>
+                  <span>
+                    <strong>{r.release}</strong>
+                    <small className="mono">{r.path}</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {mode === 'split' && (
+            <fieldset disabled={busy}>
+              <SplitPrivateReview workId={work.id} onChange={setPrivateSelection} />
+            </fieldset>
+          )}
+        </>
+      )}
+    </Drawer>
   );
 }

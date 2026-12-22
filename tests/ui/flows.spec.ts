@@ -114,7 +114,7 @@ test('rates, favourites and annotates a work', async () => {
   await favorite.click();
   await expect(favorite).not.toHaveAttribute('aria-pressed', was!);
   await page.getByRole('textbox', { name: 'Your notes' }).fill('Route order: K, M, S');
-  await page.locator('.notes-actions .primary').click();
+  await page.locator('#work-notes').getByRole('button', { name: 'Save' }).click();
   await expect
     .poll(async () => {
       const work = await stage.core.api<Work>(`/works/${id}`);

@@ -44,7 +44,7 @@ export type Dialog =
   | { kind: 'references'; resource: Resource }
   | { kind: 'resume'; job: Job; changed: () => Promise<void> }
   | { kind: 'grouping'; work: Work }
-  | { kind: 'metadata'; work: Work };
+  | { kind: 'metadata'; work: Work; tab?: 'sources' };
 
 type Dialogs = {
   open: (dialog: Dialog) => void;
@@ -107,6 +107,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       {dialog?.kind === 'metadata' && (
         <MetadataEditor
           work={dialog.work}
+          initialTab={dialog.tab}
           onClose={close}
           onSaved={async () => {
             touch();

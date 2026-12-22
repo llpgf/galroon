@@ -6,7 +6,11 @@ import { appendWorks, type ProfileData, type Related } from './exploration';
 import { manualProfilePath, validManualPage, type ManualProfilePage } from './manualProfile';
 import { mergeProfileCredits } from './profileCredits';
 type Provider = { data: ProfileData; works: Related[] };
-type Manual = { data: ManualProfilePage; works: Related[]; partial: boolean };
+type Manual = { data: ManualProfilePage; pages: number; works: Related[]; partial: boolean };
+/**
+ * The works of one person, character or company: VNDB's pages plus relationships saved here. A catalog change or an
+ * edit reads both again behind what is on screen; only another identity or spoiler choice starts from nothing.
+ */
 export function useProfilePages(
   kind: 'person' | 'character' | 'company',
   id: string,
@@ -15,13 +19,14 @@ export function useProfilePages(
   active = true,
 ) {
   const catalogGeneration = useContext(CatalogGenerationContext);
-  const scope = JSON.stringify([kind, id, spoilers, revision, catalogGeneration]);
+  const scope = JSON.stringify([kind, id, spoilers, revision, catalogGeneration]),
+    identity = JSON.stringify([kind, id, spoilers]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
   const generation = useRef(0),
     providerRequest = useRef<AbortController | null>(null),
     manualRequest = useRef<AbortController | null>(null);
-  const [stateScope, setStateScope] = useState(scope),
+  const [shownIdentity, setShownIdentity] = useState(identity),
     [provider, setProvider] = useState<Provider | null>(null),
     [manual, setManual] = useState<Manual | null>(null);
   const providerRef = useRef<Provider | null>(null),
@@ -30,7 +35,9 @@ export function useProfilePages(
     [manualLoading, setManualLoading] = useState(true),
     [error, setError] = useState(''),
     [manualError, setManualError] = useState('');
-  const requestedPage = useRef(1);
+  const requestedPage = useRef(1),
+    shown = useRef(identity),
+    consistent = useRef<{ identity: string; credits: Related[] }>({ identity, credits: [] });
   const endpoint = { person: 'people', character: 'characters', company: 'companies' }[kind];
   function stop() {
     generation.current++;
@@ -57,19 +64,28 @@ export function useProfilePages(
       if (!Array.isArray(data.works) || data.page !== page) throw new Error('listScopeIncomplete');
       if (expected !== undefined && data.relationship_revision !== expected)
         throw new Error('profileRelationsChanged');
+      const held = providerRef.current;
+      // Reading page 1 again under the same relationships keeps the later pages that were already loaded.
+      const later =
+        page === 1 &&
+        !refresh &&
+        !!held &&
+        held.data.page > 1 &&
+        held.data.relationship_revision === data.relationship_revision;
       const next = {
         data: {
           ...data,
+          ...(later ? { page: held.data.page, more: held.data.more } : {}),
           local_relationships_incomplete:
             data.local_relationships_incomplete ||
-            (page > 1 && providerRef.current?.data.local_relationships_incomplete) ||
+            ((page > 1 || later) && held?.data.local_relationships_incomplete) ||
             false,
         },
         works: data.partial
-          ? providerRef.current?.works || []
-          : page === 1
+          ? held?.works || []
+          : page === 1 && !later
             ? data.works
-            : appendWorks(providerRef.current?.works || [], data.works),
+            : appendWorks(held?.works || [], data.works),
       };
       providerRef.current = next;
       setProvider(next);
@@ -98,13 +114,14 @@ export function useProfilePages(
       );
       if (controller.signal.aborted || token !== generation.current || currentScope.current !== scope) return;
       if (after && data.next === after) throw new Error('listScopeIncomplete');
+      const held = manualRef.current,
+        later = !after && !!held && held.pages > 1 && held.data.revision === data.revision;
       const next = {
-        data,
-        works: after ? mergeProfileCredits(manualRef.current?.works || [], data.works) : data.works,
+        data: later ? { ...data, next: held.data.next } : data,
+        pages: after ? (held?.pages || 1) + 1 : later ? held.pages : 1,
+        works: after || later ? mergeProfileCredits(held?.works || [], data.works) : data.works,
         partial:
-          data.partial ||
-          !!data.missing_work_ids.length ||
-          (after ? manualRef.current?.partial || false : false),
+          data.partial || !!data.missing_work_ids.length || (after || later ? held?.partial || false : false),
       };
       manualRef.current = next;
       setManual(next);
@@ -120,11 +137,14 @@ export function useProfilePages(
   }
   useEffect(() => {
     stop();
-    setStateScope(scope);
-    providerRef.current = null;
-    manualRef.current = null;
-    setProvider(null);
-    setManual(null);
+    if (shown.current !== identity) {
+      shown.current = identity;
+      setShownIdentity(identity);
+      providerRef.current = null;
+      manualRef.current = null;
+      setProvider(null);
+      setManual(null);
+    }
     if (active) {
       void providerPage(1);
       void manualPage(null);
@@ -155,12 +175,16 @@ export function useProfilePages(
     setManualLoading(false);
     setManualError('profileLoadCancelled');
   }
-  const same = stateScope === scope,
+  const same = shownIdentity === identity,
     p = same ? provider : null,
     m = same ? manual : null;
-  const changed = !!p && !!m && p.data.relationship_revision !== m.data.revision;
+  const differ = !!p && !!m && p.data.relationship_revision !== m.data.revision;
+  // While either side is still being read the two may belong to different revisions; the last pair that agreed stays.
+  const changed = differ && !loading && !manualLoading;
+  if (!differ)
+    consistent.current = { identity, credits: mergeProfileCredits(p?.works || [], m?.works || []) };
+  const credits = changed || consistent.current.identity !== identity ? [] : consistent.current.credits;
   const incomplete = !!p?.data.local_relationships_incomplete || !!m?.partial || changed;
-  const credits = changed ? [] : mergeProfileCredits(p?.works || [], m?.works || []);
   return {
     cancelProvider,
     cancelManual,

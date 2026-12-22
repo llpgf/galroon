@@ -3,6 +3,7 @@ import {
   appendWorks,
   visibleWorkTags,
   safeExternalUrl,
+  staffByRole,
   visibleTraits,
   initials,
   imageAllowed,
@@ -109,5 +110,18 @@ describe('profile metadata', () => {
       { id: 'v2', title: 'Two' },
       { id: 'v3', title: 'Three' },
     ]);
+  });
+  it('lists each role once in a familiar order, with a person credited twice kept as one entry', () => {
+    const roles = staffByRole([
+      { id: 's1', aid: 1, name: 'A', role: 'staff' },
+      { id: 's2', aid: 2, name: 'B', role: 'music', note: 'BGM' },
+      { id: 's2', aid: 2, name: 'B', role: 'music', note: 'Opening', eid: 3 },
+      { id: 's2', aid: 2, name: 'B', role: 'music', note: 'BGM', eid: 4 },
+      { id: 's3', aid: 3, name: 'C', role: 'translator' },
+      { id: 's1', aid: 1, name: 'A', role: 'scenario' },
+    ]);
+    expect(roles.map(r => r.role)).toEqual(['scenario', 'music', 'translator', 'staff']);
+    expect(roles[1].people).toHaveLength(1);
+    expect(roles[1].people[0].notes).toEqual(['BGM', 'Opening']);
   });
 });

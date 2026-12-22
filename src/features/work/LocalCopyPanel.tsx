@@ -1,19 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { CircleCheck, FolderCog, FolderOpen, HardDriveDownload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { FolderOpen, HardDriveDownload, X } from 'lucide-react';
 import { bytes, collectionStorageKey, type Resource, type Root, type Work } from '../../core/api';
-import { localFolder, revealInFolder } from './localFolder';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice } from '../../ui/Feedback';
+import { joinResourcePath, localFolder, resolveResourcePath, revealInFolder } from './localFolder';
 import {
   MappingNeededError,
   buildTransferItems,
   cancelLocalTransfer,
   defaultCopySelection,
-  localTransferStatus,
   previewFor,
   startLocalTransfer,
   transferRunning,
-  type TransferProgress,
 } from './localCopy';
+import { ROLE_ICONS } from './QuickFiles';
+import { followTransfer, forgetTransfer, transferPercent, useLocalTransfer } from './useLocalTransfer';
 
 const destinationKey = () => collectionStorageKey('localCopy.destination');
 function savedDestination() {
@@ -23,62 +26,56 @@ function savedDestination() {
     return '';
   }
 }
+/** The name Core gives the folder: characters Windows refuses become underscores. */
+const folderName = (title: string) =>
+  title
+    .replace(/[<>:"/\\|?*]/g, '_')
+    .trim()
+    .replace(/[. ]+$/, '');
 
-/** Copy the chosen resources of one work from the library (for example a NAS share) to a folder on this computer. */
+/** Copies the chosen files of one work from the library (for example a NAS share) to a folder on this computer. */
 export function LocalCopyPanel({
   work,
   resources,
   roots,
   onClose,
-  onNeedsMapping,
+  onMap,
 }: {
   work: Work;
   resources: Resource[];
   roots: Root[];
   onClose: () => void;
-  onNeedsMapping: (r: Resource) => void;
+  /** Opens the folder setup for a source this computer can't reach yet. */
+  onMap: (resource: Resource) => void;
 }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState<string[]>(() =>
     resources.filter(r => defaultCopySelection(r, work.id)).map(r => r.id),
   );
   const [destination, setDestination] = useState(savedDestination),
-    [folder, setFolder] = useState(work.title),
+    [folder, setFolder] = useState(() => folderName(work.title)),
     [extract, setExtract] = useState(false),
     [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false),
+  const [starting, setStarting] = useState(false),
     [error, setError] = useState(''),
-    [progress, setProgress] = useState<TransferProgress | null>(null);
-  const running = busy || transferRunning(progress);
-  useEffect(() => {
-    let live = true;
-    void localTransferStatus()
-      .then(p => {
-        if (live && transferRunning(p)) setProgress(p);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, []);
-  useEffect(() => {
-    if (!transferRunning(progress)) return;
-    const timer = setTimeout(() => {
-      void localTransferStatus()
-        .then(setProgress)
-        .catch(e => setError(e instanceof Error ? e.message : String(e)));
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [progress]);
+    [unmapped, setUnmapped] = useState<Resource | null>(null);
+  const transfer = useLocalTransfer();
+  const { progress } = transfer;
+  const running = transferRunning(progress),
+    busy = starting || running,
+    mine = !transfer.work || transfer.work.id === work.id;
   const chosen = resources.filter(r => selected.includes(r.id));
   const total = chosen.reduce((n, r) => n + r.bytes, 0);
-  const toggle = (id: string, on: boolean) =>
-    setSelected(s => (on ? [...new Set([...s, id])] : s.filter(x => x !== id)));
+  // Known before anything starts: a source without a folder on this computer can't be read.
+  const missing =
+    chosen.find(r => resolveResourcePath(r, roots).needsMapping) ||
+    (unmapped && resolveResourcePath(unmapped, roots).needsMapping ? unmapped : undefined);
+  const target = destination.trim() && folder.trim() ? joinResourcePath(destination, folderName(folder)) : '';
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const start = async () => {
-    if (!chosen.length || !destination.trim() || !folder.trim()) return;
-    setBusy(true);
+    setStarting(true);
     setError('');
-    setProgress(null);
+    setUnmapped(null);
     try {
       const previews = await Promise.all(
         chosen.map(async resource => ({ resource, preview: await previewFor(resource) })),
@@ -93,164 +90,206 @@ export function LocalCopyPanel({
         { destination: destination.trim(), folder: folder.trim(), items, extract },
         password,
       );
-      setProgress(await localTransferStatus());
+      await followTransfer({ id: work.id, title: work.title });
     } catch (e) {
       if (e instanceof MappingNeededError) {
-        setError(t('localCopyNeedsMapping', { title: e.resource.title }));
-        onNeedsMapping(e.resource);
-      } else setError(e instanceof Error ? e.message : String(e));
+        setUnmapped(e.resource);
+        onMap(e.resource);
+      } else fail(e);
     } finally {
       setPassword('');
-      setBusy(false);
+      setStarting(false);
     }
   };
-  const pct =
-    progress && progress.bytes_total > 0
-      ? Math.min(100, Math.round((progress.bytes_done / progress.bytes_total) * 100))
-      : 0;
-  return (
-    <div className="local-copy" role="region" aria-label={t('localCopyTitle')}>
-      <div className="edition-heading">
-        <h3>
-          <HardDriveDownload size={16} /> {t('localCopyTitle')}
-        </h3>
-        <button
-          type="button"
-          className="text-button"
-          aria-label={t('close')}
-          disabled={running}
-          onClick={onClose}
-        >
-          <X size={15} />
-        </button>
-      </div>
-      <p className="muted">{t('localCopyHint')}</p>
-      <div className="local-copy-list">
-        {resources.map(r => {
-          const role = r.bindings.find(b => b.work_id === work.id)?.role || 'unknown';
-          return (
-            <label className="transfer-file" key={r.id}>
-              <input
-                type="checkbox"
-                disabled={running}
-                checked={selected.includes(r.id)}
-                onChange={e => toggle(r.id, e.target.checked)}
-              />
-              <span>
-                <span>{r.title}</span>
-                <small>
-                  {t('role_' + role)} · {bytes(r.bytes)}
-                </small>
-              </span>
-            </label>
-          );
-        })}
-      </div>
-      <p aria-live="polite">{t('localCopySelection', { count: chosen.length, size: bytes(total) })}</p>
-      <label>
-        {t('destination')}
-        <span className="inline">
-          <input
-            value={destination}
-            disabled={running}
-            onChange={e => setDestination(e.target.value)}
-            placeholder={t('localCopyDestinationPlaceholder')}
-          />
-          <button
-            type="button"
-            disabled={running}
-            onClick={() =>
-              void localFolder()
-                .then(p => {
-                  if (p) setDestination(p);
-                })
-                .catch(e => setError(String(e)))
-            }
-          >
-            <FolderOpen size={15} />
-            {t('browse')}
-          </button>
-        </span>
-      </label>
-      <label>
-        {t('localCopyFolder')}
-        <input value={folder} disabled={running} onChange={e => setFolder(e.target.value)} />
-      </label>
-      <label className="checkbox-label">
-        <input
-          type="checkbox"
-          checked={extract}
-          disabled={running}
-          onChange={e => setExtract(e.target.checked)}
-        />
-        {t('localCopyExtract')}
-      </label>
-      {extract && (
-        <label>
-          {t('password')}
-          <input
-            type="password"
-            value={password}
-            disabled={running}
-            autoComplete="off"
-            onChange={e => setPassword(e.target.value)}
-          />
-          <small>{t('passwordHint')}</small>
-        </label>
-      )}
-      {progress && transferRunning(progress) && (
-        <div role="status">
-          <progress max={100} value={pct} />{' '}
-          <small>
-            {t('localCopyState_' + progress.state)} · {bytes(progress.bytes_done)} /{' '}
-            {bytes(progress.bytes_total)}
-            {progress.current && (
-              <>
-                {' '}
-                · <span className="path">{progress.current}</span>
-              </>
+  const done = mine && progress?.state === 'done' ? progress : null;
+  const stopped = mine && (progress?.state === 'failed' || progress?.state === 'cancelled') ? progress : null;
+  const percent = transferPercent(progress);
+
+  if (done)
+    return (
+      <Drawer
+        title={t('localCopyTitle')}
+        subtitle={work.title}
+        onClose={() => {
+          forgetTransfer();
+          onClose();
+        }}
+        footer={
+          <>
+            <Button onClick={forgetTransfer}>{t('localCopyAgain')}</Button>
+            {done.output && (
+              <Button
+                variant="primary"
+                icon={<FolderOpen size={16} />}
+                onClick={() => void revealInFolder(done.output!).catch(fail)}
+              >
+                {t('openFolder')}
+              </Button>
             )}
-          </small>
+          </>
+        }
+      >
+        <div className="copy-result" role="status">
+          <CircleCheck size={28} aria-hidden="true" />
+          <strong>{t('localCopyFinished', { size: bytes(done.bytes_total) })}</strong>
+          {done.output && <span className="mono">{done.output}</span>}
         </div>
-      )}
-      {progress?.state === 'done' && progress.output && (
-        <p role="status">
-          {t('localCopyDone', { path: progress.output })}{' '}
-          <button
-            type="button"
-            onClick={() => void revealInFolder(progress.output!).catch(e => setError(String(e)))}
-          >
-            <FolderOpen size={15} />
-            {t('openFolder')}
-          </button>
-        </p>
-      )}
-      {(progress?.state === 'failed' || progress?.state === 'cancelled') && (
-        <p className="error-text" role="alert">
-          {progress.error}
-        </p>
-      )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="inline">
-        {transferRunning(progress) ? (
-          <button type="button" onClick={() => void cancelLocalTransfer().catch(e => setError(String(e)))}>
-            {t('cancel')}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="primary"
-            disabled={running || !chosen.length || !destination.trim() || !folder.trim()}
+        {error && <Notice tone="danger">{error}</Notice>}
+      </Drawer>
+    );
+  if (running)
+    return (
+      <Drawer
+        title={t('localCopyTitle')}
+        subtitle={transfer.work?.title || (mine ? work.title : undefined)}
+        onClose={onClose}
+        footer={
+          <>
+            <span className="footer-note">{t('localCopyBackground')}</span>
+            <Button variant="danger" onClick={() => void cancelLocalTransfer().catch(fail)}>
+              {t('localCopyStop')}
+            </Button>
+          </>
+        }
+      >
+        <div className="copy-progress">
+          <div>
+            <strong role="status">{t('localCopyState_' + progress!.state)}</strong>
+            <span>{percent}%</span>
+          </div>
+          <progress max={100} value={percent} aria-label={t('localCopyTitle')} />
+          <div>
+            <span>
+              {bytes(progress!.bytes_done)} / {bytes(progress!.bytes_total)}
+            </span>
+          </div>
+          {progress!.current && (
+            <span className="mono copy-current" title={progress!.current}>
+              <bdi dir="ltr">{progress!.current}</bdi>
+            </span>
+          )}
+        </div>
+        {(error || transfer.error) && <Notice tone="danger">{error || transfer.error}</Notice>}
+      </Drawer>
+    );
+  return (
+    <Drawer
+      title={t('localCopyTitle')}
+      subtitle={work.title}
+      locked={starting}
+      onClose={() => {
+        forgetTransfer();
+        onClose();
+      }}
+      footer={
+        <>
+          <span className="footer-note" aria-live="polite">
+            {t('localCopySelection', { count: chosen.length, size: bytes(total) })}
+          </span>
+          <Button
+            variant="primary"
+            icon={<HardDriveDownload size={16} />}
+            loading={starting}
+            disabled={busy || !chosen.length || !target || !!missing}
             onClick={() => void start()}
           >
             {t('localCopyStart')}
-          </button>
+          </Button>
+        </>
+      }
+    >
+      {stopped && (
+        <Notice tone={stopped.state === 'failed' ? 'danger' : 'info'}>
+          {t(stopped.state === 'failed' ? 'localCopyFailed' : 'localCopyCancelled')}{' '}
+          {stopped.state === 'failed' && stopped.error}
+        </Notice>
+      )}
+      {error && <Notice tone="danger">{error}</Notice>}
+      {missing && (
+        <Notice
+          tone="warn"
+          action={
+            <Button size="s" icon={<FolderCog size={15} />} onClick={() => onMap(missing)}>
+              {t('localFolderChoose')}
+            </Button>
+          }
+        >
+          {t('localCopyNeedsMapping', {
+            root: resolveResourcePath(missing, roots).rootLabel || missing.title,
+          })}
+        </Notice>
+      )}
+      <fieldset className="drawer-group" disabled={busy}>
+        <legend>{t('localCopyWhat')}</legend>
+        <ul className="check-rows files">
+          {resources.map(r => {
+            const role = r.bindings.find(b => b.work_id === work.id)?.role || 'unknown';
+            return (
+              <li key={r.id}>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(r.id)}
+                    onChange={e =>
+                      setSelected(old => (e.target.checked ? [...old, r.id] : old.filter(id => id !== r.id)))
+                    }
+                  />
+                  <span className="role-icon">{ROLE_ICONS[role]}</span>
+                  <span className="file-name">
+                    <strong title={r.path}>{r.title}</strong>
+                    <small>{t('role_' + role)}</small>
+                  </span>
+                  <span className="file-size">{bytes(r.bytes)}</span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      </fieldset>
+      <fieldset className="drawer-group" disabled={busy}>
+        <legend>{t('localCopyWhere')}</legend>
+        <label>
+          {t('destination')}
+          <span className="input-with-button">
+            <input
+              value={destination}
+              onChange={e => setDestination(e.target.value)}
+              placeholder={t('localCopyDestinationPlaceholder')}
+            />
+            <Button
+              icon={<FolderOpen size={15} />}
+              onClick={() => void localFolder().then(p => p && setDestination(p), fail)}
+            >
+              {t('browse')}
+            </Button>
+          </span>
+        </label>
+        <label>
+          {t('localCopyFolder')}
+          <input value={folder} onChange={e => setFolder(e.target.value)} />
+        </label>
+        {target && (
+          <p className="hint">
+            {t('localCopyTarget')} <span className="mono">{target}</span>
+          </p>
         )}
-      </div>
-    </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={extract} onChange={e => setExtract(e.target.checked)} />
+          {t('localCopyExtract')}
+        </label>
+        {extract && (
+          <label>
+            {t('password')}
+            <input
+              type="password"
+              value={password}
+              autoComplete="off"
+              onChange={e => setPassword(e.target.value)}
+            />
+            <small className="hint">{t('passwordHint')}</small>
+          </label>
+        )}
+      </fieldset>
+    </Drawer>
   );
 }

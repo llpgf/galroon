@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Languages, RefreshCw, Trash2 } from 'lucide-react';
+import { Languages, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, deleteApi, readApi } from '../../core/api';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
 import { plainDescription } from './exploration';
 
 export type TranslationRecord = {
@@ -125,54 +127,56 @@ export function TranslatedDescription({
         {displayText}
       </p>
       {canToggle && (
-        <button
-          className="text-button description-toggle"
+        <Button
+          variant="link"
+          size="s"
+          className="description-toggle"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
           {t(expanded ? 'showLess' : 'readMore')}
-        </button>
+        </Button>
       )}
       {hasTranslationBar && (
-        <div className="inline translation-bar">
+        <div className="translation-bar">
           {record && (
-            <>
-              <button className="text-button" onClick={() => setShowOriginal(!showOriginal)}>
-                <Languages size={14} />
-                {t(showOriginal ? 'translationShowTranslated' : 'translationShowOriginal')}
-              </button>
-              <small className="muted">
-                {record.provider} · {record.model}
-              </small>
-              {record.stale && <span className="pill">{t('translationStale')}</span>}
-            </>
+            <Button
+              variant="link"
+              size="s"
+              icon={<Languages size={14} />}
+              title={`${record.provider} · ${record.model}`}
+              onClick={() => setShowOriginal(!showOriginal)}
+            >
+              {t(showOriginal ? 'translationShowTranslated' : 'translationShowOriginal')}
+            </Button>
           )}
+          {record?.stale && <span className="translation-stale">{t('translationStale')}</span>}
           {canWrite && state?.configured && (
             <>
-              <button className="text-button" disabled={busy} onClick={() => void translate(!!record)}>
-                {busy ? <RefreshCw size={14} className="spin" /> : <Languages size={14} />}
+              <Button
+                variant="link"
+                size="s"
+                loading={busy}
+                icon={record ? undefined : <Languages size={14} />}
+                onClick={() => void translate(!!record)}
+              >
                 {t(busy ? 'translating' : record ? 'retranslate' : 'translateDescription')}
-              </button>
+              </Button>
               {record && (
-                <button
-                  className="text-button"
+                <IconButton
+                  size="s"
+                  label={t('translationDelete')}
                   disabled={busy}
-                  aria-label={t('translationDelete')}
-                  title={t('translationDelete')}
                   onClick={() => void remove()}
                 >
                   <Trash2 size={13} />
-                </button>
+                </IconButton>
               )}
             </>
           )}
         </div>
       )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Notice tone="danger">{error}</Notice>}
     </>
   );
 }

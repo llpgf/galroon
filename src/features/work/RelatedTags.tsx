@@ -3,6 +3,9 @@ import { CatalogGenerationContext } from '../../core/useOwnedWorks';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { WorkSection } from './WorkSection';
 export type TagReason = { entity_id: string; name: string; kind: 'person' | 'character' | 'company' };
 export function RelatedTags({
   workId,
@@ -29,7 +32,6 @@ export function RelatedTags({
     if (!active) return;
     let live = true;
     setError('');
-    setData(null);
     void api<NonNullable<typeof data>>(
       `/${reference ? 'vns' : 'works'}/${encodeURIComponent(workId)}/related-tags`,
     )
@@ -46,27 +48,37 @@ export function RelatedTags({
   // Only take up a section once there are tags to show (or an error to retry); an empty answer, complete or not, has nothing to act on.
   if (!error && !data?.tags.length) return null;
   return (
-    <section className="explore-section">
-      <h2>{t('relatedPersonalTags')}</h2>
+    <WorkSection title={t('relatedPersonalTags')}>
       {error && (
-        <p role="alert">
-          {error} <button onClick={() => setRetry(value => value + 1)}>{t('retry')}</button>
-        </p>
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" onClick={() => setRetry(value => value + 1)}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
       )}
-      {data?.tags.map(tag => (
-        <div key={tag.id} className="related-tag-reason">
-          <strong>{tag.name}</strong>
-          <div className="inline">
-            {tag.reasons.map(reason => (
-              <button className="metadata-link" key={reason.entity_id} onClick={() => onOpen(reason)}>
-                {reason.name} <small>· {t('profile_' + reason.kind)}</small>
-              </button>
-            ))}
+      <dl className="credits">
+        {data?.tags.map(tag => (
+          <div key={tag.id}>
+            <dt>{tag.name}</dt>
+            <dd>
+              {tag.reasons.map(reason => (
+                <span key={reason.entity_id}>
+                  <button type="button" onClick={() => onOpen(reason)}>
+                    {reason.name}
+                  </button>
+                  <small>{t('profile_' + reason.kind)}</small>
+                </span>
+              ))}
+            </dd>
           </div>
-        </div>
-      ))}
-      {data && !data.complete && <p>{t('relatedTagsIncomplete')}</p>}
-      {data?.complete && !data.tags.length && <p>{t('relatedTagsEmpty')}</p>}
-    </section>
+        ))}
+      </dl>
+      {data && !data.complete && <p className="hint">{t('relatedTagsIncomplete')}</p>}
+    </WorkSection>
   );
 }

@@ -1,0 +1,179 @@
+// The lower half of the work page, what is explored from it, and every sheet opened there.
+import type { Page } from '@playwright/test';
+import type { DemoCore } from './demo/core.ts';
+import type { Screen } from './screens.ts';
+import { actAsPc } from './pc.ts';
+
+type Go = Screen['go'];
+type Then = (page: Page) => Promise<unknown>;
+const at =
+  (title: string, then?: Then): Go =>
+  async (page: Page, core: DemoCore) => {
+    const works = await core.api<{ id: string; title: string }[]>('/works');
+    await page.evaluate(
+      h => {
+        location.hash = h;
+      },
+      `#/library/work/${works.find(w => w.title === title)!.id}`,
+    );
+    await page.locator('.cast-character, .work-unidentified').first().waitFor();
+    await page.waitForTimeout(400);
+    await then?.(page);
+  };
+const ONE = '夏空のアステリズム',
+  TWO = '千年桜と狐の嫁入り';
+/** The desktop app again, now with folders and copies that work. */
+const onPc =
+  (title: string, paired: boolean, then: Then): Go =>
+  async (page, core) => {
+    await actAsPc(page, core, paired);
+    await page.reload();
+    await page.getByRole('navigation').first().waitFor();
+    await at(title, then)(page, core);
+  };
+const menu = async (page: Page, item: number) => {
+  await page.locator('.work-actions .popover-anchor button').last().click();
+  await page.locator('.work-actions .menu-item').nth(item).click();
+};
+const copy = async (page: Page) => {
+  await page.locator('.quick-main .btn').nth(1).click();
+  await page.locator('.sheet input:not([type])').first().fill('D:\\Games');
+};
+const files = (page: Page) => page.locator('.quick-files .btn-link').click();
+
+/** Name, how to get there, whether to take the whole page, and the other looks worth keeping an eye on. */
+const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en')[]][] = [
+  ['work-editions', at(TWO), true, ['light', 'phone', 'en']],
+  [
+    'work-file-menu',
+    at(ONE, async page => {
+      await files(page);
+      await page.waitForTimeout(300);
+      await page.locator('.file-actions .popover-anchor button').nth(1).click();
+    }),
+    false,
+    [],
+  ],
+  ['work-compare', at(TWO, page => page.locator('#work-files header .btn').nth(1).click()), false, ['phone']],
+  ['work-edition-new', at(TWO, page => page.locator('#work-files header .btn').nth(2).click()), false, []],
+  ['work-copy', onPc(ONE, false, copy), false, ['light', 'phone', 'en']],
+  [
+    'work-copy-running',
+    onPc(ONE, false, async page => {
+      await copy(page);
+      await page.locator('.sheet footer .btn-primary').click();
+      await page.locator('.copy-progress').waitFor();
+    }),
+    false,
+    [],
+  ],
+  [
+    'work-copy-done',
+    onPc(ONE, false, async page => {
+      await copy(page);
+      await page.locator('.sheet footer .btn-primary').click();
+      await page.evaluate(() => ((window as any).__finishCopy = true));
+      await page.locator('.copy-result').waitFor();
+    }),
+    false,
+    [],
+  ],
+  [
+    'work-mapping',
+    onPc(ONE, true, async page => {
+      await page.locator('.quick-main .btn-primary').click();
+      await page.locator('.sheet input').fill('Z:\\Galgame');
+    }),
+    false,
+    ['en'],
+  ],
+  ['work-edit', at(ONE, page => menu(page, 0)), false, ['light', 'phone', 'en']],
+  [
+    'work-edit-source',
+    at(ONE, async page => {
+      await menu(page, 0);
+      await page.locator('.source-picker > .btn').nth(1).click();
+    }),
+    false,
+    [],
+  ],
+  [
+    'work-edit-sources',
+    at(ONE, async page => {
+      await menu(page, 0);
+      await page.locator('.sheet .segmented button').nth(1).click();
+    }),
+    false,
+    [],
+  ],
+  [
+    'work-edit-discard',
+    at(ONE, async page => {
+      await menu(page, 0);
+      await page.locator('.metadata-texts input').first().fill('夏空');
+      await page.keyboard.press('Escape');
+    }),
+    false,
+    [],
+  ],
+  ['work-grouping', at(ONE, page => menu(page, 2)), false, []],
+  [
+    'work-relations',
+    at(ONE, page => page.locator('#work-related header .btn-icon').click()),
+    false,
+    ['light'],
+  ],
+  [
+    'work-relations-exact',
+    at(ONE, async page => {
+      await page.locator('#work-related header .btn-icon').click();
+      await page.locator('.sheet footer .btn-quiet').click();
+      await page.locator('.sheet footer .btn-primary').click();
+    }),
+    false,
+    [],
+  ],
+  [
+    'work-character',
+    at(ONE, page => page.locator('.cast-character').first().click()),
+    true,
+    ['light', 'phone', 'en'],
+  ],
+  ['work-person', at(ONE, page => page.locator('.credits button').first().click()), true, ['phone']],
+  ['work-studio', at(ONE, page => page.locator('.work-facts button').first().click()), true, []],
+  ['work-released', at(ONE, page => page.locator('.work-facts button').nth(1).click()), true, []],
+  [
+    'work-trait',
+    at(ONE, async page => {
+      await page.locator('.cast-character').first().click();
+      await page.locator('.trait button').first().click();
+    }),
+    true,
+    [],
+  ],
+  [
+    'work-reference',
+    at(ONE, async page => {
+      await page.locator('.cast-character').first().click();
+      await page.locator('.trait button').first().click();
+      await page.locator('.discovery .cast-voice button').nth(6).click();
+      await page.locator('.reference-work .cast-character').first().waitFor();
+    }),
+    true,
+    ['light', 'phone'],
+  ],
+];
+export const WORK_SCREENS: Screen[] = LOOKS.flatMap(([name, go, full, also]) => [
+  { name: `${name}-dark`, theme: 'dark', language: 'zh-TW', width: 1600, height: 900, full, go },
+  ...also.map(
+    (look): Screen => ({
+      name: `${name}-${look}`,
+      theme: look === 'light' ? 'light' : 'dark',
+      language: look === 'en' ? 'en' : 'zh-TW',
+      width: look === 'phone' ? 390 : look === 'en' ? 1280 : 1600,
+      height: look === 'phone' ? 844 : look === 'en' ? 800 : 900,
+      full: full && look === 'phone',
+      go,
+    }),
+  ),
+]);

@@ -23,8 +23,16 @@ vi.mock('../../core/api', async original => ({
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => false }));
 import i18n from '../../i18n/i18n';
-import { MetadataEditor, MAX_COVER_BYTES, coverFileProblem, type MetadataSnapshot } from './MetadataEditor';
-import { button, hooks, nodes, rerender, resetHooks, settle } from '../../core/testHooks';
+import type { ReactNode } from 'react';
+import { MetadataEditor } from './MetadataEditor';
+import { MetadataFields } from './MetadataFields';
+import { MetadataSources } from './MetadataSources';
+import { MAX_COVER_BYTES, coverFileProblem, type MetadataSnapshot } from './metadataDraft';
+import { hooks, rerender, resetHooks, settle, textOf, type Element } from '../../core/testHooks';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice } from '../../ui/Feedback';
+import { Segmented } from '../../ui/Segmented';
 import type { Work } from '../../core/api';
 const work: Work = {
   id: 'w/1',
@@ -44,6 +52,24 @@ const work: Work = {
   resources: 1,
 };
 const snapshot: MetadataSnapshot = { source: { title: 'Title' }, overrides: {}, revision: 1 };
+// Everything the editor shows, with the parts that keep no state of their own drawn out.
+const PLAIN: unknown[] = [Button, Notice, Segmented, MetadataFields, MetadataSources];
+function nodes(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  if (typeof node !== 'object' || node === null || !('props' in node)) return [];
+  const el = node as Element;
+  const inside =
+    el.type === Drawer
+      ? [el.props.children, el.props.footer]
+      : PLAIN.includes(el.type)
+        ? (el.type as (props: unknown) => ReactNode)(el.props)
+        : typeof el.props.children === 'function'
+          ? null
+          : el.props.children;
+  return [el, ...nodes(inside)];
+}
+const button = (tree: Element[], label: string) =>
+  tree.find(el => el.type === 'button' && textOf(el).includes(label));
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(yes => {
@@ -72,7 +98,7 @@ const fileInput = (tree: ReturnType<typeof nodes>) =>
 const errorText = (tree: ReturnType<typeof nodes>) =>
   tree
     .filter(el => el.props.role === 'alert')
-    .map(el => String(el.props.children))
+    .map(textOf)
     .join(' ');
 beforeEach(async () => {
   await i18n.changeLanguage('en');
@@ -98,7 +124,7 @@ describe('MetadataEditor flows', () => {
     const editor = open();
     await settle();
     fileInput(editor.render()).props.onChange({
-      target: { files: [{ size: 20 * 1024 * 1024, type: 'image/png', name: 'huge.png' }] },
+      target: { value: '', files: [{ size: 20 * 1024 * 1024, type: 'image/png', name: 'huge.png' }] },
     });
     expect(errorText(editor.render())).toContain('at most 16.0 MiB');
     expect(apiMock.api.mock.calls.some(([path]) => String(path).endsWith('/cover'))).toBe(false);
@@ -114,7 +140,7 @@ describe('MetadataEditor flows', () => {
     await settle();
     expect(apiMock.api).toHaveBeenCalledWith('/works/w%2F1/metadata');
     fileInput(editor.render()).props.onChange({
-      target: { files: [{ size: 1024, type: 'image/png', name: 'cover.png' }] },
+      target: { value: '', files: [{ size: 1024, type: 'image/png', name: 'cover.png' }] },
     });
     await settle();
     expect(apiMock.api).toHaveBeenCalledWith('/works/w%2F1/cover', { data_base64: 'iVBORw0KGgo=' });
@@ -151,13 +177,15 @@ describe('MetadataEditor flows', () => {
     );
     const editor = open();
     await settle();
-    const tabs = editor.render().filter(el => el.type === 'button' && el.props.role === 'tab');
-    tabs[0].props.onClick();
-    const tree = editor.render();
-    tree
+    button(editor.render(), 'Sources')!.props.onClick();
+    editor
+      .render()
       .find(el => el.type === 'input' && el.props.placeholder === 'v12345')!
       .props.onChange({ target: { value: 'v17' } });
-    await button(editor.render(), 'Fetch')!.props.onClick();
+    editor
+      .render()
+      .find(el => el.type === 'form')!
+      .props.onSubmit({ preventDefault() {} });
     await settle();
     expect(apiMock.api).toHaveBeenCalledWith('/works/w%2F1/metadata/fetch-source', {
       source: 'vndb',

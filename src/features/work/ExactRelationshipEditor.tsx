@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, EyeOff, Link2, PencilLine, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, readApi } from '../../core/api';
+import { Button, IconButton } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton, useToast } from '../../ui/Feedback';
+import { DecisionHistory } from './DecisionHistory';
 import { relationshipsChanged } from './relationshipChanges';
+import { useDiscardGuard } from './useDiscardGuard';
 import {
   exactIdentity,
   sameExactKey,
@@ -47,7 +53,7 @@ function emptyForm(): Form {
 }
 export function ExactRelationshipEditor({ id, onClose, onSaved }: Props) {
   const { t } = useTranslation(),
-    dialog = useRef<HTMLDialogElement>(null),
+    toast = useToast(),
     controller = useRef<AbortController | null>(null),
     gate = useRef(false),
     alive = useRef(true);
@@ -68,7 +74,6 @@ export function ExactRelationshipEditor({ id, onClose, onSaved }: Props) {
   const base = `/vns/${encodeURIComponent(id)}/relationship-corrections`;
   useEffect(() => {
     alive.current = true;
-    dialog.current?.showModal();
     return () => {
       alive.current = false;
       controller.current?.abort();
@@ -235,395 +240,400 @@ export function ExactRelationshipEditor({ id, onClose, onSaved }: Props) {
       history_revision: review.history_revision,
     });
     relationshipsChanged();
+    toast(t('changesSaved'));
     if (alive.current) {
       onSaved();
       onClose();
     }
   }
   const changed = !!saved && JSON.stringify(saved.corrections) !== JSON.stringify(draft);
+  const guard = useDiscardGuard(changed || !!form, onClose);
   const label = (edge: ExactEdge) =>
     `${edge.name || edge.key.id}${edge.character_name ? ' / ' + edge.character_name : ''}`;
-  const edgeList = (rows: ExactEdge[]) => (
-    <ul className="exact-edges">
-      {rows.map((edge, i) => (
-        <li key={i}>
-          <strong>{label(edge)}</strong>
-          <small>
-            {t('exactKind_' + edge.key.kind)} · {exactIdentity(edge.key)}
-          </small>
-          {edge.local && (
-            <small>
-              {t('exactLocal')} · {t('exactSpoiler_' + (edge.spoiler ?? 2))}
-            </small>
-          )}
-        </li>
-      ))}
-    </ul>
+  const identity = (key: ExactKey) =>
+    exactIdentity(
+      key.kind === 'staff'
+        ? { ...key, role: t('staff_' + key.role, { defaultValue: key.role }) }
+        : key.kind === 'work'
+          ? { ...key, relation: t('relation_' + key.relation, { defaultValue: key.relation }) }
+          : key,
+    );
+  const edgeRow = (edge: ExactEdge, index: number, tools?: ReactNode) => (
+    <li key={index}>
+      <span>
+        <strong>{label(edge)}</strong>
+        <small>
+          {t('exactKind_' + edge.key.kind)} · {identity(edge.key)}
+          {edge.local && ` · ${t('exactLocal')} · ${t('exactSpoiler_' + (edge.spoiler ?? 2))}`}
+        </small>
+      </span>
+      {tools}
+    </li>
+  );
+  const incomplete =
+    !!form &&
+    (!form.person ||
+      form.spoiler === '' ||
+      (['staff', 'voice'].includes(form.kind) && !form.alias) ||
+      (form.kind === 'voice' && !form.characterCandidate));
+  const footer = review ? (
+    <>
+      <Button disabled={busy} onClick={() => setReview(null)}>
+        {t('back')}
+      </Button>
+      <Button variant="primary" loading={writing} disabled={busy} onClick={() => void run(commit, true)}>
+        {t('relationSave')}
+      </Button>
+    </>
+  ) : form ? (
+    <>
+      <Button disabled={busy} onClick={() => setForm(null)}>
+        {t('back')}
+      </Button>
+      <Button variant="primary" disabled={busy || incomplete} onClick={stage}>
+        {t('exactStage')}
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button disabled={writing} onClick={guard.close}>
+        {t('cancel')}
+      </Button>
+      {revealed ? (
+        <Button variant="primary" disabled={busy || !changed} onClick={() => void run(preview)}>
+          {t('relationReview')}
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          onClick={() => {
+            setRevealed(true);
+            void run(load);
+          }}
+        >
+          {t('exactReveal')}
+        </Button>
+      )}
+    </>
   );
   return (
-    <dialog
-      ref={dialog}
-      className="focus-tag-dialog relationship-editor exact-editor"
-      aria-labelledby="exact-heading"
-      onCancel={e => {
-        e.preventDefault();
-        if (!writing) onClose();
-      }}
+    <Drawer
+      wide
+      title={
+        review ? t('relationReview') : form ? t(form.replaces ? 'exactRebind' : 'exactAdd') : t('exactTitle')
+      }
+      subtitle={
+        form?.replaces
+          ? `${t('exactSource')}: ${identity(form.replaces)}`
+          : review
+            ? undefined
+            : t('exactScope')
+      }
+      locked={writing}
+      onClose={guard.close}
+      footer={guard.footer(footer)}
     >
-      <h2 id="exact-heading">{t('exactTitle')}</h2>
-      <p>{t('exactScope')}</p>
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">{t('loading')}</p>}
-      {!revealed ? (
+      {error && (
+        <Notice
+          tone="danger"
+          action={
+            !writing && (
+              <Button size="s" disabled={busy} onClick={() => void run(load)}>
+                {t('relationReload')}
+              </Button>
+            )
+          }
+        >
+          {error}
+        </Notice>
+      )}
+      {!revealed && <p>{t('exactRevealHint')}</p>}
+      {busy && !saved && <Skeleton className="skeleton-line" count={8} />}
+      {saved && (saved.source_partial || saved.source_unavailable) && !form && (
+        <Notice tone="warn">{t('exactIncomplete')}</Notice>
+      )}
+      {saved && review && (
         <>
-          <p>{t('exactRevealHint')}</p>
-          <button
-            className="primary"
-            onClick={() => {
-              setRevealed(true);
-              void run(load);
-            }}
-          >
-            {t('exactReveal')}
-          </button>
-        </>
-      ) : (
-        <>
-          {error && !writing && (
-            <button disabled={busy} onClick={() => void run(load)}>
-              {t('relationReload')}
-            </button>
+          {review.value.shadowed_correction_ids.length > 0 && (
+            <Notice tone="warn">{t('exactShadowed')}</Notice>
           )}
-          {saved && (
-            <>
-              {(saved.source_partial || saved.source_unavailable) && (
-                <p role="status">{t('exactIncomplete')}</p>
-              )}
-              {review ? (
-                <>
-                  <h3>{t('relationReview')}</h3>
-                  {review.value.shadowed_correction_ids.length > 0 && (
-                    <p role="status">{t('exactShadowed')}</p>
-                  )}
-                  <div className="exact-comparison">
-                    <section>
-                      <h4>{t('exactBefore')}</h4>
-                      {edgeList(review.value.before)}
-                    </section>
-                    <section>
-                      <h4>{t('exactAfter')}</h4>
-                      {edgeList(review.value.after)}
-                    </section>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {form ? (
-                    <section className="exact-form">
-                      <h3>{t(form.replaces ? 'exactRebind' : 'exactAdd')}</h3>
-                      {form.replaces && (
-                        <p>
-                          {t('exactSource')}: {exactIdentity(form.replaces)}
-                        </p>
-                      )}
-                      <label>
-                        {t('exactKind')}
-                        <select
-                          disabled={busy || !!form.replaces}
-                          value={form.kind}
-                          onChange={e =>
-                            setForm({ ...emptyForm(), id: form.id, kind: e.target.value as Form['kind'] })
-                          }
-                        >
-                          {(['company', 'character', 'staff', 'voice', 'work'] as const).map(kind => (
-                            <option key={kind} value={kind}>
-                              {t('exactKind_' + kind)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        {t('exactTargetId')}
-                        <input
-                          disabled={busy}
-                          value={form.target}
-                          maxLength={13}
-                          placeholder={
-                            form.kind === 'company'
-                              ? 'p123'
-                              : form.kind === 'character'
-                                ? 'c123'
-                                : form.kind === 'work'
-                                  ? 'v123'
-                                  : 's123'
-                          }
-                          onChange={e =>
-                            setForm({ ...form, target: e.target.value, person: null, alias: '' })
-                          }
-                        />
-                      </label>
-                      {form.kind === 'voice' && (
-                        <label>
-                          {t('exactCharacterId')}
-                          <input
-                            disabled={busy}
-                            value={form.character}
-                            maxLength={13}
-                            placeholder="c123"
-                            onChange={e =>
-                              setForm({ ...form, character: e.target.value, characterCandidate: null })
-                            }
-                          />
-                        </label>
-                      )}
-                      <button
-                        disabled={
-                          busy || !form.target.trim() || (form.kind === 'voice' && !form.character.trim())
-                        }
-                        onClick={() => void run(resolve)}
-                      >
-                        {t('exactResolve')}
-                      </button>
-                      {form.person && (
-                        <div className="exact-candidate">
-                          <strong>{form.person.name}</strong>
-                          <small>
-                            {form.person.original} · {form.person.id}
-                          </small>
-                          {form.characterCandidate && (
-                            <p>
-                              {form.characterCandidate.name} · {form.characterCandidate.id}
-                            </p>
-                          )}
-                          {(form.person.stale || form.characterCandidate?.stale) && (
-                            <p role="status">{t('exactCachedCandidate')}</p>
-                          )}
-                          {['staff', 'voice'].includes(form.kind) && (
-                            <label>
-                              {t('exactAlias')}
-                              <select
-                                disabled={busy}
-                                value={form.alias}
-                                onChange={e => setForm({ ...form, alias: e.target.value })}
-                              >
-                                <option value="">{t('exactSelectAlias')}</option>
-                                {form.person.aliases?.map(a => (
-                                  <option key={a.aid} value={a.aid}>
-                                    {a.name}
-                                    {a.latin ? ' / ' + a.latin : ''} · #{a.aid}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          )}
-                        </div>
-                      )}
-                      {form.kind === 'staff' && (
-                        <label>
-                          {t('exactRole')}
-                          <select
-                            disabled={busy}
-                            value={form.role}
-                            onChange={e => setForm({ ...form, role: e.target.value })}
-                          >
-                            {['scenario', 'chardesign', 'art', 'music', 'songs', 'director', 'staff'].map(
-                              role => (
-                                <option key={role} value={role}>
-                                  {t('staff_' + role)}
-                                </option>
-                              ),
-                            )}
-                          </select>
-                        </label>
-                      )}
-                      {['staff', 'voice'].includes(form.kind) && (
-                        <label>
-                          {t('exactNote')}
-                          <input
-                            disabled={busy}
-                            value={form.note}
-                            maxLength={500}
-                            onChange={e => setForm({ ...form, note: e.target.value })}
-                          />
-                        </label>
-                      )}
-                      {form.kind === 'work' && (
-                        <label>
-                          {t('exactRelation')}
-                          <select
-                            disabled={busy}
-                            value={form.relation}
-                            onChange={e => setForm({ ...form, relation: e.target.value })}
-                          >
-                            {['seq', 'pre', 'set', 'alt', 'char', 'side', 'par', 'ser', 'fan', 'orig'].map(
-                              relation => (
-                                <option key={relation} value={relation}>
-                                  {t('relation_' + relation)}
-                                </option>
-                              ),
-                            )}
-                          </select>
-                        </label>
-                      )}
-                      <label>
-                        {t('exactSpoiler')}
-                        <select
-                          disabled={busy}
-                          value={form.spoiler}
-                          onChange={e => setForm({ ...form, spoiler: e.target.value })}
-                        >
-                          <option value="">{t('exactSelectSpoiler')}</option>
-                          {[0, 1, 2].map(level => (
-                            <option key={level} value={level}>
-                              {t('exactSpoiler_' + level)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div className="exact-actions">
-                        <button disabled={busy} onClick={() => setForm(null)}>
-                          {t('cancel')}
-                        </button>
-                        <button
-                          disabled={
-                            busy ||
-                            !form.person ||
-                            form.spoiler === '' ||
-                            (['staff', 'voice'].includes(form.kind) && !form.alias) ||
-                            (form.kind === 'voice' && !form.characterCandidate)
-                          }
-                          onClick={stage}
-                        >
-                          {t('exactStage')}
-                        </button>
-                      </div>
-                    </section>
-                  ) : (
-                    <button disabled={busy} onClick={() => start()}>
-                      {t('exactAdd')}
-                    </button>
-                  )}
-                  <h3>{t('exactSavedDraft')}</h3>
-                  <ul className="exact-edges">
-                    {draft.map(row => (
-                      <li key={row.id}>
-                        <strong>{row.link?.name || t('relationHide')}</strong>
-                        <small>
-                          {row.replaces ? exactIdentity(row.replaces) : t('exactAdd')}
-                          {row.link ? ' → ' + exactIdentity(row.link.key) : ''}
-                        </small>
-                        {row.link && <small>{t('exactSpoiler_' + row.link.spoiler)}</small>}
-                        <div className="exact-actions">
-                          {row.link && (
-                            <button disabled={busy} onClick={() => start(undefined, row)}>
-                              {t('edit')}
-                            </button>
-                          )}
-                          <button
-                            disabled={busy}
-                            onClick={() => {
-                              setRestoreRevision(undefined);
-                              setDraft(draft.filter(v => v.id !== row.id));
-                              setReview(null);
-                            }}
-                          >
-                            {t('exactRemove')}
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                  <details>
-                    <summary>{t('exactSource')}</summary>
-                    <ul className="exact-edges">
-                      {saved.source.map((edge, i) => (
-                        <li key={i}>
-                          <strong>{label(edge)}</strong>
-                          <small>
-                            {t('exactKind_' + edge.key.kind)} · {exactIdentity(edge.key)}
-                          </small>
-                          <div className="exact-actions">
-                            <button
-                              disabled={busy || draft.some(v => sameExactKey(v.replaces, edge.key))}
-                              onClick={() => hide(edge)}
-                            >
-                              {t('exactHideOne')}
-                            </button>
-                            <button
-                              disabled={busy || draft.some(v => sameExactKey(v.replaces, edge.key))}
-                              onClick={() => start(edge)}
-                            >
-                              {t('exactRebind')}
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                  <details>
-                    <summary>{t('relationHistory')}</summary>
-                    {entries.items.map(item => (
-                      <div className="relationship-history" key={item.revision}>
-                        <span>
-                          #{item.revision} · {new Date(item.created * 1000).toLocaleString()}
-                        </span>
-                        <button
-                          disabled={busy}
-                          onClick={() => {
-                            setDraft(item.before);
-                            setRestoreRevision(item.revision);
-                            setForm(null);
-                            setReview(null);
-                          }}
-                        >
-                          {t('relationUseBefore')}
-                        </button>
-                      </div>
-                    ))}
-                    {entries.next !== null && (
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          void run(async signal => {
-                            const page = await readApi<ExactHistory>(
-                              base + `/history?spoilers=true&before=${entries.next}`,
-                              signal,
-                            );
-                            if (!signal.aborted && alive.current)
-                              setEntries({ items: [...entries.items, ...page.items], next: page.next });
-                          })
-                        }
-                      >
-                        {t('historyOlder')}
-                      </button>
-                    )}
-                  </details>
-                </>
-              )}
-            </>
-          )}
+          <div className="exact-comparison">
+            <section className="drawer-group">
+              <h3>{t('exactBefore')}</h3>
+              <ul className="edge-rows">{review.value.before.map((edge, i) => edgeRow(edge, i))}</ul>
+            </section>
+            <section className="drawer-group">
+              <h3>{t('exactAfter')}</h3>
+              <ul className="edge-rows">{review.value.after.map((edge, i) => edgeRow(edge, i))}</ul>
+            </section>
+          </div>
         </>
       )}
-      <footer>
-        <button disabled={writing} onClick={onClose}>
-          {t('cancel')}
-        </button>
-        {saved &&
-          (review ? (
-            <>
-              <button disabled={busy} onClick={() => setReview(null)}>
-                {t('back')}
-              </button>
-              <button className="primary" disabled={busy} onClick={() => void run(commit, true)}>
-                {t('relationSave')}
-              </button>
-            </>
-          ) : (
-            <button disabled={busy || !changed || !!form} onClick={() => void run(preview)}>
-              {t('relationReview')}
-            </button>
+      {saved && !review && form && (
+        <ExactForm form={form} busy={busy} onChange={setForm} onResolve={() => void run(resolve)} />
+      )}
+      {saved && !review && !form && (
+        <>
+          <section className="drawer-group">
+            <h3>
+              {t('exactSavedDraft')}
+              <Button
+                size="s"
+                variant="quiet"
+                icon={<Plus size={15} />}
+                disabled={busy}
+                onClick={() => start()}
+              >
+                {t('exactAdd')}
+              </Button>
+            </h3>
+            {!draft.length && <p className="hint">{t('exactNone')}</p>}
+            <ul className="edge-rows">
+              {draft.map(row => (
+                <li key={row.id}>
+                  <span>
+                    <strong>{row.link?.name || t('relationHide')}</strong>
+                    <small>
+                      {row.replaces ? identity(row.replaces) : t('exactAdd')}
+                      {row.link && (
+                        <>
+                          {' '}
+                          <ArrowRight size={11} aria-hidden="true" /> {identity(row.link.key)} ·{' '}
+                          {t('exactSpoiler_' + row.link.spoiler)}
+                        </>
+                      )}
+                    </small>
+                  </span>
+                  {row.link && (
+                    <IconButton
+                      size="s"
+                      label={t('edit')}
+                      disabled={busy}
+                      onClick={() => start(undefined, row)}
+                    >
+                      <PencilLine size={15} />
+                    </IconButton>
+                  )}
+                  <IconButton
+                    size="s"
+                    label={t('exactRemove')}
+                    disabled={busy}
+                    onClick={() => {
+                      setRestoreRevision(undefined);
+                      setDraft(draft.filter(v => v.id !== row.id));
+                      setReview(null);
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section className="drawer-group">
+            <h3>{t('exactSource')}</h3>
+            <ul className="edge-rows">
+              {saved.source.map((edge, i) => {
+                const taken = busy || draft.some(v => sameExactKey(v.replaces, edge.key));
+                return edgeRow(
+                  edge,
+                  i,
+                  <>
+                    <IconButton
+                      size="s"
+                      label={t('exactHideOne')}
+                      disabled={taken}
+                      onClick={() => hide(edge)}
+                    >
+                      <EyeOff size={15} />
+                    </IconButton>
+                    <IconButton
+                      size="s"
+                      label={t('exactRebind')}
+                      disabled={taken}
+                      onClick={() => start(edge)}
+                    >
+                      <Link2 size={15} />
+                    </IconButton>
+                  </>,
+                );
+              })}
+            </ul>
+          </section>
+          <DecisionHistory
+            items={entries.items}
+            more={entries.next !== null}
+            busy={busy}
+            onUse={revision => {
+              setDraft(entries.items.find(item => item.revision === revision)!.before);
+              setRestoreRevision(revision);
+              setForm(null);
+              setReview(null);
+            }}
+            onMore={() =>
+              void run(async signal => {
+                const page = await readApi<ExactHistory>(
+                  base + `/history?spoilers=true&before=${entries.next}`,
+                  signal,
+                );
+                if (!signal.aborted && alive.current)
+                  setEntries({ items: [...entries.items, ...page.items], next: page.next });
+              })
+            }
+          />
+        </>
+      )}
+    </Drawer>
+  );
+}
+
+const EXAMPLE: Record<Form['kind'], string> = {
+  company: 'p123',
+  character: 'c123',
+  work: 'v123',
+  staff: 's123',
+  voice: 's123',
+};
+/** One credit: which VNDB entry it points to, confirmed by looking it up, and how it is credited here. */
+function ExactForm({
+  form,
+  busy,
+  onChange,
+  onResolve,
+}: {
+  form: Form;
+  busy: boolean;
+  onChange: (form: Form) => void;
+  onResolve: () => void;
+}) {
+  const { t } = useTranslation();
+  const credited = ['staff', 'voice'].includes(form.kind);
+  const choice = (
+    label: string,
+    value: string,
+    options: [string, string][],
+    change: (value: string) => void,
+    empty?: string,
+  ) => (
+    <label>
+      {t(label)}
+      <select disabled={busy} value={value} onChange={e => change(e.target.value)}>
+        {empty && <option value="">{t(empty)}</option>}
+        {options.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const named = (prefix: string, keys: readonly string[]) =>
+    keys.map((key): [string, string] => [key, t(prefix + key)]);
+  return (
+    <div className="field-grid">
+      <label className="wide">
+        {t('exactKind')}
+        <select
+          disabled={busy || !!form.replaces}
+          value={form.kind}
+          onChange={e => onChange({ ...emptyForm(), id: form.id, kind: e.target.value as Form['kind'] })}
+        >
+          {named('exactKind_', ['company', 'character', 'staff', 'voice', 'work']).map(([key, text]) => (
+            <option key={key} value={key}>
+              {text}
+            </option>
           ))}
-      </footer>
-    </dialog>
+        </select>
+      </label>
+      <label>
+        {t('exactTargetId')}
+        <input
+          disabled={busy}
+          value={form.target}
+          maxLength={13}
+          placeholder={EXAMPLE[form.kind]}
+          onChange={e => onChange({ ...form, target: e.target.value, person: null, alias: '' })}
+        />
+      </label>
+      {form.kind === 'voice' && (
+        <label>
+          {t('exactCharacterId')}
+          <input
+            disabled={busy}
+            value={form.character}
+            maxLength={13}
+            placeholder="c123"
+            onChange={e => onChange({ ...form, character: e.target.value, characterCandidate: null })}
+          />
+        </label>
+      )}
+      <div className="wide">
+        <Button
+          loading={busy}
+          disabled={!form.target.trim() || (form.kind === 'voice' && !form.character.trim())}
+          onClick={onResolve}
+        >
+          {t('exactResolve')}
+        </Button>
+      </div>
+      {form.person && (
+        <div className="wide exact-candidate" role="status">
+          <strong>{form.person.name}</strong>
+          <small>{[form.person.original, form.person.id].filter(Boolean).join(' · ')}</small>
+          {form.characterCandidate && (
+            <small>
+              {form.characterCandidate.name} · {form.characterCandidate.id}
+            </small>
+          )}
+          {(form.person.stale || form.characterCandidate?.stale) && (
+            <small>{t('exactCachedCandidate')}</small>
+          )}
+        </div>
+      )}
+      {form.person &&
+        credited &&
+        choice(
+          'exactAlias',
+          form.alias,
+          (form.person.aliases || []).map(a => [
+            String(a.aid),
+            `${a.name}${a.latin ? ' / ' + a.latin : ''} · #${a.aid}`,
+          ]),
+          alias => onChange({ ...form, alias }),
+          'exactSelectAlias',
+        )}
+      {form.kind === 'staff' &&
+        choice(
+          'exactRole',
+          form.role,
+          named('staff_', ['scenario', 'chardesign', 'art', 'music', 'songs', 'director', 'staff']),
+          role => onChange({ ...form, role }),
+        )}
+      {form.kind === 'work' &&
+        choice(
+          'exactRelation',
+          form.relation,
+          named('relation_', ['seq', 'pre', 'set', 'alt', 'char', 'side', 'par', 'ser', 'fan', 'orig']),
+          relation => onChange({ ...form, relation }),
+        )}
+      {credited && (
+        <label>
+          {t('exactNote')}
+          <input
+            disabled={busy}
+            value={form.note}
+            maxLength={500}
+            onChange={e => onChange({ ...form, note: e.target.value })}
+          />
+        </label>
+      )}
+      {choice(
+        'exactSpoiler',
+        form.spoiler,
+        named('exactSpoiler_', ['0', '1', '2']),
+        spoiler => onChange({ ...form, spoiler }),
+        'exactSelectSpoiler',
+      )}
+    </div>
   );
 }

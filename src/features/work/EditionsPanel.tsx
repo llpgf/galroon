@@ -1,546 +1,293 @@
+import { useEffect, useState, type ReactNode } from 'react';
 import {
-  EditionWorkPicker,
-  membershipCount,
-  type MembershipDelta,
-  type EditionMembershipBase,
-} from './EditionWorkPicker';
-import { useWorkAssets, type WorkAssets, type WorkEditionSummary } from './useWorkAssets';
-import { EditionComparison } from './EditionComparison';
-import { resourceStates } from './editionAvailability';
-import { useEffect, useState } from 'react';
+  Bookmark,
+  ChevronRight,
+  Columns3,
+  ExternalLink,
+  HardDriveDownload,
+  MoreHorizontal,
+  PencilLine,
+  Plus,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Archive, Check, Copy, FolderOpen, HardDriveDownload, Plus, X } from 'lucide-react';
-import { LocalCopyPanel } from './LocalCopyPanel';
-import {
-  api,
-  bytes,
-  isDesktop,
-  isLocalDesktop,
-  type Work,
-  type Resource,
-  type Root,
-  type WorkPreference,
-} from '../../core/api';
-import {
-  copyText,
-  localFolder,
-  resolveResourcePath,
-  revealInFolder,
-  saveLocalRoot,
-  type ResolvedResourcePath,
-} from './localFolder';
+import { api, bytes, type Resource, type Root, type Work, type WorkPreference } from '../../core/api';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { MenuItem, Popover } from '../../ui/Menu';
+import { editionResources, resourceStates } from './editionAvailability';
+import { EditionComparison } from './EditionComparison';
+import { EditionEditor } from './EditionEditor';
+import { FileRow, type FileActions } from './FileRow';
+import type { useWorkAssets, WorkEditionSummary } from './useWorkAssets';
+import { WorkSection } from './WorkSection';
 
-type AssetsHandle = { data: WorkAssets | null; error: string; loading: boolean; reload: () => void };
+const UNSORTED = '';
 
+/**
+ * Every edition with its files. The panel beside the title already covers the usual "open the folder", so one
+ * healthy edition stays folded here; several editions, or files that need attention, are open from the start.
+ */
 export function EditionsPanel({
-  readOnly = false,
+  readOnly,
   work,
   roots,
-  assets: sharedAssets,
-  mapVersion = 0,
-  onMapChanged,
+  assets,
+  unfold,
   onChanged,
-  onPreferenceChanged,
-  onReferences,
-  onAcquire,
-  onOrganize,
-  request,
-  onRequestDone,
-}: {
-  readOnly?: boolean;
+  onCopy,
+  ...actions
+}: FileActions & {
+  readOnly: boolean;
   work: Work;
   roots: Root[];
-  assets?: AssetsHandle;
-  mapVersion?: number;
-  onMapChanged?: () => void;
+  assets: ReturnType<typeof useWorkAssets>;
+  /** Changes when something else on the page leads here; everything is then opened. */
+  unfold: number;
   onChanged: () => Promise<void>;
-  onPreferenceChanged: (value: WorkPreference) => Promise<void>;
-  onReferences: (r: Resource) => void;
-  onAcquire: (r: Resource) => void;
-  onOrganize: (r: Resource) => void;
-  /** Asked from the top of the page: set up a source folder on this computer, or start copying to it. */
-  request?: { kind: 'map'; resource: Resource } | { kind: 'copy' } | null;
-  onRequestDone?: () => void;
+  /** Only where files can be copied to this computer. */
+  onCopy?: () => void;
 }) {
   const { t } = useTranslation();
-  const [platforms, setPlatforms] = useState(''),
-    [origin, setOrigin] = useState(''),
-    [editionNotes, setEditionNotes] = useState('');
-  const [editing, setEditing] = useState<WorkEditionSummary | null | undefined>(undefined),
-    [base, setBase] = useState<EditionMembershipBase | null>(null),
-    [delta, setDelta] = useState<MembershipDelta>({}),
-    [pickerReady, setPickerReady] = useState(false),
-    [label, setLabel] = useState(''),
-    [languages, setLanguages] = useState(''),
-    [type, setType] = useState(''),
-    [date, setDate] = useState(''),
-    [external, setExternal] = useState(''),
+  const [toggled, setToggled] = useState<Record<string, boolean>>({}),
+    [editing, setEditing] = useState<WorkEditionSummary | null | undefined>(undefined),
+    [comparing, setComparing] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const [copiedId, setCopiedId] = useState(''),
-    [folderError, setFolderError] = useState('');
-  const [localMapVersion, setLocalMapVersion] = useState(0);
-  const [mapping, setMapping] = useState<{ resolved: ResolvedResourcePath; resource: Resource } | null>(null);
-  const [mapInput, setMapInput] = useState('');
-  const [copying, setCopying] = useState(false);
+  const { data } = assets;
+  const editions = (data?.editions || [])
+    .filter(e => e.work_id === work.id)
+    .sort((a, b) => Number(b.id === work.preferred_release_id) - Number(a.id === work.preferred_release_id));
+  const files = (data?.resources || []).filter(r => r.bindings.some(b => b.work_id === work.id));
+  const filesOf = (edition: string) =>
+    files.filter(r => r.bindings.some(b => b.work_id === work.id && (b.release_id || UNSORTED) === edition));
+  const unsorted = filesOf(UNSORTED);
+  const groups = [...editions.map(e => e.id), ...(unsorted.length ? [UNSORTED] : [])];
   useEffect(() => {
-    if (!request) return;
-    if (request.kind === 'copy') setCopying(true);
-    else {
-      const resolved = resolveResourcePath(request.resource, roots);
-      setMapInput(resolved.mappedRoot);
-      setMapping({ resolved, resource: request.resource });
-    }
-    onRequestDone?.();
-  }, [request]);
-  const fallbackAssets = useWorkAssets(work, !sharedAssets);
-  const assets = sharedAssets || fallbackAssets;
-  const editions = assets.data?.editions || [],
-    resources = assets.data?.resources || [];
-  const reload = assets.reload;
-  const members = resources.filter(r => r.bindings.some(b => b.work_id === work.id));
-  const related = editions.filter(e => e.work_id === work.id);
-  const unassigned = members.filter(r => r.bindings.some(b => b.work_id === work.id && !b.release_id));
-  const open = (edition: WorkEditionSummary | null) => {
-    if (!assets.data) return;
-    setError('');
-    setPickerReady(false);
-    setEditing(edition);
-    setBase(
-      edition
-        ? {
-            id: edition.id,
-            revision: edition.revision,
-            work_count: edition.work_count,
-            collection_revision: assets.data.revision,
-            library_id: assets.data.library_id,
-          }
-        : null,
-    );
-    setDelta(edition ? {} : { [work.id]: { title: work.title, selected: true } });
-    setPlatforms(edition?.platforms?.join(', ') || '');
-    setOrigin(edition?.origin || '');
-    setEditionNotes(edition?.notes || '');
-    setLabel(edition?.label || '');
-    setLanguages(edition?.languages.join(', ') || '');
-    setType(edition?.edition_type || '');
-    setDate(edition?.released_date || '');
-    setExternal(edition?.vndb_id || '');
-  };
-  const save = async () => {
+    if (unfold) setToggled(Object.fromEntries(groups.map(id => [id, true])));
+  }, [unfold]);
+  const isOpen = (id: string) =>
+    toggled[id] ??
+    (groups.length > 1 || filesOf(id).some(r => !resourceStates(r, roots).includes('available')));
+  const prefer = async (release_id: string | null) => {
     setBusy(true);
     setError('');
     try {
-      const edition = {
-        label,
-        platforms: platforms
-          .split(',')
-          .map(s => s.trim())
-          .filter(Boolean),
-        origin,
-        notes: editionNotes,
-        languages: languages
-          .split(',')
-          .map(s => s.trim())
-          .filter(Boolean),
-        edition_type: type,
-        released_date: date,
-        vndb_id: external || null,
-        work_ids: [] as string[],
-        revision: editing?.revision,
-      };
-      const added = Object.keys(delta).filter(id => delta[id].selected),
-        removed = Object.keys(delta).filter(id => !delta[id].selected);
-      if (editing && base)
-        await api(`/releases/${encodeURIComponent(editing.id)}/membership`, {
-          edition,
-          add_work_ids: added,
-          remove_work_ids: removed,
-          collection_revision: base.collection_revision,
-          library_id: base.library_id,
-        });
-      else await api('/releases', { ...edition, work_ids: added });
-      await reload();
+      await api<WorkPreference>(`/works/${encodeURIComponent(work.id)}/preferred-edition`, {
+        revision: work.revision,
+        release_id,
+      });
       await onChanged();
-      setEditing(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
-
-  async function openFolder(r: Resource, resolved: ResolvedResourcePath) {
-    setFolderError('');
-    if (resolved.openPath) {
-      try {
-        await revealInFolder(resolved.openPath);
-      } catch (err) {
-        setFolderError(err instanceof Error ? err.message : String(err));
-      }
-      return;
-    }
-    if (resolved.needsMapping) {
-      setMapInput(resolved.mappedRoot);
-      setMapping({ resolved, resource: r });
-    }
-  }
-
-  async function copyResourcePath(r: Resource, resolved: ResolvedResourcePath) {
-    const text = resolved.copyPath;
-    if (!text) return;
-    setFolderError('');
-    if (await copyText(text)) {
-      setCopiedId(r.id);
-      setTimeout(() => setCopiedId(old => (old === r.id ? '' : old)), 1800);
-    } else {
-      setFolderError(t('copyFailed'));
-    }
-  }
-
-  async function saveMapping(openAfter: boolean) {
-    if (!mapping) return;
-    saveLocalRoot(mapping.resolved.rootId, mapInput);
-    setLocalMapVersion(v => v + 1);
-    onMapChanged?.();
-    const next = resolveResourcePath(mapping.resource, roots);
-    setMapping(null);
-    if (openAfter && next.openPath) {
-      try {
-        await revealInFolder(next.openPath);
-      } catch (err) {
-        setFolderError(err instanceof Error ? err.message : String(err));
-      }
-    }
-  }
-
-  const row = (r: Resource) => {
-    void mapVersion;
-    void localMapVersion;
-    const binding = r.bindings.find(b => b.work_id === work.id)!;
-    const resolved = resolveResourcePath(r, roots);
-    const fullPath = resolved.copyPath || r.path;
-    const isCopied = copiedId === r.id;
+  const preferredMissing =
+    !!data &&
+    !!work.preferred_release_id &&
+    !editionResources(work.id, work.preferred_release_id, files, roots).available;
+  const group = (id: string, title: string, facts: ReactNode, tools?: ReactNode) => {
+    const rows = filesOf(id),
+      open = isOpen(id);
     return (
-      <div className="edition-resource" key={r.id}>
-        <Archive size={20} />
-        <div>
-          <strong>{r.title}</strong>{' '}
-          {new Set(r.bindings.map(b => b.work_id)).size > 1 && (
-            <span className="pill collection-resource">{t('resourceCollection')}</span>
-          )}
-          <p className="path" title={fullPath}>
-            {fullPath}
-          </p>
-          <small>
-            {roots.find(root => root.id === r.root_id)?.label || t('unknown')} ·{' '}
-            {resourceStates(r, roots)
-              .map(state => t('resourceState_' + state))
-              .join(' · ')}
-          </small>
-          <small>
-            {t('role_' + binding.role)} · {bytes(r.bytes)}
-            {r.bindings.length > 1 && ` · ${t('sharedResource', { count: r.bindings.length })}`}
-          </small>
-          {r.work_id !== work.id && (
-            <small>{t('primaryReview', { work: r.primary_work_title || r.work_id })}</small>
-          )}
-        </div>
-        <div className="inline edition-resource-actions">
-          {isDesktop && (
-            <button type="button" className="primary" onClick={() => void openFolder(r, resolved)}>
-              <FolderOpen size={15} />
-              {t('openFolder')}
-            </button>
-          )}
-          {!isLocalDesktop() && (resolved.mappedRoot || !isDesktop) && (
+      <section className="edition" key={id} data-open={open || undefined}>
+        <header>
+          <h3>
             <button
               type="button"
-              className="text-button"
-              onClick={() => {
-                setMapInput(resolved.mappedRoot);
-                setMapping({ resolved, resource: r });
-              }}
+              aria-expanded={open}
+              onClick={() => setToggled(old => ({ ...old, [id]: !open }))}
             >
-              {t('localFolderMapEdit')}
+              <ChevronRight size={16} aria-hidden="true" />
+              {title}
             </button>
-          )}
-          <button type="button" onClick={() => void copyResourcePath(r, resolved)}>
-            {isCopied ? <Check size={14} /> : <Copy size={14} />}
-            {t(isCopied ? 'copied' : 'copyPath')}
-          </button>
-          {!readOnly && (
-            <>
-              <button onClick={() => onReferences(r)}>{t('editReferences')}</button>
-              <button disabled={!resourceStates(r, roots).includes('available')} onClick={() => onAcquire(r)}>
-                {t('acquire')}
-              </button>
-              <button onClick={() => onOrganize(r)}>{t('preview')}</button>
-            </>
-          )}
-        </div>
-      </div>
+          </h3>
+          <span className="edition-facts">{facts}</span>
+          <span className="edition-size">
+            {t('editionFiles', { count: rows.length, size: bytes(rows.reduce((n, r) => n + r.bytes, 0)) })}
+          </span>
+          {tools}
+        </header>
+        {open && rows.length > 0 && (
+          <ul className="file-rows">
+            {rows.map(r => (
+              <FileRow
+                key={r.id}
+                resource={r}
+                work={work}
+                roots={roots}
+                readOnly={readOnly}
+                onError={setError}
+                {...actions}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
     );
   };
-
   return (
-    <section className="section editions-panel">
-      <div className="edition-heading">
-        <h2>{t('resourcesTitle')}</h2>
-        {isDesktop && members.length > 0 && (
-          <button
-            type="button"
-            disabled={assets.loading || !!assets.error}
-            onClick={() => setCopying(v => !v)}
-          >
-            <HardDriveDownload size={16} />
-            {t('localCopyOpen')}
-          </button>
-        )}
-        {!readOnly && (
-          <button disabled={busy || assets.loading || !!assets.error} onClick={() => void open(null)}>
-            <Plus size={16} />
-            {t('addEdition')}
-          </button>
-        )}
-      </div>
-      {folderError && (
-        <p className="error-text" role="alert">
-          {folderError}
-        </p>
+    <WorkSection
+      id="work-files"
+      title={t('editionsFiles')}
+      tools={
+        <>
+          {onCopy && files.length > 0 && (
+            <Button size="s" variant="quiet" icon={<HardDriveDownload size={15} />} onClick={onCopy}>
+              {t('localCopyShort')}
+            </Button>
+          )}
+          {editions.length > 1 && (
+            <Button size="s" variant="quiet" icon={<Columns3 size={15} />} onClick={() => setComparing(true)}>
+              {t('compareEditions')}
+            </Button>
+          )}
+          {!readOnly && (
+            <Button
+              size="s"
+              variant="quiet"
+              icon={<Plus size={15} />}
+              disabled={!data}
+              onClick={() => setEditing(null)}
+            >
+              {t('addEdition')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {assets.error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" onClick={assets.reload}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {assets.error}
+        </Notice>
       )}
-      {copying && isDesktop && (
-        <LocalCopyPanel
+      {error && <Notice tone="danger">{error}</Notice>}
+      {preferredMissing && <Notice tone="warn">{t('preferredUnavailable')}</Notice>}
+      {assets.loading && <Skeleton className="skeleton-line" count={2} />}
+      {editions.map(e => {
+        const preferred = e.id === work.preferred_release_id;
+        return group(
+          e.id,
+          e.label,
+          <EditionFacts edition={e} />,
+          !readOnly && (
+            <span className="edition-tools">
+              {(editions.length > 1 || preferred) && (
+                <IconButton
+                  label={t(preferred ? 'clearPreferredEdition' : 'preferNamedEdition', { edition: e.label })}
+                  className="prefer-toggle"
+                  aria-pressed={preferred}
+                  disabled={busy}
+                  onClick={() => void prefer(preferred ? null : e.id)}
+                >
+                  <Bookmark size={16} fill={preferred ? 'currentColor' : 'none'} />
+                </IconButton>
+              )}
+              <Popover label={t('editionOptions', { edition: e.label })} icon={<MoreHorizontal size={17} />}>
+                {close => (
+                  <>
+                    <MenuItem
+                      icon={<PencilLine size={16} />}
+                      onSelect={() => {
+                        close();
+                        setEditing(e);
+                      }}
+                    >
+                      {t('editEdition')}
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Bookmark size={16} />}
+                      disabled={busy}
+                      onSelect={() => {
+                        close();
+                        void prefer(preferred ? null : e.id);
+                      }}
+                    >
+                      {t(preferred ? 'clearPreferredEdition' : 'usePreferredEdition')}
+                    </MenuItem>
+                  </>
+                )}
+              </Popover>
+            </span>
+          ),
+        );
+      })}
+      {unsorted.length > 0 && group(UNSORTED, t('noEdition'), null)}
+      {data && !files.length && (
+        <p className="hint">{t(readOnly ? 'noLinkedResources' : 'noEditionResources')}</p>
+      )}
+      {comparing && (
+        <EditionComparison
           work={work}
-          resources={members}
+          editions={editions}
+          resources={files}
           roots={roots}
-          onClose={() => setCopying(false)}
-          onNeedsMapping={r => {
-            const resolved = resolveResourcePath(r, roots);
-            setMapInput(resolved.mappedRoot);
-            setMapping({ resolved, resource: r });
+          busy={busy}
+          onPrefer={readOnly ? undefined : id => void prefer(id)}
+          onClose={() => setComparing(false)}
+        />
+      )}
+      {editing !== undefined && data && (
+        <EditionEditor
+          work={work}
+          edition={editing}
+          revision={data.revision}
+          libraryId={data.library_id}
+          onClose={() => {
+            setEditing(undefined);
+            assets.reload();
+          }}
+          onSaved={async () => {
+            assets.reload();
+            await onChanged();
           }}
         />
       )}
-      {mapping && (
-        <div className="local-map-bar" role="region" aria-label={t('localFolderMapTitle')}>
-          <p>
-            <strong>{t('localFolderMapTitle')}</strong> ·{' '}
-            {t('localFolderMapHint', {
-              root: mapping.resolved.rootLabel || mapping.resolved.rootCorePath,
-              path: mapping.resolved.rootCorePath,
-            })}
-          </p>
-          <div className="inline">
-            <input
-              value={mapInput}
-              onChange={e => setMapInput(e.target.value)}
-              placeholder={t('localFolderMapPlaceholder')}
-              aria-label={t('localFolderMapTitle')}
-            />
-            <button
-              type="button"
-              onClick={() =>
-                void localFolder().then(p => {
-                  if (p) setMapInput(p);
-                })
-              }
-            >
-              <FolderOpen size={15} />
-              {t('browse')}
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={!mapInput.trim()}
-              onClick={() => void saveMapping(true)}
-            >
-              {t('localFolderMapSaveOpen')}
-            </button>
-            {mapping.resolved.mappedRoot && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMapInput('');
-                  saveLocalRoot(mapping.resolved.rootId, '');
-                  setLocalMapVersion(v => v + 1);
-                  onMapChanged?.();
-                  setMapping(null);
-                }}
-              >
-                {t('localFolderMapClear')}
-              </button>
-            )}
-            <button type="button" onClick={() => setMapping(null)}>
-              {t('cancel')}
-            </button>
-          </div>
-        </div>
-      )}
-      {assets.loading && <p role="status">{t('loading')}</p>}
-      {assets.error && (
-        <div role="alert">
-          <p>{assets.error}</p>
-          <button onClick={assets.reload}>{t('retry')}</button>
-        </div>
-      )}
-      {!assets.loading && !assets.error && (
-        <>
-          {related.length > 0 && (
-            <EditionComparison
-              work={work}
-              editions={editions}
-              resources={resources}
-              roots={roots}
-              readOnly={readOnly}
-              onPreferenceChanged={onPreferenceChanged}
-            />
-          )}
-          {[...related]
-            .sort(
-              (a, b) =>
-                Number(b.id === work.preferred_release_id) - Number(a.id === work.preferred_release_id),
-            )
-            .map(e => (
-              <section className="edition-group" key={e.id}>
-                <div className="edition-heading">
-                  <div>
-                    <h3>
-                      {e.label}{' '}
-                      {e.id === work.preferred_release_id && (
-                        <span className="pill">{t('preferredEdition')}</span>
-                      )}
-                    </h3>
-                    <p>
-                      {[
-                        e.languages.join(', '),
-                        e.edition_type ? t('editionType_' + e.edition_type) : '',
-                        e.released_date,
-                        e.vndb_id,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || t('unknown')}
-                    </p>
-                  </div>
-                  {!readOnly && (
-                    <button disabled={busy} onClick={() => void open(e)}>
-                      {t('editEdition')}
-                    </button>
-                  )}
-                </div>
-                {members
-                  .filter(r => r.bindings.some(b => b.work_id === work.id && b.release_id === e.id))
-                  .map(row)}
-              </section>
-            ))}
-          {(unassigned.length > 0 || members.length === 0) && (
-            <section className="edition-group">
-              <h3>{t('noEdition')}</h3>
-              {unassigned.map(row)}
-              {members.length === 0 && <p>{t(readOnly ? 'noLinkedResources' : 'noEditionResources')}</p>}
-            </section>
-          )}
-        </>
-      )}
-      {error && editing === undefined && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      {editing !== undefined && (
-        <div className="scrim">
-          <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="edition-title">
-            <button
-              className="drawer-close"
-              disabled={busy}
-              aria-label={t('close')}
-              onClick={() => {
-                setEditing(undefined);
-                reload();
-              }}
-            >
-              <X size={18} />
-            </button>
-            <h2 id="edition-title">{t(editing ? 'editEdition' : 'addEdition')}</h2>
-            <p>{t('editionHint')}</p>
-            <label>
-              {t('edition')}
-              <input value={label} onChange={e => setLabel(e.target.value)} />
-            </label>
-            <label>
-              {t('editionLanguages')}
-              <input
-                placeholder="ja, en, zh-Hant"
-                value={languages}
-                onChange={e => setLanguages(e.target.value)}
-              />
-            </label>
-            <label>
-              {t('editionPlatforms')}
-              <input placeholder="Windows" value={platforms} onChange={e => setPlatforms(e.target.value)} />
-            </label>
-            <label>
-              {t('editionOrigin')}
-              <select value={origin} onChange={e => setOrigin(e.target.value)}>
-                {['', 'official', 'community'].map(value => (
-                  <option key={value} value={value}>
-                    {t(value ? 'editionOrigin_' + value : 'unknown')}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('editionNotes')}
-              <textarea
-                value={editionNotes}
-                maxLength={10000}
-                onChange={e => setEditionNotes(e.target.value)}
-              />
-            </label>
-            <label>
-              {t('editionType')}
-              <select value={type} onChange={e => setType(e.target.value)}>
-                {['', 'original', 'translated', 'remaster', 'bundle', 'other'].map(v => (
-                  <option key={v} value={v}>
-                    {t(v ? 'editionType_' + v : 'unknown')}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('editionDate')}
-              <input placeholder="YYYY-MM-DD" value={date} onChange={e => setDate(e.target.value)} />
-            </label>
-            <label>
-              {t('releaseVndb')}
-              <input placeholder="r12345" value={external} onChange={e => setExternal(e.target.value)} />
-            </label>
-            <h3>{t('editionWorks')}</h3>
-            <EditionWorkPicker
-              key={editing?.id || 'new'}
-              base={base}
-              delta={delta}
-              onChange={setDelta}
-              onReady={setPickerReady}
-              disabled={busy}
-            />
-            <footer>
-              <button
-                className="primary"
-                disabled={busy || !pickerReady || !label.trim() || membershipCount(base, delta) <= 0}
-                onClick={() => void save()}
-              >
-                {t(busy ? 'editionSaving' : 'save')}
-              </button>
-            </footer>
-            {error && (
-              <p className="error-text" role="alert">
-                {error}
-              </p>
-            )}
-          </aside>
-        </div>
-      )}
-    </section>
+    </WorkSection>
   );
+}
+
+export function EditionFacts({ edition: e }: { edition: WorkEditionSummary }) {
+  const { t, i18n } = useTranslation();
+  const facts = [
+    languageNames(e.languages, i18n.language),
+    e.platforms?.join(', '),
+    e.edition_type && t('editionType_' + e.edition_type),
+    e.origin && t('editionOrigin_' + e.origin),
+    e.released_date,
+    e.work_count > 1 && t('sharedEdition', { count: e.work_count }),
+  ].filter(Boolean);
+  return (
+    <>
+      {facts.map(fact => (
+        <span key={String(fact)}>{fact}</span>
+      ))}
+      {e.vndb_id && (
+        <a href={`https://vndb.org/${e.vndb_id}`} target="_blank" rel="noreferrer">
+          {e.vndb_id} <ExternalLink size={11} aria-hidden="true" />
+        </a>
+      )}
+      {e.notes && <span title={e.notes}>{e.notes}</span>}
+    </>
+  );
+}
+/** Language codes as words; anything that is not a code stays as it was written. */
+export function languageNames(codes: string[], locale: string) {
+  return codes
+    .map(code => {
+      try {
+        return new Intl.DisplayNames([locale], { type: 'language' }).of(code) || code;
+      } catch {
+        return code;
+      }
+    })
+    .join(', ');
 }

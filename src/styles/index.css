@@ -11,3 +11,4 @@
 @import "./home.css" layer(features);
 @import "./library.css" layer(features);
 @import "./work.css" layer(features);
+@import "./work-sections.css" layer(features);
