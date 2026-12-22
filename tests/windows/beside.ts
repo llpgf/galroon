@@ -45,6 +45,8 @@ async function start(exe: string, port: number) {
       const page = browser.contexts()[0].pages()[0];
       if (!page) throw new Error('No window yet');
       page.setDefaultTimeout(30_000);
+      await page.waitForURL(url => /^(https?|tauri):$/.test(url.protocol));
+      await page.getByRole('heading').first().waitFor();
       return { browser, page };
     } catch (e) {
       if (i > 60) {
@@ -162,7 +164,6 @@ execFileSync(
   },
 );
 const real = await start(program(REAL.app), 9331);
-await real.page.getByRole('heading').first().waitFor();
 const everyday = await invoke<Session>(real.page, 'core_session');
 await api(everyday, '/access/setup', { password: 'only-on-a-throwaway-pc' });
 await real.page.reload();
