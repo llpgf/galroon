@@ -145,7 +145,7 @@ jobs:
           tauri_pub_box = base64.b64decode(tauri_cfg['plugins']['updater']['pubkey']).decode('utf-8')
           tauri_pub_line = [l.strip() for l in tauri_pub_box.splitlines() if l.strip() and not l.startswith('untrusted comment:')][0]
           updates_rs = Path('crates/core/src/updates.rs').read_text(encoding='utf-8')
-          m = re.search(r'UPDATE_PUBKEY:&str="([^"]+)"', updates_rs)
+          m = re.search(r'UPDATE_PUBKEY\s*:\s*&str\s*=\s*"([^"]+)"', updates_rs)
           assert m, 'UPDATE_PUBKEY not found in crates/core/src/updates.rs'
           core_pub_line = m.group(1)
           assert tauri_pub_line == core_pub_line, f'Pubkey mismatch: tauri.conf.json ({tauri_pub_line}) != updates.rs ({core_pub_line})'
