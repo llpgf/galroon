@@ -2211,6 +2211,24 @@ mod tests {
             );
         }
     }
+    #[tokio::test]
+    async fn stopping_a_run_does_not_wait_for_the_search_it_is_in() {
+        for (asked, ends) in [("pausing", "paused"), ("cancelling", "cancelled"), ("cancelled", "cancelled")]
+        {
+            let (_t, db) = fixture(&["Clannad"]);
+            let job = kick(&db, false).unwrap().unwrap();
+            let stop = async {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                db.lock().unwrap().execute("UPDATE jobs SET state=?1", [asked]).unwrap();
+            };
+            let run = run_with(&db, &job, |_| std::future::pending());
+            let both = async { tokio::join!(run, stop).0 };
+            tokio::time::timeout(std::time::Duration::from_secs(5), both).await.unwrap().unwrap();
+            assert_eq!(status(&db).unwrap()["job"]["state"], ends);
+            // Not looked up, so the next run takes it again.
+            assert_eq!(scalar(&db, "SELECT count(*) FROM match_items WHERE state='pending'"), 1);
+        }
+    }
     #[test]
     fn refresh_defers_during_scans_and_replaces_paused_runs() {
         let (_t, db) = fixture(&["Clannad"]);
@@ -2481,6 +2499,16 @@ pub(crate) fn resource_files(
 async fn run(db: &Db, job: &str) -> R<()> {
     run_with(db, job, matching::search_queued).await
 }
+async fn no_longer_running(db: &Db, job: &str) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let state =
+            db.read().query_row("SELECT state FROM jobs WHERE id=?1", [job], |r| r.get::<_, String>(0));
+        if state.is_ok_and(|state| state != "running") {
+            return;
+        }
+    }
+}
 async fn run_with<F, Fut>(db: &Db, job: &str, search: F) -> R<()>
 where
     F: Fn(matching::Input) -> Fut,
@@ -2538,8 +2566,16 @@ where
         let Some(mut snap) = snap else {
             continue;
         };
-        matching::resolve_dlsite(&mut snap.input).await;
-        match search(snap.input.clone()).await {
+        // A search can wait a minute for its turn. Whoever stops or replaces this run need not wait for it too; the
+        // resource stays pending.
+        let found = tokio::select! {
+            found = async {
+                matching::resolve_dlsite(&mut snap.input).await;
+                search(snap.input.clone()).await
+            } => found,
+            () = no_longer_running(db, job) => continue,
+        };
+        match found {
             Ok(result) if !result["warning"].is_string() => apply(db, job, &rid, &snap, &result)?,
             result => {
                 let message = match result {
