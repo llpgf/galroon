@@ -103,6 +103,22 @@
   color: var(--text);
   font-weight: 600;
 }
+.side nav {
+  --glide-fill: var(--fill);
+  --glide-radius: var(--radius-s);
+}
+.side nav[data-glide] .nav-item[aria-current="page"] {
+  background: none;
+}
+.nav-item > svg {
+  transition: scale 0.3s var(--spring);
+}
+.nav-item:hover > svg {
+  scale: 1.12;
+}
+.nav-item:active > svg {
+  scale: 0.88;
+}
 .nav-item small {
   margin-left: auto;
   padding: 1px 7px;

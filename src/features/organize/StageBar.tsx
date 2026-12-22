@@ -1,7 +1,8 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { OrganizeStage } from '../../app/navigation';
+import { useGlide } from '../../ui/motion';
 
 export type StageTab = { value: OrganizeStage; label: string; count?: ReactNode; waiting?: boolean };
 
@@ -16,7 +17,7 @@ export function StageBar({
   onChange: (stage: OrganizeStage) => void;
 }) {
   const { t } = useTranslation();
-  const bar = useRef<HTMLDivElement>(null);
+  const bar = useGlide<HTMLDivElement>('[aria-selected="true"]', value);
   return (
     <div
       ref={bar}

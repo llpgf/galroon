@@ -144,6 +144,13 @@
 .stage button[aria-selected="true"] {
   color: var(--text);
 }
+.stage-bar {
+  --glide-fill: linear-gradient(var(--ink), var(--ink)) bottom / calc(100% - 20px) 2px no-repeat;
+  --glide-radius: 0;
+}
+.stage-bar[data-glide] .stage button::after {
+  display: none;
+}
 .stage button[aria-selected="true"]::after {
   content: "";
   position: absolute;

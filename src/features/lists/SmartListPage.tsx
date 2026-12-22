@@ -18,6 +18,7 @@ import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { EmptyState, Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
+import { useSettle } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
 import { WorkCard } from '../library/WorkCard';
 import { useOpenFiles } from '../work/useOpenFiles';
@@ -52,6 +53,7 @@ export function SmartListPage({
   const { list, result, computing } = smart;
   const { options, ready } = useRuleOptions(generation, active);
   const entries = result?.entries || [];
+  const grid = useSettle<HTMLOListElement>(entries.map(entry => entry.work_key).join());
   const { works, settled } = useWorksByKey(
     entries.map(entry => entry.work_key),
     generation,
@@ -242,7 +244,7 @@ export function SmartListPage({
         ) : !result.computed && !computing && !repair ? (
           <p className="hint">{t('smartNotComputed')}</p>
         ) : (
-          <ol className="work-grid list-grid" aria-label={list.name}>
+          <ol ref={grid} className="work-grid list-grid" aria-label={list.name}>
             {entries.map(entry => {
               const work = works.get(entry.work_key),
                 external = entry.work_key.startsWith('vndb:');

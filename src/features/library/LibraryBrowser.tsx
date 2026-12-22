@@ -24,6 +24,7 @@ import { useCollectionPage } from '../../core/useCollectionPage';
 import { Button, IconButton } from '../../ui/Button';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
+import { useGlide, useSettle } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
 import { Segmented } from '../../ui/Segmented';
 import { StatusLabel } from '../../ui/Status';
@@ -130,6 +131,8 @@ export function LibraryBrowser({
     if (active) window.scrollTo(0, 0);
   }, [viewKey, active]);
 
+  const grid = useSettle<HTMLDivElement>(viewMode + works.map(work => work.id).join());
+  const tabs = useGlide<HTMLDivElement>('[aria-checked="true"]', status);
   const sentinel = useLoadMore(
     infinite && !!result?.next && !catalog.loading && !catalog.loadingMore && !catalog.error,
     () => catalog.loadMore?.(),
@@ -230,7 +233,7 @@ export function LibraryBrowser({
       </PageBar>
       <div className="library-tools">
         <div className="library-bar">
-          <div className="status-tabs" role="radiogroup" aria-label={t('focusStatus')}>
+          <div ref={tabs} className="status-tabs" role="radiogroup" aria-label={t('focusStatus')}>
             {STATUS_SEGMENTS.map(value => (
               <button
                 key={value}
@@ -448,7 +451,7 @@ export function LibraryBrowser({
             {t('noFilteredWorks')}
           </EmptyState>
         ) : (
-          <div className={'work-grid view-' + viewMode}>
+          <div ref={grid} className={'work-grid view-' + viewMode}>
             {works.map(work => (
               <WorkCard
                 key={work.id}

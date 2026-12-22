@@ -5,6 +5,7 @@ import { readStored, writeStored } from '../../core/storage';
 import type { Work } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { Cover, titleLang } from '../../ui/Cover';
+import { useGlide, useSettle } from '../../ui/motion';
 import { Rail } from '../../ui/Rail';
 import { Segmented } from '../../ui/Segmented';
 import { StatusLabel } from '../../ui/Status';
@@ -67,6 +68,7 @@ export function PlayBoard({ total, ...shared }: Omit<Shared, 'sort'> & { total: 
   const [order, setOrder] = useState<Status[]>(savedOrder);
   const [dragging, setDragging] = useState<Status | null>(null),
     [over, setOver] = useState<Status | null>(null);
+  const board = useSettle<HTMLDivElement>(order.join());
   const swap = (a: Status, b: Status) => {
     setDragging(null);
     setOver(null);
@@ -118,7 +120,7 @@ export function PlayBoard({ total, ...shared }: Omit<Shared, 'sort'> & { total: 
       {view === 'tabs' ? (
         <StatusTabs {...shared} sort={sort} order={order} status={status} setStatus={setStatus} />
       ) : (
-        <div className="home-board">
+        <div ref={board} className="home-board">
           {order.map((key, index) => (
             <StatusColumn key={key} {...shared} sort={sort} status={key} index={index} drag={drag} />
           ))}
@@ -145,9 +147,10 @@ function StatusTabs({
   const { t } = useTranslation();
   const page = useHomeWorks({ status, sort, titleMode, generation });
   const works = page.data?.items.slice(0, TAB_COVERS) || [];
+  const tabs = useGlide<HTMLDivElement>('[aria-selected="true"]', status);
   return (
     <>
-      <div className="home-tabs" role="tablist" aria-label={t('focusStatus')}>
+      <div ref={tabs} className="home-tabs" role="tablist" aria-label={t('focusStatus')}>
         {order.map(key => (
           <button
             type="button"

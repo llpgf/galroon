@@ -27,6 +27,18 @@ should make the next step of that month obvious, and say nothing about how the s
 - Everything works in light and dark, in Traditional Chinese and English, from a 390 px phone to a wide monitor, by
   keyboard alone, and without motion for those who ask for none. Text has a contrast of at least 4.5.
 
+## Motion
+
+Motion shows what just happened: where something came from, where it went, what was touched.
+
+- A work's cover travels between its card and its page. The sidebar stays where it is.
+- Works glide to their new places when they are filtered, sorted or dragged. A marker slides to the new choice.
+- What is pressed gives way a little; a cover under the mouse leans toward it. What is closed leaves, only faster.
+- It takes 0.1 to 0.45 seconds and never holds anyone up: the new page can be used while it is still arriving, and
+  refreshed data alone moves nothing.
+- `src/ui/motion.ts` has the parts for it (`pass`, `useSettle`, `useGlide`, `leave`). They do nothing for people who ask
+  for less motion, so the page has to be right without them.
+
 ## Parts
 
 | Where | What |

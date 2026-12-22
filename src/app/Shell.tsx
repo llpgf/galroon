@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { isDesktop } from '../core/api';
 import { APP_VERSION } from '../core/version';
 import { IconButton } from '../ui/Button';
+import { useGlide } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
 import { BrandMark } from './BrandMark';
 import { useCatalog } from './catalog';
@@ -55,6 +56,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { route, go } = useNavigation(),
     { sidebarOpen, setSidebarOpen, theme, setTheme } = usePreferences();
   const running = jobPage.items.filter(j => ['running', 'queued', 'pausing'].includes(j.state)).length;
+  const nav = useGlide<HTMLElement>('[aria-current="page"]', route.view);
   const online = !isDesktop || connection.phase === 'connected';
   const item = (view: View, Icon: typeof House, badge?: { count: number; live?: boolean }) => (
     <button
@@ -97,7 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
               {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
             </IconButton>
           </div>
-          <nav aria-label={t('primaryNavigation')}>
+          <nav ref={nav} aria-label={t('primaryNavigation')}>
             {GROUPS.map((group, index) => (
               <div className="nav-section" key={index}>
                 {group

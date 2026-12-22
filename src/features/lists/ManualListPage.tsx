@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { EmptyState, Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
+import { useSettle } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
 import { titleFor } from '../library/library';
 import { WorkCard } from '../library/WorkCard';
@@ -80,7 +81,7 @@ export function ManualListPage({
 
   // Keyboard moves show at once and are saved together when the keys rest, the grip loses focus or the page closes.
   const nudged = useRef<{ entry: string; position: number; timer: number } | null>(null);
-  const grid = useRef<HTMLOListElement>(null),
+  const grid = useSettle<HTMLOListElement>(entries.map(entry => entry.id).join()),
     refocus = useRef('');
   const flush = useCallback(() => {
     const pending = nudged.current;

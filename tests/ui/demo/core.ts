@@ -12,7 +12,11 @@ export class DemoCore {
     this.proc = proc;
     this.session = session;
   }
-  static async start(dir: string, env: Record<string, string>, port = 14830): Promise<DemoCore> {
+  static async start(
+    dir: string,
+    env: Record<string, string>,
+    port = Number(process.env.GALROON_UI_PORT) || 14830,
+  ): Promise<DemoCore> {
     const binary = process.env.GALROON_UI_CORE || resolve(ROOT, 'target/release/examples/ui_core');
     const proc = spawn(binary, [dir, String(port)], {
       env: { ...process.env, ...env },

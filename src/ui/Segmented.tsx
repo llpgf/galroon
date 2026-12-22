@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Glide } from './motion';
 
 /** One choice out of a few, all visible. Arrow keys move the choice, as in a native radio group. */
 export function Segmented<T extends string>({
@@ -43,6 +44,7 @@ export function Segmented<T extends string>({
           {option.label}
         </button>
       ))}
+      <Glide chosen='[aria-checked="true"]' value={value} />
     </div>
   );
 }

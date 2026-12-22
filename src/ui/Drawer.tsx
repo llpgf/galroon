@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from './Button';
+import { leave } from './motion';
 
 /**
  * A side sheet for one task. It is a modal <dialog>, so the page behind is inert, focus stays inside and returns
@@ -40,6 +41,10 @@ export function Drawer({
       dialog.close();
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
+  }, []);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (dialog) return () => leave(dialog, document.body, 180);
   }, []);
   return (
     <dialog

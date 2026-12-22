@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useArtworkState } from '../core/useArtwork';
 
 /** Small, stable hash: a work keeps the same drawn cover everywhere and across sessions. */
@@ -59,7 +59,7 @@ export function Cover({
   const [measured, setMeasured] = useState<{ url: string; shape: 'tall' | 'wide' } | null>(null);
   const shape = measured && measured.url === url ? measured.shape : null;
   return (
-    <span ref={frame} className={`cover-frame ${className}`} data-shape={shape || undefined}>
+    <span ref={frame} className={`cover-frame ${className}`} data-cover={id} data-shape={shape || undefined}>
       {shape === null && <DrawnCover id={id} title={title} studio={studio} />}
       {url && shape === 'wide' && <img className="cover-bleed" src={url} alt="" aria-hidden="true" />}
       {url && (
@@ -81,7 +81,10 @@ export function Cover({
   );
 }
 
-/** The same artwork as light: a heavily blurred copy that tints the page around the work being looked at. */
+/**
+ * The same artwork as light: a heavily blurred copy that tints the page around the work being looked at. The light of
+ * the work before stays until the new one has come up over it, so the page never goes dark in between.
+ */
 export function Ambient({
   source,
   hidden,
@@ -91,10 +94,18 @@ export function Ambient({
   hidden?: boolean;
   className?: string;
 }) {
-  const { url } = useArtworkState(source && !hidden ? source : undefined);
+  const wanted = source && !hidden ? source : undefined;
+  const { url } = useArtworkState(wanted);
+  const [lit, setLit] = useState<string[]>([]);
+  useEffect(() => {
+    if (!wanted) setLit([]);
+    else if (url) setLit(old => (old.at(-1) === url ? old : [...old.slice(-1), url]));
+  }, [wanted, url]);
   return (
     <div className={'ambient ' + className} aria-hidden="true">
-      {url && <img key={url} src={url} alt="" />}
+      {lit.map(light => (
+        <img key={light} src={light} alt="" onAnimationEnd={() => setLit(old => old.slice(-1))} />
+      ))}
     </div>
   );
 }

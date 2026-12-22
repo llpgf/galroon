@@ -48,6 +48,13 @@
 .status-tabs button[aria-checked="true"] {
   color: var(--text);
 }
+.status-tabs {
+  --glide-fill: linear-gradient(var(--ink), var(--ink)) bottom / calc(100% - 20px) 2px no-repeat;
+  --glide-radius: 0;
+}
+.status-tabs[data-glide] button::after {
+  display: none;
+}
 .status-tabs button[aria-checked="true"]::after {
   content: "";
   position: absolute;
@@ -226,6 +233,10 @@
   content-visibility: visible;
   z-index: 2;
 }
+/* Skipped content can't take part in a passage, and every card of a page just built starts out skipped. */
+.work-grid .work-card:has([data-travels]) {
+  content-visibility: visible;
+}
 .work-card-art {
   position: relative;
 }
@@ -239,12 +250,20 @@
 }
 .work-card-open .cover-frame {
   transition:
-    transform 0.22s var(--ease),
-    box-shadow 0.22s var(--ease);
+    transform 0.45s var(--ease),
+    scale 0.3s var(--spring),
+    box-shadow 0.3s var(--ease);
 }
 .work-card-art:hover .cover-frame {
-  transform: translateY(-3px);
+  transform: perspective(700px) translateY(-5px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
   box-shadow: var(--shadow-cover);
+}
+/* Close behind the pointer while it moves, slowly back once it is gone. */
+.work-card-art[data-tilt] .cover-frame {
+  transition-duration: 0.14s, 0.3s, 0.3s;
+}
+.work-card-open:active .cover-frame {
+  scale: 0.965;
 }
 .work-card-tools {
   position: absolute;
@@ -254,13 +273,17 @@
   justify-content: space-between;
   gap: 6px;
   opacity: 0;
+  translate: 0 6px;
   pointer-events: none;
-  transition: opacity 0.14s;
+  transition:
+    opacity 0.16s,
+    translate 0.24s var(--ease);
 }
 .work-card-art:hover .work-card-tools,
 .work-card-tools:focus-within,
 .work-card-tools:has([aria-expanded="true"]) {
   opacity: 1;
+  translate: none;
 }
 .work-card-art:hover .work-card-tools > *,
 .work-card-tools:focus-within > * {

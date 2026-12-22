@@ -6,6 +6,7 @@ import type { Work } from '../../core/api';
 import { Button, IconButton } from '../../ui/Button';
 import { Ambient, Cover, titleLang } from '../../ui/Cover';
 import { Notice } from '../../ui/Feedback';
+import { pass, useGlide } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
 import { useNames } from '../../ui/display';
 import { tagNames, titleFor } from '../library/library';
@@ -106,10 +107,12 @@ export function WorkExperience({
     const y = window.scrollY,
       origin = navigationOrigin(container.current);
     if (!frames.length) rootScroll.current = y;
-    setFrames(previous => [
-      ...previous.map((frame, index) => (index === previous.length - 1 ? { ...frame, y } : frame)),
-      { view: next, y: 0, origin },
-    ]);
+    pass('open', () =>
+      setFrames(previous => [
+        ...previous.map((frame, index) => (index === previous.length - 1 ? { ...frame, y } : frame)),
+        { view: next, y: 0, origin },
+      ]),
+    );
     requestAnimationFrame(() => window.scrollTo(0, 0));
   }
   function back() {
@@ -119,7 +122,7 @@ export function WorkExperience({
     }
     const y = frames.length > 1 ? frames[frames.length - 2].y : rootScroll.current,
       origin = frames.at(-1)?.origin || null;
-    setFrames(previous => previous.slice(0, -1));
+    pass('close', () => setFrames(previous => previous.slice(0, -1)));
     requestAnimationFrame(() => {
       window.scrollTo(0, y);
       restoreNavigationFocus(origin, container.current);
@@ -150,6 +153,7 @@ export function WorkExperience({
     ...(local ? [{ id: 'work-credits', label: t('characters') }] : []),
   ];
   const anchorIdsKey = anchors.map(a => a.id).join(',');
+  const anchorBar = useGlide<HTMLElement>('[aria-current="true"]', activeSection + anchorIdsKey);
 
   useEffect(() => {
     if (frames.length > 0 || typeof IntersectionObserver === 'undefined') return;
@@ -258,7 +262,7 @@ export function WorkExperience({
           </header>
           {notices}
           {anchors.length > 0 && (
-            <nav className="work-anchors" aria-label={t('onThisPage')}>
+            <nav ref={anchorBar} className="work-anchors" aria-label={t('onThisPage')}>
               {anchors.map(a => (
                 <button
                   key={a.id}

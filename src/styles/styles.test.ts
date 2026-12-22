@@ -9,7 +9,7 @@ it('gives every class to one area', () => {
   const owners = new Map<string, Set<string>>();
   expect(Object.keys(sheets).length).toBeGreaterThan(8);
   for (const [file, text] of Object.entries(sheets)) {
-    if (['./index.css', './tokens.css', './base.css', './ui.css'].includes(file)) continue;
+    if (['./index.css', './tokens.css', './base.css', './motion.css', './ui.css'].includes(file)) continue;
     const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
     for (const [, selectors] of css.matchAll(/([^{}]+)\{/g))
       for (const selector of selectors.split(','))

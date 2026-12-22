@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { isDesktop, type Work } from '../../core/api';
 import { Button, IconButton } from '../../ui/Button';
 import { Ambient, Cover, titleLang } from '../../ui/Cover';
+import { pass } from '../../ui/motion';
 import { StatusLabel } from '../../ui/Status';
 import { tagNames, titleFor } from '../library/library';
 import { plainDescription } from '../work/exploration';
@@ -57,8 +58,10 @@ export function HomeHero({
       works.map(item => item.id),
       shown.map(item => item.id),
     );
-    setBatch(next);
-    setChosen(next[0]);
+    pass('swap', () => {
+      setBatch(next);
+      setChosen(next[0]);
+    });
   };
   return (
     <section className="home-hero" aria-labelledby="home-hero-title">
@@ -118,7 +121,7 @@ export function HomeHero({
               aria-label={titleFor(item, titleMode)}
               title={titleFor(item, titleMode)}
               aria-pressed={item.id === work.id}
-              onClick={() => setChosen(item.id)}
+              onClick={() => item.id !== work.id && pass('swap', () => setChosen(item.id), item.id)}
             >
               <Cover
                 id={item.id}

@@ -2,6 +2,7 @@
 @layer base, ui, app, features;
 @import "./tokens.css";
 @import "./base.css" layer(base);
+@import "./motion.css" layer(base);
 @import "./ui.css" layer(ui);
 @import "./shell.css" layer(app);
 @import "./home.css" layer(features);

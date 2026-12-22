@@ -7,23 +7,15 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import type { Work } from '../core/api';
 import { emptyFilters, type Filters } from '../features/library/library';
 import type { DiscoveryQuery, DiscoveryWork } from '../features/work/discovery';
+import { pass } from '../ui/motion';
 import { formatRoute, parseRoute, type ListAddress, type Route, type View } from './route';
 
 const HOME: Route = { view: 'home', work: null };
-const subscribeHash = (listener: () => void) => {
-  window.addEventListener('hashchange', listener);
-  window.addEventListener('popstate', listener);
-  return () => {
-    window.removeEventListener('hashchange', listener);
-    window.removeEventListener('popstate', listener);
-  };
-};
 const readHash = () => window.location.hash;
 
 /** Organize from left to right: find the work, file it, everything there is. */
@@ -60,7 +52,7 @@ export function useNavigation() {
  * with the page. Each address keeps its own scroll position for the session.
  */
 export function NavigationProvider({ children }: { children: ReactNode }) {
-  const hash = useSyncExternalStore(subscribeHash, readHash);
+  const [hash, setHash] = useState(readHash);
   const route = useMemo(() => parseRoute(hash) || HOME, [hash]);
   const [library, setLibraryState] = useState<LibraryView>({ status: 'all', query: '', seed: null });
   const [organizeStatus, setOrganizeStatus] = useState<OrganizeStage | ''>('');
@@ -69,6 +61,33 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const positions = useRef(new Map<string, number>()).current;
   const shown = useRef(hash),
     depth = useRef(0);
+
+  // The page follows the address in one movement; a work's cover travels between its card and its page.
+  useLayoutEffect(() => {
+    let heading = readHash();
+    const follow = () => {
+      const next = readHash();
+      if (next === heading) return;
+      const from = parseRoute(heading) || HOME,
+        to = parseRoute(next) || HOME;
+      heading = next;
+      pass(
+        to.work ? 'open' : from.work ? 'close' : 'page',
+        () => {
+          setReference(null);
+          setHash(next);
+        },
+        to.work || from.work || undefined,
+      );
+    };
+    setHash(heading);
+    window.addEventListener('hashchange', follow);
+    window.addEventListener('popstate', follow);
+    return () => {
+      window.removeEventListener('hashchange', follow);
+      window.removeEventListener('popstate', follow);
+    };
+  }, []);
 
   // Remember where each page was scrolled to, continuously: by the time a hash changes the page may already be gone.
   useEffect(() => {
@@ -84,7 +103,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     const y = fresh.current ? 0 : positions.get(hash) || 0;
     fresh.current = false;
     shown.current = hash;
-    // Two frames: the page paints its kept data first, then the position it had is reachable again.
+    // At once, so a cover on its way back finds its card, and again over two frames: the page paints its kept data first, then the position it had is reachable again.
+    window.scrollTo(0, y);
     requestAnimationFrame(() => {
       window.scrollTo(0, y);
       requestAnimationFrame(() => window.scrollTo(0, y));
@@ -92,9 +112,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, [hash, positions]);
 
   const push = useCallback((next: Route) => {
-    setReference(null);
     const target = formatRoute(next);
     if (target === window.location.hash) {
+      setReference(null);
       window.scrollTo(0, 0);
       return;
     }
@@ -124,7 +144,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   );
   const back = useCallback(() => {
     if (reference) {
-      setReference(null);
+      pass('close', () => setReference(null), reference.id);
       const y = positions.get(shown.current) || 0;
       requestAnimationFrame(() => window.scrollTo(0, y));
       return;
@@ -146,7 +166,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     openList,
     openWork,
     openReference: work => {
-      setReference(work);
+      pass('open', () => setReference(work), work.id);
       requestAnimationFrame(() => window.scrollTo(0, 0));
     },
     reference: route.work ? null : reference,

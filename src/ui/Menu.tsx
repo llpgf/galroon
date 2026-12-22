@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { IconButton } from './Button';
+import { leave } from './motion';
 
 /** A button that opens a small panel. Closes on Escape, on an outside press, and after a menu action. */
 export function Popover({
@@ -24,6 +25,15 @@ export function Popover({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     id = useId();
+  useLayoutEffect(() => {
+    if (!open) return;
+    root.current?.querySelector(':scope > [data-leaving]')?.remove();
+    const panel = root.current?.querySelector<HTMLElement>(':scope > .popover');
+    const anchor = root.current;
+    return () => {
+      if (panel) leave(panel, anchor, 110);
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const press = (event: PointerEvent) => {

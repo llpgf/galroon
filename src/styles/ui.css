@@ -92,7 +92,12 @@
   transition:
     background 0.14s,
     color 0.14s,
-    box-shadow 0.14s;
+    box-shadow 0.14s,
+    scale 0.28s var(--spring);
+}
+:is(.btn, .btn-icon):active:not(:disabled) {
+  scale: 0.95;
+  transition-duration: 0.14s, 0.14s, 0.14s, 0.07s;
 }
 .btn-s {
   min-height: 28px;
@@ -159,7 +164,9 @@
   color: var(--text-2);
   transition:
     background 0.14s,
-    color 0.14s;
+    color 0.14s,
+    box-shadow 0.14s,
+    scale 0.28s var(--spring);
 }
 .btn-icon-m {
   width: 34px;
@@ -177,6 +184,15 @@
 .favorite-toggle[aria-pressed="true"] {
   background: none;
   color: var(--pink);
+}
+.favorite-toggle svg {
+  transition:
+    scale 0.4s var(--spring),
+    fill 0.14s;
+}
+.favorite-toggle:active svg {
+  scale: 0.6;
+  transition-duration: 0.07s;
 }
 .favorite-toggle[aria-pressed="true"]:hover {
   background: var(--pink-soft);
@@ -258,6 +274,48 @@ kbd {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
 }
 
+/*
+ * One marker for a group of choices, sliding to the chosen one (useGlide). The group's own stylesheet gives it its
+ * look through --glide-fill, --glide-radius and --glide-shadow.
+ */
+[data-glide] {
+  isolation: isolate;
+}
+[data-glide]:not(.stage-bar, .work-anchors) {
+  position: relative;
+}
+[data-glide]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: var(--glide-w);
+  height: var(--glide-h);
+  border-radius: var(--glide-radius, 7px);
+  background: var(--glide-fill);
+  box-shadow: var(--glide-shadow, none);
+  transform: translate(var(--glide-x), var(--glide-y));
+  pointer-events: none;
+}
+[data-glide="on"]::before {
+  transition:
+    transform 0.32s var(--ease),
+    width 0.32s var(--ease),
+    height 0.32s var(--ease);
+}
+.segmented[data-glide] {
+  --glide-fill: var(--seg-on);
+  --glide-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+}
+.segmented[data-glide] button[aria-checked="true"] {
+  background: none;
+  box-shadow: none;
+}
+.segmented button {
+  transition: color 0.2s;
+}
+
 /* Popover and menu */
 .popover-anchor {
   position: relative;
@@ -276,7 +334,11 @@ kbd {
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
   box-shadow: var(--shadow-2);
-  animation: pop 0.14s var(--ease);
+  animation: pop 0.2s var(--ease);
+}
+.popover[data-leaving] {
+  animation: pop 0.11s ease-in reverse both;
+  pointer-events: none;
 }
 .popover-end {
   right: 0;
@@ -289,7 +351,7 @@ kbd {
 @keyframes pop {
   from {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(-6px) scale(0.94);
   }
 }
 .popover hr {
@@ -367,7 +429,16 @@ kbd {
 .sheet[open] {
   display: flex;
   flex-direction: column;
-  animation: sheet 0.24s var(--ease);
+  animation: sheet 0.34s var(--ease);
+}
+/* What a closed sheet leaves behind for a moment, with the shade it had over the page. */
+.sheet[data-leaving] {
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 0 100vmax var(--scrim);
+  animation: sheet-out 0.18s ease-in both;
+  pointer-events: none;
 }
 .sheet-wide {
   width: min(860px, 100vw);
@@ -378,7 +449,13 @@ kbd {
 }
 @keyframes sheet {
   from {
-    transform: translateX(28px);
+    transform: translateX(64px);
+    opacity: 0;
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateX(48px);
     opacity: 0;
   }
 }
@@ -831,4 +908,28 @@ kbd {
   margin: 0;
   color: var(--warn);
   font-size: 13px;
+}
+
+/*
+ * A cover under the pointer (installCoverTouch): it leans toward it and catches light there. The angles are only set
+ * for a mouse, and never for people who asked for less motion.
+ */
+.cover-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at var(--light-x, 50%) var(--light-y, 50%),
+    rgb(255 255 255 / 0.3),
+    transparent 58%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+[data-tilt] .cover-frame::after,
+.cover-frame[data-tilt]::after {
+  opacity: 1;
 }

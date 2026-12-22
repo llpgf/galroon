@@ -17,6 +17,13 @@
   border-radius: 10px;
   box-shadow: var(--shadow-cover);
 }
+.work-cover {
+  transition: transform 0.45s var(--ease);
+}
+.work-cover[data-tilt] {
+  transform: perspective(900px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transition-duration: 0.14s;
+}
 .work-info {
   min-width: 0;
 }
@@ -247,6 +254,13 @@
 .work-anchors button:not(.btn-icon):hover,
 .work-anchors button[aria-current="true"] {
   color: var(--text);
+}
+.work-anchors {
+  --glide-fill: linear-gradient(var(--ink), var(--ink)) bottom / calc(100% - 20px) 2px no-repeat;
+  --glide-radius: 0;
+}
+.work-anchors[data-glide] button::after {
+  display: none;
 }
 .work-anchors button[aria-current="true"]::after {
   content: "";
