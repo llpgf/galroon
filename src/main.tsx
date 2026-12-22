@@ -1,50 +1,50 @@
-import { VndbPanel } from './VndbPanel';
-import { BrandMark } from './BrandMark';
-import { BangumiPanel } from './BangumiPanel';
-import { readCatalogView, latestOnly } from './catalogRefresh';
-import { SourcePath } from './SourcePath';
-import { startCatalogPolling, type CatalogChange } from './catalogPolling';
-import { MatchWorkChoices } from './MatchWorkChoices';
-import { OrganizePanel } from './OrganizePanel';
-import { StatsPanel } from './StatsPanel';
-import { CatalogGenerationContext } from './useOwnedWorks';
-import { TaskMessages } from './TaskMessages';
-import { JobSummary } from './JobSummary';
-import { JobHistory, type JobPage } from './JobHistory';
-import { APP_VERSION } from './version';
-import { CachedImage } from './CachedImage';
-import { ClientCachePanel } from './ClientCachePanel';
-import { reportClientError } from './clientDiagnostics';
-import type { DiscoveryQuery, DiscoveryWork } from './discovery';
-import { SettingsLayout } from './SettingsLayout';
-import { CollectionSearch } from './CollectionSearch';
-import { rememberSearch } from './search';
-import { collectionStorageKey } from './api';
-import { CollectionWorkDetail } from './CollectionWorkDetail';
-import { AutoMatchPanel } from './AutoMatchPanel';
-import { CollectionContextPanel } from './CollectionContextPanel';
-import { ResourceGrouping } from './ResourceGrouping';
-import { ConnectionBanner } from './ConnectionBanner';
-import { UpdateBanner } from './UpdateBanner';
-import { AboutPanel } from './AboutPanel';
-import { useUpdates } from './useUpdates';
-import { PlanReview } from './PlanReview';
-import { LibraryBrowser } from './LibraryBrowser';
-import { HomePanel } from './HomePanel';
-import { ListExplorer } from './ListExplorer';
-import { titleFor, emptyFilters, type Filters } from './library';
-import { WebLogin } from './WebLogin';
-import { FirstRun, type RestoreCandidatesResponse } from './FirstRun';
-import { AcquirePanel } from './AcquirePanel';
-import { ResourceKindsPanel } from './ResourceKindsPanel';
-import { BatchOrganizePanel } from './BatchOrganizePanel';
+import { VndbPanel } from './features/settings/VndbPanel';
+import { BrandMark } from './app/BrandMark';
+import { BangumiPanel } from './features/settings/BangumiPanel';
+import { readCatalogView, latestOnly } from './core/catalogRefresh';
+import { SourcePath } from './features/sources/SourcePath';
+import { startCatalogPolling, type CatalogChange } from './core/catalogPolling';
+import { MatchWorkChoices } from './features/organize/MatchWorkChoices';
+import { OrganizePanel } from './features/organize/OrganizePanel';
+import { StatsPanel } from './features/stats/StatsPanel';
+import { CatalogGenerationContext } from './core/useOwnedWorks';
+import { TaskMessages } from './features/activity/TaskMessages';
+import { JobSummary } from './features/activity/JobSummary';
+import { JobHistory, type JobPage } from './features/activity/JobHistory';
+import { APP_VERSION } from './core/version';
+import { CachedImage } from './ui/CachedImage';
+import { ClientCachePanel } from './features/settings/ClientCachePanel';
+import { reportClientError } from './core/clientDiagnostics';
+import type { DiscoveryQuery, DiscoveryWork } from './features/work/discovery';
+import { SettingsLayout } from './features/settings/SettingsLayout';
+import { CollectionSearch } from './features/library/CollectionSearch';
+import { rememberSearch } from './features/library/search';
+import { collectionStorageKey } from './core/api';
+import { CollectionWorkDetail } from './features/work/CollectionWorkDetail';
+import { AutoMatchPanel } from './features/activity/AutoMatchPanel';
+import { CollectionContextPanel } from './features/settings/CollectionContextPanel';
+import { ResourceGrouping } from './features/organize/ResourceGrouping';
+import { ConnectionBanner } from './app/ConnectionBanner';
+import { UpdateBanner } from './app/UpdateBanner';
+import { AboutPanel } from './features/settings/AboutPanel';
+import { useUpdates } from './app/useUpdates';
+import { PlanReview } from './features/organize/PlanReview';
+import { LibraryBrowser } from './features/library/LibraryBrowser';
+import { HomePanel } from './features/home/HomePanel';
+import { ListExplorer } from './features/lists/ListExplorer';
+import { titleFor, emptyFilters, type Filters } from './features/library/library';
+import { WebLogin } from './app/WebLogin';
+import { FirstRun, type RestoreCandidatesResponse } from './app/FirstRun';
+import { AcquirePanel } from './features/organize/AcquirePanel';
+import { ResourceKindsPanel } from './features/organize/ResourceKindsPanel';
+import { BatchOrganizePanel } from './features/organize/BatchOrganizePanel';
 import React, { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
-import { installDrawerKeys } from './drawerKeys';
-import { resolveLanguage } from './i18n';
-import './theme.css';
-import { DisplayContext, type NameMode } from './display';
-import { applyTheme, storedTheme, type ThemeChoice } from './themeChoice';
+import { installDrawerKeys } from './app/drawerKeys';
+import { resolveLanguage } from './i18n/i18n';
+import './styles/theme.css';
+import { DisplayContext, type NameMode } from './ui/display';
+import { applyTheme, storedTheme, type ThemeChoice } from './app/themeChoice';
 import { useTranslation } from 'react-i18next';
 import {
   House,
@@ -104,7 +104,7 @@ import {
   type Job,
   type Plan,
   type Isolated,
-} from './api';
+} from './core/api';
 const ACTIVE_JOB_STATES = new Set(['queued', 'running', 'pausing', 'cancelling', 'executing']);
 /** Secondary panels load on first use so the first paint ships less code. */
 function lazyPanel<C extends React.ComponentType<any>>(load: () => Promise<{ default: C }>) {
@@ -121,37 +121,59 @@ function lazyPanel<C extends React.ComponentType<any>>(load: () => Promise<{ def
     </React.Suspense>
   );
 }
-const AccessPanel = lazyPanel(() => import('./AccessPanel').then(m => ({ default: m.AccessPanel })));
-const TranslationPanel = lazyPanel(() =>
-  import('./TranslationPanel').then(m => ({ default: m.TranslationPanel })),
+const AccessPanel = lazyPanel(() =>
+  import('./features/settings/AccessPanel').then(m => ({ default: m.AccessPanel })),
 );
-const BackupPanel = lazyPanel(() => import('./BackupPanel').then(m => ({ default: m.BackupPanel })));
+const TranslationPanel = lazyPanel(() =>
+  import('./features/settings/TranslationPanel').then(m => ({ default: m.TranslationPanel })),
+);
+const BackupPanel = lazyPanel(() =>
+  import('./features/settings/BackupPanel').then(m => ({ default: m.BackupPanel })),
+);
 const DiagnosticsPanel = lazyPanel(() =>
-  import('./DiagnosticsPanel').then(m => ({ default: m.DiagnosticsPanel })),
+  import('./features/settings/DiagnosticsPanel').then(m => ({ default: m.DiagnosticsPanel })),
 );
 const OfflineArtworkPanel = lazyPanel(() =>
-  import('./OfflineArtworkPanel').then(m => ({ default: m.OfflineArtworkPanel })),
+  import('./features/settings/OfflineArtworkPanel').then(m => ({ default: m.OfflineArtworkPanel })),
 );
 const ArtworkCachePanel = lazyPanel(() =>
-  import('./ArtworkCachePanel').then(m => ({ default: m.ArtworkCachePanel })),
+  import('./features/settings/ArtworkCachePanel').then(m => ({ default: m.ArtworkCachePanel })),
 );
 const ConnectionsPanel = lazyPanel(() =>
-  import('./ConnectionsPanel').then(m => ({ default: m.ConnectionsPanel })),
+  import('./features/settings/ConnectionsPanel').then(m => ({ default: m.ConnectionsPanel })),
 );
-const SourceRemap = lazyPanel(() => import('./SourceRemap').then(m => ({ default: m.SourceRemap })));
-const SourceWatch = lazyPanel(() => import('./SourceWatch').then(m => ({ default: m.SourceWatch })));
-const Timeline = lazyPanel(() => import('./Timeline').then(m => ({ default: m.Timeline })));
-const IssuesPanel = lazyPanel(() => import('./IssuesPanel').then(m => ({ default: m.IssuesPanel })));
-const MatchHistory = lazyPanel(() => import('./MatchHistory').then(m => ({ default: m.MatchHistory })));
-const PlanHistory = lazyPanel(() => import('./PlanHistory').then(m => ({ default: m.PlanHistory })));
-const ListsWorkspace = lazyPanel(() => import('./ListsWorkspace').then(m => ({ default: m.ListsWorkspace })));
-const DuplicatePanel = lazyPanel(() => import('./DuplicatePanel').then(m => ({ default: m.DuplicatePanel })));
+const SourceRemap = lazyPanel(() =>
+  import('./features/sources/SourceRemap').then(m => ({ default: m.SourceRemap })),
+);
+const SourceWatch = lazyPanel(() =>
+  import('./features/sources/SourceWatch').then(m => ({ default: m.SourceWatch })),
+);
+const Timeline = lazyPanel(() => import('./features/activity/Timeline').then(m => ({ default: m.Timeline })));
+const IssuesPanel = lazyPanel(() =>
+  import('./features/activity/IssuesPanel').then(m => ({ default: m.IssuesPanel })),
+);
+const MatchHistory = lazyPanel(() =>
+  import('./features/organize/MatchHistory').then(m => ({ default: m.MatchHistory })),
+);
+const PlanHistory = lazyPanel(() =>
+  import('./features/organize/PlanHistory').then(m => ({ default: m.PlanHistory })),
+);
+const ListsWorkspace = lazyPanel(() =>
+  import('./features/lists/ListsWorkspace').then(m => ({ default: m.ListsWorkspace })),
+);
+const DuplicatePanel = lazyPanel(() =>
+  import('./features/organize/DuplicatePanel').then(m => ({ default: m.DuplicatePanel })),
+);
 const ResourceReferences = lazyPanel(() =>
-  import('./ResourceReferences').then(m => ({ default: m.ResourceReferences })),
+  import('./features/organize/ResourceReferences').then(m => ({ default: m.ResourceReferences })),
 );
-const GroupingEditor = lazyPanel(() => import('./GroupingEditor').then(m => ({ default: m.GroupingEditor })));
-const MetadataEditor = lazyPanel(() => import('./MetadataEditor').then(m => ({ default: m.MetadataEditor })));
-import { formatRoute, parseRoute, type View } from './route';
+const GroupingEditor = lazyPanel(() =>
+  import('./features/work/GroupingEditor').then(m => ({ default: m.GroupingEditor })),
+);
+const MetadataEditor = lazyPanel(() =>
+  import('./features/work/MetadataEditor').then(m => ({ default: m.MetadataEditor })),
+);
+import { formatRoute, parseRoute, type View } from './app/route';
 type Candidate = {
   id: string;
   title: string;

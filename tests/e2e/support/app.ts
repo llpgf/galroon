@@ -1,6 +1,6 @@
 // Opens the real frontend against an isolated Core, the same way the desktop shell connects.
 import type { Page } from '@playwright/test';
-import { zhTW } from '../../../src/locales/zh-TW';
+import { zhTW } from '../../../src/i18n/locales/zh-TW';
 import type { Core } from './core';
 
 /** Traditional Chinese UI text for a translation key (tests run in the user's zh-TW locale). */

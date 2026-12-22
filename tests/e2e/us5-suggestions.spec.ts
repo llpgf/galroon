@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { openApp, nav, T, resourceRow, card, openWork } from './support/app';
 import { startCore, SNAPSHOTS, waitFor, type Core } from './support/core';
 import { grade } from './support/golden';
-import type { Resource, MatchSuggestion, Work } from '../../src/api';
+import type { Resource, MatchSuggestion, Work } from '../../src/core/api';
 
 let core: Core;
 const MAMA_CD = '善悪 フルHDリマスター版 Webアンケート特典';
