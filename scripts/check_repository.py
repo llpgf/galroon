@@ -6,6 +6,8 @@ import subprocess
 import sys
 from urllib.parse import unquote
 
+from update_key import CORE, update_key
+
 ROOT = Path(__file__).resolve().parents[1]
 
 def git(*args):
@@ -60,12 +62,17 @@ def main():
     for source in config['bundle']['resources']:
         if source not in generated and not (ROOT/'apps/desktop/src-tauri'/source).exists():
             problems.append({'file':'apps/desktop/src-tauri/tauri.conf.json','issue':'Missing source resource','target':source})
+    # A release checks its signature with this key, so finding out at release time is too late.
+    try:
+        update_key()
+    except ValueError as error:
+        problems.append({'file':CORE,'issue':str(error)})
     probes = ['test-output/probe.txt','output/probe.txt','.env','.env.local','library.sqlite','library.sqlite-wal','ui-session.json','device.json','docs/local-history/probe.md','scripts/local-history/probe.ps1','target/probe.exe','node_modules/probe.js']
     for probe in probes:
         result = subprocess.run(['git','-C',str(ROOT),'check-ignore','-q','--no-index',probe])
         if result.returncode != 0:
             problems.append({'file':probe,'issue':'Expected ignore protection missing'})
-    result = {'passed':not problems,'candidate_files':len(files),'candidate_bytes':total,'largest_files':[{'path':p,'bytes':n} for n,p in sorted(largest,reverse=True)[:8]],'local_evidence_links':local_links,'problems':problems,'scope':'Path, size, known credential patterns, local Markdown destinations and bundle source paths only; no app tests, staging or upload.'}
+    result = {'passed':not problems,'candidate_files':len(files),'candidate_bytes':total,'largest_files':[{'path':p,'bytes':n} for n,p in sorted(largest,reverse=True)[:8]],'local_evidence_links':local_links,'problems':problems,'scope':'Path, size, known credential patterns, local Markdown destinations, bundle source paths and the update key only; no app tests, staging or upload.'}
     print(json.dumps(result,ensure_ascii=False,indent=2))
     return 0 if not problems else 1
 

@@ -139,16 +139,11 @@ jobs:
           # Verify keypair consistency between GitHub Secret, tauri.conf.json, and updates.rs
           sudo apt-get update -qq && sudo apt-get install -y -qq minisign
           python3 - <<'PY'
-          import base64, json, re, subprocess, tempfile
+          import base64, subprocess, sys, tempfile
           from pathlib import Path
-          tauri_cfg = json.loads(Path('apps/desktop/src-tauri/tauri.conf.json').read_text(encoding='utf-8'))
-          tauri_pub_box = base64.b64decode(tauri_cfg['plugins']['updater']['pubkey']).decode('utf-8')
-          tauri_pub_line = [l.strip() for l in tauri_pub_box.splitlines() if l.strip() and not l.startswith('untrusted comment:')][0]
-          updates_rs = Path('crates/core/src/updates.rs').read_text(encoding='utf-8')
-          m = re.search(r'UPDATE_PUBKEY:&str="([^"]+)"', updates_rs)
-          assert m, 'UPDATE_PUBKEY not found in crates/core/src/updates.rs'
-          core_pub_line = m.group(1)
-          assert tauri_pub_line == core_pub_line, f'Pubkey mismatch: tauri.conf.json ({tauri_pub_line}) != updates.rs ({core_pub_line})'
+          sys.path.insert(0, 'scripts')
+          from update_key import update_key
+          core_pub_line = update_key()
           raw_sig = base64.b64decode(Path('target/release-nas/galroon-nas-x86_64.tar.gz.sig').read_text(encoding='utf-8').strip())
           with tempfile.NamedTemporaryFile(suffix='.minisig', delete=False) as tf:
               tf.write(raw_sig)
