@@ -192,6 +192,7 @@ pub fn remap(db: &Db, rid: &str, target: &Path, digest: &str) -> R<Preview> {
         }
     }
     sql(tx.execute("UPDATE roots SET path=?2 WHERE id=?1", params![rid, preview.new_path]))?;
+    crate::watching::follow_moves(&tx)?;
     sql(tx.execute(
         "UPDATE settings SET value=?2 WHERE key=?3 AND value=?1",
         params![preview.old_path, preview.new_path, crate::managed_root::KEY],

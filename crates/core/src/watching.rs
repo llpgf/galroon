@@ -42,6 +42,12 @@ pub(crate) fn ensure(c: &Connection) -> R<()> {
     sql(c.execute("INSERT OR IGNORE INTO source_watch(root_id,path) SELECT id,path FROM roots", []))?;
     Ok(())
 }
+/// A source at a new location starts over: nothing scanned before counts for it. Whoever moves a source calls this in
+/// the same step, so a scan asked for right after the move is not taken for an earlier one.
+pub(crate) fn follow_moves(c: &Connection) -> R<()> {
+    sql(c.execute("UPDATE source_watch SET path=(SELECT path FROM roots WHERE id=root_id),pending='[]',job_id=NULL,revision=revision+1,needs_scan=1,gap_after=(SELECT coalesce(max(rowid),0) FROM jobs),status='starting' WHERE path!=(SELECT path FROM roots WHERE id=root_id)",[]))?;
+    Ok(())
+}
 pub fn status(c: &Connection, rid: &str) -> R<Value> {
     let mut status = sql(c.query_row("SELECT enabled,exclude,revision,status,message,needs_scan,pending,job_id,(SELECT state FROM jobs WHERE id=job_id) FROM source_watch WHERE root_id=?1",[rid],|r|Ok(json!({"enabled":r.get::<_,bool>(0)?,"exclude":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or(json!([])),"revision":r.get::<_,i64>(2)?,"status":r.get::<_,String>(3)?,"message":r.get::<_,String>(4)?,"needs_scan":r.get::<_,bool>(5)?,"pending":serde_json::from_str::<Vec<Value>>(&r.get::<_,String>(6)?).unwrap_or_default().len(),"job_id":r.get::<_,Option<String>>(7)?,"job_state":r.get::<_,Option<String>>(8)?}))))?;
     crate::say::label(&mut status, "message");
@@ -498,7 +504,7 @@ fn tick<W: Watcher>(
     let configs = {
         let c = app.db.lock().map_err(|e| e.to_string())?;
         ensure(&c)?;
-        sql(c.execute("UPDATE source_watch SET path=(SELECT path FROM roots WHERE id=root_id),pending='[]',job_id=NULL,revision=revision+1,needs_scan=1,gap_after=(SELECT coalesce(max(rowid),0) FROM jobs),status='starting' WHERE path!=(SELECT path FROM roots WHERE id=root_id)",[]))?;
+        follow_moves(&c)?;
         let mut s = sql(c.prepare(
             "SELECT root_id,path,enabled,exclude,revision FROM source_watch ORDER BY last_event,root_id",
         ))?;
@@ -1031,6 +1037,23 @@ mod tests {
             .execute("UPDATE roots SET path=?1 WHERE id='r'", [moved.to_string_lossy()])
             .unwrap();
         assert_eq!(needs_scan(), true);
+    }
+    #[test]
+    fn a_scan_right_after_a_move_settles_the_source() {
+        let (_t, app, cfg) = fixture();
+        let mut runtime = Runtime::<notify::NullWatcher>::new();
+        let (options, stop) = (short_options(false), AtomicBool::new(false));
+        configure(&app.db, "r", Edit { revision: 1, enabled: false, exclude: vec![] }).unwrap();
+        let moved = Path::new(&cfg.path).with_file_name("moved");
+        std::fs::rename(&cfg.path, &moved).unwrap();
+        let preview = crate::roots::preview(&app.db, "r", &moved).unwrap();
+        crate::roots::remap(&app.db, "r", &moved, &preview.digest).unwrap();
+        // Quicker than the watcher, which looks twice a second.
+        let spec = scan::ScanSpec { root_id: "r".into(), scope: "".into(), exclude: vec![] };
+        let job = scan::create(&app.db, spec).unwrap();
+        scan::run(app.db.clone(), job);
+        tick(&app, &stop, &mut runtime, &options, &mut attach::<notify::NullWatcher>).unwrap();
+        assert_eq!(status(&app.db.lock().unwrap(), "r").unwrap()["needs_scan"], false);
     }
     #[test]
     fn top_level_safety_sweep_discovers_new_folder_even_without_native_events() {
