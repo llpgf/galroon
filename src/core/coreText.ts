@@ -27,6 +27,7 @@ const prefixed: [string, string][] = [
   ['A different source name needs review: ', 'coreText_otherSourceName'],
   ['File name is not valid UTF-8 and was skipped: ', 'coreText_nonUtf8Skipped'],
   ['VNDB returned ', 'coreText_vndbStatus'],
+  ['DLsite lookup failed', 'coreText_dlsiteFailed'],
 ];
 export function coreText(t: TFunction, message: string | null | undefined): string {
   if (!message) return '';

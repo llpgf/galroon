@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { DemoCore } from './demo/core.ts';
+import { ACTIVITY_SCREENS } from './activity.screens.ts';
 
 export type Screen = {
   name: string;
@@ -11,7 +12,7 @@ export type Screen = {
   go: (page: Page, core: DemoCore) => Promise<void>;
 };
 
-const visit = (hash: string) => async (page: Page) => {
+export const visit = (hash: string) => async (page: Page) => {
   await page.evaluate(h => {
     location.hash = h;
   }, hash);
@@ -103,4 +104,5 @@ export const SCREENS: Screen[] = [
     height: 800,
     go,
   })),
+  ...ACTIVITY_SCREENS,
 ];

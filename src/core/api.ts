@@ -825,6 +825,11 @@ export interface Job {
   current_path?: string;
   message: string;
   created: number;
+  /** What the task is about, by name. An older Core leaves these out. */
+  root_id?: string | null;
+  source?: string | null;
+  scope?: string | null;
+  resource?: string | null;
 }
 export interface Plan {
   created?: number;

@@ -139,19 +139,24 @@ pub struct List {
     #[serde(default = "open")]
     state: String,
     before: Option<i64>,
+    /// `matching` for unmatched files only, `other` for everything else; both when absent.
+    category: Option<String>,
 }
 fn open() -> String {
     "open".into()
 }
 pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<List>) -> Result<Value> {
     desktop(&a, &h)?;
-    if !["open", "deferred", "resolved"].contains(&q.state.as_str()) || q.before.is_some_and(|n| n <= 0) {
+    if !["open", "deferred", "resolved"].contains(&q.state.as_str())
+        || q.before.is_some_and(|n| n <= 0)
+        || q.category.as_deref().is_some_and(|c| !["matching", "other"].contains(&c))
+    {
         return Err(ApiError("Invalid issue filter".into()));
     }
     crate::read_blocking(&a, move |c| {
         let mut rows = {
-            let mut s=c.prepare("SELECT i.seq,i.resource_id,i.kind,i.state,i.reason,i.revision,coalesce(r.title,rt.label,j.id),coalesce(r.relative_path,rt.path,json_extract(j.spec,'$.final_folder')),rt.label,EXISTS(SELECT 1 FROM jobs j WHERE j.kind IN ('match','scan') AND json_extract(j.spec,'$.issue_id')=i.seq AND j.state IN ('queued','running','pausing','cancelling')),i.category,coalesce(i.root_id,r.root_id),i.job_id FROM issues i LEFT JOIN jobs j ON j.id=i.job_id LEFT JOIN resources r ON r.id=coalesce(i.resource_id,json_extract(j.spec,'$.resource_id')) LEFT JOIN roots rt ON rt.id=coalesce(i.root_id,r.root_id) WHERE i.state=?1 AND i.seq<?2 ORDER BY i.seq DESC LIMIT 51")?;
-            let rows=s.query_map(params![q.state,q.before.unwrap_or(i64::MAX)],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"resource_id":r.get::<_,Option<String>>(1)?,"kind":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?,"reason":r.get::<_,String>(4)?,"revision":r.get::<_,i64>(5)?,"title":r.get::<_,Option<String>>(6)?,"path":r.get::<_,Option<String>>(7)?,"source":r.get::<_,Option<String>>(8)?,"retry_pending":r.get::<_,bool>(9)?,"category":r.get::<_,String>(10)?,"root_id":r.get::<_,Option<String>>(11)?,"job_id":r.get::<_,Option<String>>(12)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut s=c.prepare("SELECT i.seq,i.resource_id,i.kind,i.state,i.reason,i.revision,coalesce(r.title,rt.label,j.id),coalesce(r.relative_path,rt.path,json_extract(j.spec,'$.final_folder')),rt.label,EXISTS(SELECT 1 FROM jobs j WHERE j.kind IN ('match','scan') AND json_extract(j.spec,'$.issue_id')=i.seq AND j.state IN ('queued','running','pausing','cancelling')),i.category,coalesce(i.root_id,r.root_id),i.job_id FROM issues i LEFT JOIN jobs j ON j.id=i.job_id LEFT JOIN resources r ON r.id=coalesce(i.resource_id,json_extract(j.spec,'$.resource_id')) LEFT JOIN roots rt ON rt.id=coalesce(i.root_id,r.root_id) WHERE i.state=?1 AND i.seq<?2 AND (?3 IS NULL OR (i.category='matching')=(?3='matching')) ORDER BY i.seq DESC LIMIT 51")?;
+            let rows=s.query_map(params![q.state,q.before.unwrap_or(i64::MAX),q.category],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"resource_id":r.get::<_,Option<String>>(1)?,"kind":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?,"reason":r.get::<_,String>(4)?,"revision":r.get::<_,i64>(5)?,"title":r.get::<_,Option<String>>(6)?,"path":r.get::<_,Option<String>>(7)?,"source":r.get::<_,Option<String>>(8)?,"retry_pending":r.get::<_,bool>(9)?,"category":r.get::<_,String>(10)?,"root_id":r.get::<_,Option<String>>(11)?,"job_id":r.get::<_,Option<String>>(12)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows
         };
         for row in &mut rows {

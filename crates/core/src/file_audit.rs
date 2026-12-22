@@ -45,7 +45,7 @@ mod tests {
     use crate::{db, plans, scan, timeline};
     use serde_json::{json, Value};
     fn events(c: &Connection) -> Vec<Value> {
-        timeline::page(c, None).unwrap()["items"]
+        timeline::page(c, None, false).unwrap()["items"]
             .as_array()
             .unwrap()
             .iter()

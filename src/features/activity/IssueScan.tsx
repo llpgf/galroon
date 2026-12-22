@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { PathText } from '../../ui/PathText';
+
 type Preview = { root_id: string; label: string; path: string; exclude: string[]; digest: string };
+
+/** Shows exactly what will be scanned before it starts; Core refuses if anything changed in between. */
 export function IssueScan({
   issue,
   onClose,
@@ -11,33 +18,21 @@ export function IssueScan({
   onClose: () => void;
   onQueued: () => void;
 }) {
-  const { t } = useTranslation(),
-    dialog = useRef<HTMLDialogElement>(null),
-    sending = useRef(false);
+  const { t } = useTranslation();
   const [preview, setPreview] = useState<Preview | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    dialog.current?.showModal();
-    setBusy(true);
     api<Preview>(`/issues/${encodeURIComponent(issue.id)}/scan-preview`, { revision: issue.revision })
-      .then(p => {
-        if (active) setPreview(p);
-      })
-      .catch(e => {
-        if (active) setError(e instanceof Error ? e.message : String(e));
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
+      .then(value => active && setPreview(value))
+      .catch(e => active && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       active = false;
     };
   }, [issue.id, issue.revision]);
   async function confirm() {
-    if (!preview || sending.current) return;
-    sending.current = true;
+    if (!preview || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -48,54 +43,40 @@ export function IssueScan({
       onQueued();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      sending.current = false;
       setBusy(false);
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      className="match-history-dialog"
-      aria-labelledby="issue-scan-title"
-      onCancel={e => {
-        if (busy) e.preventDefault();
-        else onClose();
-      }}
-    >
-      <header>
-        <h2 id="issue-scan-title">{t('issueScan')}</h2>
-        <button disabled={busy} aria-label={t('close')} onClick={onClose}>
-          ×
-        </button>
-      </header>
-      {preview && (
+    <Drawer
+      title={preview ? t('scanSourceNamed', { name: preview.label }) : t('issueScan')}
+      subtitle={preview && <PathText path={preview.path} />}
+      locked={busy}
+      onClose={onClose}
+      footer={
         <>
-          <h3>{preview.label}</h3>
-          <p className="path">{preview.path}</p>
-          <p>{t('issueScanScope')}</p>
-          <h4>{t('issueScanExclusions')}</h4>
-          {preview.exclude.length ? (
-            <ul>
-              {preview.exclude.map((x, i) => (
-                <li key={i}>{x}</li>
-              ))}
-            </ul>
-          ) : (
-            <p>{t('issueScanNoExclusions')}</p>
-          )}
+          <Button disabled={busy} onClick={onClose}>
+            {t('cancel')}
+          </Button>
+          <Button variant="primary" loading={busy} disabled={!preview} onClick={() => void confirm()}>
+            {t('scan')}
+          </Button>
         </>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">{t('loading')}</p>}
-      <footer>
-        <button disabled={busy} onClick={onClose}>
-          {t('close')}
-        </button>
-        <button disabled={busy || !preview} onClick={() => void confirm()}>
-          {t('issueScanConfirm')}
-        </button>
-      </footer>
-    </dialog>
+      }
+    >
+      <p className="sheet-text">{t('issueScanScope')}</p>
+      {preview
+        ? preview.exclude.length > 0 && (
+            <div>
+              <h3>{t('issueScanExclusions')}</h3>
+              <ul className="mono-list">
+                {preview.exclude.map(folder => (
+                  <li key={folder}>{folder}</li>
+                ))}
+              </ul>
+            </div>
+          )
+        : !error && <Skeleton className="skeleton-line" count={2} />}
+      {error && <Notice tone="danger">{error}</Notice>}
+    </Drawer>
   );
 }

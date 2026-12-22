@@ -106,7 +106,7 @@ Most domain/validation failures currently use HTTP 400 with `{ "error": "..." }`
 
 ## Paging and privacy
 
-`GET /api/jobs` preserves the legacy latest100 array. `GET /api/jobs?paged=true` returns `{items,next}` with at most100 tasks and an opaque next cursor; pass it URL-encoded as `before` with `paged=true`. Older pages preserve creation order and an insertion ceiling, while task states are read fresh on each request. Later insertions appear when returning to the latest page. Cursors belong to the current collection/session and must be discarded after switching or restoring. No task spec or credentials are returned.
+`GET /api/jobs` preserves the legacy latest100 array. `GET /api/jobs?paged=true` returns `{items,next}` with at most100 tasks and an opaque next cursor; pass it URL-encoded as `before` with `paged=true`. Older pages preserve creation order and an insertion ceiling, while task states are read fresh on each request. Later insertions appear when returning to the latest page. Cursors belong to the current collection/session and must be discarded after switching or restoring. No task spec or credentials are returned. Each task also names what it was about when that is known: `root_id` and `source` (label) with the relative `scope` for scans, `resource` (title) for copies.
 
 Lists, smart snapshots, profiles, history and search use endpoint-specific cursors. Keep cursors opaque and in the context in which they were returned. A page is not the complete collection. Stable smart snapshot pages remain pinned until the client explicitly adopts updated results; full conversion uses the complete snapshot.
 
@@ -127,7 +127,7 @@ The exact route declarations live in `crates/core/src/lib.rs`; each handler's Ru
 
 API responses/logs use request correlation IDs where supplied. Review diagnostics locally; do not put credentials in URLs, test output, issue descriptions or API examples. See [USER_GUIDE.md](../user/USER_GUIDE.md) for recovery and [SUPPORT.md](../user/SUPPORT.md) for deployment limits.
 
-`GET /api/jobs/{id}` returns the same projected task fields for exact timeline inspection. `GET /api/timeline` remains Desktop/owner only. Schema41 adds transactional file-plan/operation/transfer transition events with IDs and state summaries; paths, raw errors and transfer specs are excluded. The plan/task endpoints provide the current details. A migration boundary records existing counts without inventing older events.
+`GET /api/jobs/{id}` returns the same projected task fields for exact timeline inspection. `GET /api/timeline` remains Desktop/owner only. Schema41 adds transactional file-plan/operation/transfer transition events with IDs and state summaries; paths, raw errors and transfer specs are excluded. The plan/task endpoints provide the current details. Entries carry the current `resource` and `work` names when they still exist; `?decisions=true` leaves out the step-by-step task, matching and transfer records. `GET /api/issues` takes `category=matching` (unmatched files only) or `category=other`. A migration boundary records existing counts without inventing older events.
 
 
 ## Resource page (current source, not yet packaged)

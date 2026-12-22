@@ -423,6 +423,14 @@ fieldset {
 .indeterminate span {
   animation: progress 1.6s var(--ease) infinite;
 }
+@keyframes progress {
+  0% {
+    transform: translateX(-40%) scaleX(0.35);
+  }
+  100% {
+    transform: translateX(120%) scaleX(0.35);
+  }
+}
 
 /* Tables */
 .table-wrap {

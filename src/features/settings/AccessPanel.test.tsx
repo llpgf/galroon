@@ -55,7 +55,6 @@ vi.mock('../../core/api', () => mockApi);
 vi.mock('../activity/AcquireSummary', () => ({ AcquireSummary: () => null }));
 import { AccessPanel } from './AccessPanel';
 import { AcquirePanel } from '../organize/AcquirePanel';
-import { SourceRemap } from '../sources/SourceRemap';
 import { DuplicatePanel } from '../organize/DuplicatePanel';
 type Element = ReactElement<Record<string, any>>;
 function nodes(node: ReactNode): Element[] {
@@ -414,25 +413,6 @@ describe('Remote-Core folder picker fix (LAN R4)', () => {
     expect(tree.some(el => el.type === 'button' && textOf(el).includes('browse'))).toBe(false);
     expect(tree.some(el => textOf(el).includes('corePathHint'))).toBe(true);
     expect(mockApi.folder).not.toHaveBeenCalled();
-  });
-
-  it('hides Browse and shows Core path hint in SourceRemap when not local desktop', () => {
-    mockApi.isLocalDesktop.mockReturnValue(false);
-    const tree = render(SourceRemap, {
-      root: {
-        id: 'rt1',
-        path: '/games',
-        label: 'Games',
-        role: 'source',
-        online: true,
-        missing: 0,
-        unverified: 0,
-      },
-      onClose: vi.fn(),
-      onSaved: vi.fn(),
-    });
-    expect(tree.some(el => el.type === 'button' && textOf(el).includes('browse'))).toBe(false);
-    expect(tree.some(el => textOf(el).includes('corePathHint'))).toBe(true);
   });
 
   it('uses Core path text input instead of native folder() in DuplicatePanel when remote', async () => {

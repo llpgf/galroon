@@ -58,6 +58,25 @@
   align-items: center;
   gap: 8px;
 }
+/* The folders give way before the last part, and that keeps its end if even it doesn't fit. */
+.path-text {
+  display: flex;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.path-text > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.path-text > span:last-child {
+  flex: none;
+  max-width: 100%;
+}
 
 /* Buttons */
 .btn {
