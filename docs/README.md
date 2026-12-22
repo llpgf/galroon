@@ -10,6 +10,7 @@
 - [Architecture](development/ARCHITECTURE.md)
 - [Local API contract](development/API_CONTRACT.md)
 - [Repository organization and GitHub preparation](development/REPOSITORY.md)
+- [The Windows test version](development/TEST_VERSION.md)
 - [Contribution notes](../CONTRIBUTING.md)
 
 ## Feature notes

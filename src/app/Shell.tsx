@@ -27,6 +27,7 @@ import { ConnectionBanner } from './ConnectionBanner';
 import { useNavigation } from './navigation';
 import { usePreferences } from './preferences';
 import type { View } from './route';
+import { TrialMark } from './TrialMark';
 import { UpdateBanner } from './UpdateBanner';
 
 const GROUPS = [
@@ -85,6 +86,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="side-head">
             <BrandMark />
             <span className="side-name">galroon</span>
+            <TrialMark />
             <IconButton
               size="s"
               className="side-toggle"

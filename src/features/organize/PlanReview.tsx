@@ -6,6 +6,7 @@ import { coreText } from '../../core/coreText';
 import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { Notice } from '../../ui/Feedback';
+import { plainPath } from '../../ui/PathText';
 import { whenIdle } from './organizeBatch';
 import { planLayout } from './planLayout';
 
@@ -18,7 +19,7 @@ export function PlanState({ plan }: { plan: Pick<Plan, 'state' | 'reversed_by'> 
   return (
     <span className="plan-state" data-state={state}>
       {state === 'completed' && <Check size={14} aria-hidden="true" />}
-      {state === 'partial' && <CircleAlert size={14} aria-hidden="true" />}
+      {['partial', 'failed'].includes(state) && <CircleAlert size={14} aria-hidden="true" />}
       {t(plan.reversed_by ? 'moveUndone' : plan.state)}
     </span>
   );
@@ -72,7 +73,7 @@ export function PlanReview({
   };
   const layout = planLayout(plan);
   const undoing = plan.kind === 'undo_organize';
-  const open = ['ready', 'approved', 'partial'].includes(plan.state);
+  const open = ['ready', 'approved', 'partial', 'failed'].includes(plan.state);
   const undoable = canWrite && plan.kind === 'organize' && plan.state === 'completed' && !plan.reversed_by;
   return (
     <Drawer
@@ -118,7 +119,7 @@ export function PlanReview({
               {t('approve')}
             </Button>
           )}
-          {canWrite && ['approved', 'partial'].includes(plan.state) && (
+          {canWrite && ['approved', 'partial', 'failed'].includes(plan.state) && (
             <Button
               variant="primary"
               icon={<FolderInput size={16} />}
@@ -159,12 +160,12 @@ export function PlanReview({
       <dl className="plan-route">
         <div>
           <dt>{t('from')}</dt>
-          <dd>{layout.source}</dd>
+          <dd>{plainPath(layout.source)}</dd>
         </div>
         <ArrowDown size={16} aria-hidden="true" />
         <div>
           <dt>{t('to')}</dt>
-          <dd>{layout.target}</dd>
+          <dd>{plainPath(layout.target)}</dd>
         </div>
       </dl>
       <section className="plan-files" aria-label={t('planFiles')}>
@@ -175,7 +176,9 @@ export function PlanReview({
         <ul>
           {layout.files.map(file => (
             <li key={file.id} data-failed={!!file.error || undefined}>
-              <span title={`${layout.source}${file.from}\n→ ${layout.target}${file.to}`}>
+              <span
+                title={`${plainPath(layout.source)}${file.from}\n→ ${plainPath(layout.target)}${file.to}`}
+              >
                 {file.from}
                 {file.to !== file.from && (
                   <span className="plan-to">

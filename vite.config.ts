@@ -31,6 +31,8 @@ function devSessionBridge(): Plugin {
 
 export default defineConfig({
   plugins: [react(), devSessionBridge()],
+  // A test build names itself in the front end too (crates/core/src/trial.rs).
+  envPrefix: ['VITE_', 'GALROON_TRIAL'],
   server: {
     port: 1420,
     strictPort: true,

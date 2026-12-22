@@ -11,6 +11,13 @@ struct Remote {
     entry: crate::paired::Connection,
     connection: std::sync::Arc<galroon_core::lan_client::LanConnection>,
 }
+/// A test build must never end up in the everyday collection, here or on another computer.
+fn refuse_other_cores() -> Result<(), String> {
+    if galroon_core::trial::on() {
+        return Err(galroon_core::say::TRIAL_PAIRING.into());
+    }
+    Ok(())
+}
 impl Drop for Remote {
     fn drop(&mut self) {
         self.connection.cancel();
@@ -142,6 +149,7 @@ impl Controller {
         Ok(response)
     }
     pub async fn pair_lan(&self, pairing: String) -> Result<crate::paired::Connections, String> {
+        refuse_other_cores()?;
         let _gate = self.gate.lock().await;
         let _lock = self.launch_lock()?;
         crate::paired::pair_lan(&self.base, &pairing).await
@@ -213,6 +221,7 @@ impl Controller {
         Ok(serde_json::json!(result))
     }
     pub async fn pair(&self, url: String, code: String) -> Result<crate::paired::Connections, String> {
+        refuse_other_cores()?;
         let _gate = self.gate.lock().await;
         let _lock = self.launch_lock()?;
         crate::paired::pair(&self.base, &url, &code).await
@@ -238,6 +247,7 @@ impl Controller {
         let _lock = self.launch_lock()?;
         let mut saved = crate::paired::read(&self.base)?;
         if let Some(id) = &id {
+            refuse_other_cores()?;
             let result = crate::paired::connect(
                 saved.entries.iter().find(|e| &e.id == id).ok_or("Connection not found")?,
             )
@@ -318,7 +328,8 @@ impl Controller {
             .write(true)
             .open(previous.join("core.lock"))
             .map_err(|e| e.to_string())?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        // A match waits for the answer it asked VNDB for.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
         loop {
             if fs2::FileExt::try_lock_exclusive(&old_lock).is_ok() {
                 break;

@@ -86,6 +86,32 @@ pub fn respond(text: &str) -> Response {
         None => (StatusCode::BAD_REQUEST, Json(json!({"error":text}))).into_response(),
     }
 }
+/// Why a file could not be read or moved, in words that say what to do about it when the reason is a common one.
+pub fn file_error(path: &std::path::Path, error: &std::io::Error) -> String {
+    file_reason(path, error).unwrap_or_else(|| error.to_string())
+}
+pub fn file_reason(path: &std::path::Path, error: &std::io::Error) -> Option<String> {
+    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+    let reason = match (error.kind(), error.raw_os_error()) {
+        #[cfg(windows)]
+        (_, Some(32 | 33)) => FILE_IN_USE,
+        #[cfg(windows)]
+        // Drive not ready, network path or name gone, connection lost, device removed.
+        (_, Some(21 | 53 | 55 | 59 | 64 | 67 | 121 | 1117 | 1167 | 1222 | 1231 | 1232 | 1236)) => {
+            FILE_UNREACHABLE
+        }
+        #[cfg(unix)]
+        (_, Some(libc::EBUSY | libc::ETXTBSY)) => FILE_IN_USE,
+        #[cfg(unix)]
+        (_, Some(libc::EIO | libc::ESTALE | libc::ENOTCONN | libc::EHOSTDOWN | libc::ETIMEDOUT)) => {
+            FILE_UNREACHABLE
+        }
+        (std::io::ErrorKind::PermissionDenied, _) => FILE_NOT_ALLOWED,
+        (std::io::ErrorKind::NotFound, _) => return Some(SOURCE_GONE.into()),
+        _ => return None,
+    };
+    Some(reason.with(&[("name", &name)]))
+}
 impl Display for Message {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(self.text)
@@ -128,6 +154,18 @@ messages! {
         }
         "desktop_only" {
             DESKTOP_ONLY = "Desktop access required",
+        }
+        "trial_files" {
+            TRIAL_FILES = "The test version only changes files in its sample collection. Nothing was changed.",
+        }
+        "trial_account" {
+            TRIAL_ACCOUNT = "The test version never changes your VNDB or Bangumi list.",
+        }
+        "trial_backups" {
+            TRIAL_BACKUPS = "Scheduled backups are off in the test version.",
+        }
+        "trial_pairing" {
+            TRIAL_PAIRING = "The test version only opens its own collections. It does not connect to another Core.",
         }
         "browser_read_only" {
             BROWSER_READ_ONLY = "This browser session is read-only",
@@ -672,6 +710,15 @@ messages! {
         }
         "files_new_unscanned" {
             FILES_NEW_UNSCANNED = "{file} appeared after the last scan. Scan this source first so it moves with the resource.",
+        }
+        "file_in_use" {
+            FILE_IN_USE = "{name} is open in another program. Close it there and try again.",
+        }
+        "file_not_allowed" {
+            FILE_NOT_ALLOWED = "Galroon is not allowed to read or move {name}. Check the permissions of its folder.",
+        }
+        "file_unreachable" {
+            FILE_UNREACHABLE = "{name} cannot be reached. Check that its disk or shared folder is connected.",
         }
         "destination_exists" {
             DESTINATION_EXISTS = "Destination already exists; no file was overwritten",

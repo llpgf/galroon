@@ -1,6 +1,14 @@
 import { useSyncExternalStore } from 'react';
-import { api } from '../../core/api';
-import { patiently, runBatch, undoBatch, type BatchItem, type BatchResult } from './organizeBatch';
+import { api, collectionStorageKey } from '../../core/api';
+import {
+  finishMoves,
+  patiently,
+  runBatch,
+  undoBatch,
+  type BatchItem,
+  type BatchResult,
+  type Unfinished,
+} from './organizeBatch';
 
 /**
  * The filing or undo that is under way. It lives outside the page, because moving a month of works takes longer
@@ -28,10 +36,17 @@ export type BatchState = {
   lastPlans: string[];
 };
 
-const key = 'galroon.organizeBatch.lastPlans';
+const key = () => collectionStorageKey('organizeBatch.lastPlans');
+/** Where 0.6.0 kept it, for whatever collection was open. */
+const OLD_KEY = 'galroon.organizeBatch.lastPlans';
 function savedPlans(): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(key) || '[]');
+    const old = !key().includes('.unidentified.') && localStorage.getItem(OLD_KEY);
+    if (old) {
+      localStorage.removeItem(OLD_KEY);
+      localStorage.setItem(key(), old);
+    }
+    const v = JSON.parse(localStorage.getItem(key()) || '[]');
     return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
   } catch {
     return [];
@@ -39,18 +54,25 @@ function savedPlans(): string[] {
 }
 function savePlans(ids: string[]) {
   try {
-    if (ids.length) localStorage.setItem(key, JSON.stringify(ids));
-    else localStorage.removeItem(key);
+    if (ids.length) localStorage.setItem(key(), JSON.stringify(ids));
+    else localStorage.removeItem(key());
   } catch {
     /* Undo of the last batch then lasts for this session only. */
   }
 }
 
 let state: BatchState | null = null;
+/** The collection the state belongs to. */
+let owner = '';
 let stop = false;
 const listeners = new Set<() => void>();
-export const batchState = (): BatchState =>
-  (state ??= { run: null, moved: [], result: null, undone: null, error: '', lastPlans: savedPlans() });
+export function batchState(): BatchState {
+  if (!state || (owner !== key() && !state.run)) {
+    owner = key();
+    state = { run: null, moved: [], result: null, undone: null, error: '', lastPlans: savedPlans() };
+  }
+  return state;
+}
 function set(change: Partial<BatchState>) {
   state = { ...batchState(), ...change };
   for (const listener of listeners) listener();
@@ -67,27 +89,32 @@ const waiting = (on: boolean) => {
   if (run) set({ run: { ...run, waiting: on } });
 };
 
-/** Files the items one by one. What was moved is remembered after each one, so Undo survives a closed app. */
-export async function fileBatch(items: BatchItem[], destination: string, after: () => Promise<void>) {
-  if (batchState().run || !items.length || !destination) return;
+async function file(
+  items: { id: string; title: string }[],
+  /** Plans that Undo already puts back and that stay with the new ones. */
+  earlier: string[],
+  move: (
+    onProgress: (index: number, item: { resource_id: string; title: string }) => void,
+    call: ReturnType<typeof patiently>,
+    onDone: (planId: string) => void,
+  ) => Promise<BatchResult>,
+  after: () => Promise<void>,
+) {
+  if (batchState().run || !items.length) return;
   stop = false;
   const total = items.length;
   set({
-    run: { kind: 'file', index: 0, total, id: items[0].resource_id, title: items[0].title, stopping: false },
+    run: { kind: 'file', index: 0, total, ...items[0], stopping: false },
     moved: [],
     result: null,
     undone: null,
     error: '',
   });
-  const plans: string[] = [];
+  const plans = [...earlier];
   try {
-    const result = await runBatch(
-      items,
-      destination,
-      (index, item) => {
-        set({ run: { kind: 'file', index, total, id: item.resource_id, title: item.title, stopping: stop } });
-      },
-      () => stop,
+    const result = await move(
+      (index, item) =>
+        set({ run: { kind: 'file', index, total, id: item.resource_id, title: item.title, stopping: stop } }),
       patiently(api, () => stop, waiting),
       planId => {
         plans.push(planId);
@@ -102,6 +129,33 @@ export async function fileBatch(items: BatchItem[], destination: string, after: 
   } finally {
     set({ run: null, moved: [] });
   }
+}
+/** Files the items one by one. What was moved is remembered after each one, so Undo survives a closed app. */
+export async function fileBatch(items: BatchItem[], destination: string, after: () => Promise<void>) {
+  if (!destination) return;
+  await file(
+    items.map(item => ({ id: item.resource_id, title: item.title })),
+    [],
+    (onProgress, call, onDone) => runBatch(items, destination, onProgress, () => stop, call, onDone),
+    after,
+  );
+}
+/** Finishes moves that were cut short. They join the last batch, because that is most often where they began. */
+export async function finishBatch(moves: Unfinished[], after: () => Promise<void>) {
+  const undos = new Set(moves.filter(m => m.kind === 'undo_organize').map(m => m.plan_id));
+  await file(
+    moves.map(m => ({ id: m.plan_id, title: m.title })),
+    batchState().lastPlans,
+    (onProgress, call, onDone) =>
+      finishMoves(
+        moves,
+        onProgress,
+        () => stop,
+        call,
+        id => !undos.has(id) && onDone(id),
+      ),
+    after,
+  );
 }
 /** Lets the item that is moving finish; the rest stay where they are. */
 export function stopBatch() {

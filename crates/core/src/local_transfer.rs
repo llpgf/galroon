@@ -227,7 +227,7 @@ fn execute(plan: &Plan, extract: bool, password: Option<&str>, control: &Control
         }
     }
     control.check()?;
-    plans::no_replace_move(&plan.staging, &plan.final_folder)
+    plans::publish(&plan.staging, &plan.final_folder)
 }
 
 fn extract_one(archive: &Path, password: Option<&str>, control: &Control) -> R<()> {

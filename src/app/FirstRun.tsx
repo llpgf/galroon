@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArchiveRestore, ChevronRight, FolderOpen, FolderPlus, RefreshCw } from 'lucide-react';
-import { api, ApiRequestError, bytes, coreHealth, folder, isLocalDesktop } from '../core/api';
+import { api, ApiRequestError, bytes, coreHealth, folder, isLocalDesktop, restoreCore } from '../core/api';
 import { Facts, messageOf, when } from '../features/settings/parts';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Feedback';
+import { TrialStart } from '../features/trial/TrialStart';
+import { useTrial } from './catalog';
 import { EntryFrame } from './EntryFrame';
 
 export type RestoreCandidate = {
@@ -74,6 +76,7 @@ export function FirstRun({
   maxPollAttempts?: number;
 }) {
   const { t } = useTranslation();
+  const trial = useTrial();
   const [fresh, setFresh] = useState<boolean | null>(initialCandidates ? true : null);
   const [step, setStep] = useState<Step>('choose');
   const [candidates, setCandidates] = useState<RestoreCandidate[]>(initialCandidates?.candidates || []);
@@ -170,8 +173,10 @@ export function FirstRun({
       setInspect(result);
     });
   };
+  // The desktop puts the catalog of any backup behind its own Core. Only a Core that serves the network takes over the
+  // identity in a full backup, and must not meet the original.
   const needsOfflineCheck =
-    inspect !== null && (inspect.mode === 'full' || inspect.requires_original_offline);
+    inspect !== null && !isLocalDesktop() && (inspect.mode === 'full' || inspect.requires_original_offline);
   const canRestore = inspect !== null && !busy && (!needsOfflineCheck || originalOffline);
   const goTo = (next: Step) => {
     setError('');
@@ -192,6 +197,18 @@ export function FirstRun({
         <div className="progress indeterminate" role="status" aria-label={t('loading')}>
           <span />
         </div>
+      </EntryFrame>
+    );
+  if (step === 'choose' && trial && isLocalDesktop())
+    return (
+      <EntryFrame title={t('trialTitle')} hint={t('trialHint')}>
+        <TrialStart
+          onOpened={async copied => {
+            if (copied) window.location.hash = '#/sources';
+            await onComplete();
+          }}
+          onFolder={() => goTo('source')}
+        />
       </EntryFrame>
     );
   if (step === 'choose')
@@ -362,6 +379,19 @@ export function FirstRun({
                     spellCheck={false}
                     onChange={e => setManualPath(e.target.value)}
                   />
+                  {isLocalDesktop() && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void act(async () => {
+                          const chosen = await folder();
+                          if (chosen) await inspectPath(chosen);
+                        })
+                      }
+                    >
+                      {t('chooseFolder')}
+                    </Button>
+                  )}
                   <Button type="submit" loading={busy} disabled={!manualPath.trim()}>
                     {t('inspectBackup')}
                   </Button>
@@ -427,6 +457,10 @@ export function FirstRun({
                 disabled={!canRestore}
                 onClick={() =>
                   void act(async () => {
+                    if (isLocalDesktop()) {
+                      await restoreCore(inspect.path, inspect.sha256);
+                      return onComplete();
+                    }
                     const started = await api<RestoreStartResponse>('/setup/restore', {
                       path: inspect.path,
                       sha256: inspect.sha256,

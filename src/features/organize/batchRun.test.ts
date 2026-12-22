@@ -8,15 +8,21 @@ vi.hoisted(() =>
   }),
 );
 const api = vi.hoisted(() => vi.fn());
-vi.mock('../../core/api', () => ({ api }));
-import { batchState, fileBatch, resetBatchRun, stopBatch, undoLastBatch } from './batchRun';
+const library = vi.hoisted(() => ({ id: 'one' }));
+vi.mock('../../core/api', () => ({
+  api,
+  collectionStorageKey: (name: string) => `galroon.${library.id}.${name}`,
+}));
+import { batchState, fileBatch, finishBatch, resetBatchRun, stopBatch, undoLastBatch } from './batchRun';
 import type { BatchItem } from './organizeBatch';
 const item = (id: string) =>
   ({ resource_id: id, title: id, work_id: 'w', target: '', bytes: 1 }) as BatchItem;
-const saved = () => JSON.parse(store.get('galroon.organizeBatch.lastPlans') || '[]');
+const KEY = 'galroon.one.organizeBatch.lastPlans';
+const saved = () => JSON.parse(store.get(KEY) || '[]');
 const after = vi.fn(async () => {});
 beforeEach(() => {
   store.clear();
+  library.id = 'one';
   resetBatchRun();
   after.mockClear();
   api.mockReset();
@@ -60,7 +66,7 @@ describe('filing a batch', () => {
     expect(api.mock.calls.filter(([path]) => path === '/plans/organize')).toHaveLength(1);
   });
   it('keeps what could not be undone for another try', async () => {
-    store.set('galroon.organizeBatch.lastPlans', '["one","two"]');
+    store.set(KEY, '["one","two"]');
     api.mockImplementation(async (path: string) => {
       if (path === '/plans/one/undo') throw new Error('Place is taken');
       return { id: 'u', digest: 'd' };
@@ -69,5 +75,43 @@ describe('filing a batch', () => {
     expect(batchState().undone).toEqual({ count: 1, failed: ['Place is taken'] });
     expect(batchState().lastPlans).toEqual(['one']);
     expect(saved()).toEqual(['one']);
+  });
+  it('says when Core could not move the files, and does not count them as filed', async () => {
+    api.mockImplementation(async (path: string, body?: { resource_id?: string }) => {
+      if (path === '/plans/plan-part/execute') return { state: 'partial', failed: 1 };
+      if (path === '/plans/plan-none/execute') return { state: 'failed', failed: 1 };
+      return { id: 'plan-' + (body?.resource_id ?? ''), digest: 'd', operations: [{ error: 'In use' }] };
+    });
+    await fileBatch([item('none'), item('part'), item('a')], '/lib', after);
+    expect(batchState().result).toMatchObject({
+      done: [{ resource_id: 'a' }],
+      failed: [
+        { resource_id: 'none', error: 'In use' },
+        { resource_id: 'part', error: 'In use', part: true },
+      ],
+    });
+    expect(saved()).toEqual(['plan-a']);
+  });
+  it('finishes moves that were cut short, which then belong to the last batch', async () => {
+    store.set(KEY, '["earlier"]');
+    await finishBatch(
+      [
+        { plan_id: 'cut', title: 'Game', kind: 'organize' },
+        { plan_id: 'back', title: 'Other', kind: 'undo_organize' },
+      ],
+      after,
+    );
+    expect(api.mock.calls.map(([path]) => path)).toEqual(['/plans/cut/execute', '/plans/back/execute']);
+    expect(batchState().result!.done).toHaveLength(2);
+    expect(saved()).toEqual(['earlier', 'cut']);
+  });
+  it('keeps the last batch of each collection apart, and takes over the one 0.6.0 kept', () => {
+    store.set('galroon.organizeBatch.lastPlans', '["old"]');
+    expect(batchState().lastPlans).toEqual(['old']);
+    expect(saved()).toEqual(['old']);
+    library.id = 'two';
+    expect(batchState().lastPlans).toEqual([]);
+    library.id = 'one';
+    expect(batchState().lastPlans).toEqual(['old']);
   });
 });

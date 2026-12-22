@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArchiveRestore, MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { plainPath } from '../../ui/PathText';
 import { api, deleteApi, isLocalDesktop } from '../../core/api';
 import { Button, IconButton } from '../../ui/Button';
 import { Notice, useToast } from '../../ui/Feedback';
@@ -121,8 +122,8 @@ export function BackupPanel({
                 </>
               }
               hint={
-                <span className="set-path" title={item.path}>
-                  {backupSize(item.manifest)} · <bdi>{item.path}</bdi>
+                <span className="set-path" title={plainPath(item.path)}>
+                  {backupSize(item.manifest)} · <bdi>{plainPath(item.path)}</bdi>
                 </span>
               }
               below={

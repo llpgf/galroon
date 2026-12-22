@@ -229,6 +229,15 @@
   "entity_name_length": [
     "Name must contain 1–300 characters without control characters"
   ],
+  "file_in_use": [
+    "{name} is open in another program. Close it there and try again."
+  ],
+  "file_not_allowed": [
+    "Galroon is not allowed to read or move {name}. Check the permissions of its folder."
+  ],
+  "file_unreachable": [
+    "{name} cannot be reached. Check that its disk or shared folder is connected."
+  ],
   "files_missing": [
     "{missing} files missing after enumeration; {unverified} files not yet verified. Review the source and scan before changing files."
   ],
@@ -803,6 +812,18 @@
     "Base URL must be a valid http:// or https:// URL",
     "Base URL must use http:// or https://",
     "Base URL must not contain credentials, query parameters, or fragments"
+  ],
+  "trial_account": [
+    "The test version never changes your VNDB or Bangumi list."
+  ],
+  "trial_backups": [
+    "Scheduled backups are off in the test version."
+  ],
+  "trial_files": [
+    "The test version only changes files in its sample collection. Nothing was changed."
+  ],
+  "trial_pairing": [
+    "The test version only opens its own collections. It does not connect to another Core."
   ],
   "undo_exists": [
     "This move already has an active or completed undo plan. Open that plan instead."

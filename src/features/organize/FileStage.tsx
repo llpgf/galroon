@@ -20,10 +20,12 @@ import { useOwnedWorks } from '../../core/useOwnedWorks';
 import { Button, IconButton } from '../../ui/Button';
 import { Cover, titleLang } from '../../ui/Cover';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
+import { plainPath } from '../../ui/PathText';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { ROLE_ICONS } from '../work/QuickFiles';
 import type { WorkAssets } from '../work/useWorkAssets';
-import { clearBatchResult, fileBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
+import { TrialFiles } from '../trial/TrialFiles';
+import { clearBatchResult, fileBatch, finishBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
 import { byWork, filingPath, type BatchCandidates, type BatchItem } from './organizeBatch';
 import { applyKinds, loadKinds, ROLES, type KindSuggestion } from './resourceKinds';
 
@@ -117,6 +119,40 @@ export function FileStage({
     .map(f => items.find(item => item.resource_id === f.resource_id))
     .filter(item => !!item);
 
+  const stayed = result?.failed.filter(f => !f.part) || [],
+    parted = result?.failed.filter(f => f.part) || [];
+  const reasons = (label: string, list: typeof stayed) =>
+    list.length > 0 && (
+      <div role="alert">
+        <p>{label}</p>
+        <ul>
+          {[...new Set(list.map(f => f.error))].map(error => (
+            <li key={error}>
+              <strong>
+                {list
+                  .filter(f => f.error === error)
+                  .map(f => f.title)
+                  .join(t('listSeparator'))}
+              </strong>
+              <span>{coreText(t, error)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  const unfinished = found?.unfinished || [];
+  const cutShort = unfinished.length > 0 && !run && (
+    <Notice
+      tone="warn"
+      action={
+        <Button size="s" onClick={() => void finishBatch(unfinished, after)}>
+          {t('batchFinish')}
+        </Button>
+      }
+    >
+      {t('batchUnfinished', { count: unfinished.length, title: unfinished[0].title })}
+    </Notice>
+  );
   const report = !run && (result || undone || runError) && (
     <section className="file-report" role="status">
       <header>
@@ -128,7 +164,7 @@ export function FileStage({
               : runError}
           {result?.stopped && <> {t('batchOrganizeStopped')}</>}
         </strong>
-        {!!retry?.length && !!found?.managed_root && (
+        {!!retry?.length && !!target && (
           <Button size="s" onClick={() => void fileBatch(retry, target, after)}>
             {t('batchRetryFailed')}
           </Button>
@@ -137,19 +173,8 @@ export function FileStage({
           <X size={15} />
         </IconButton>
       </header>
-      {!!result?.failed.length && (
-        <div role="alert">
-          <p>{t('batchOrganizeFailed', { count: result.failed.length })}</p>
-          <ul>
-            {result.failed.map(f => (
-              <li key={f.resource_id}>
-                <strong>{f.title}</strong>
-                <span>{coreText(t, f.error)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {reasons(t('batchOrganizeFailed', { count: stayed.length }), stayed)}
+      {reasons(t('batchOrganizePart', { count: parted.length }), parted)}
       {!!undone?.failed.length && (
         <div role="alert">
           <p>{t('batchUndoFailed', { count: undone.failed.length })}</p>
@@ -187,6 +212,7 @@ export function FileStage({
       <>
         {report}
         {failures}
+        {cutShort}
         <EmptyState
           icon={<Check size={26} />}
           title={t('batchOrganizeNone')}
@@ -209,6 +235,7 @@ export function FileStage({
   return (
     <div className="file-stage">
       {failures}
+      {cutShort}
       {here.length > 0 && !run && (
         <div className="kind-tip">
           <Tags size={16} aria-hidden="true" />
@@ -386,6 +413,7 @@ export function FileStage({
       {found.more && <p className="hint">{t('batchOrganizeMore')}</p>}
       <div className="file-dock" role="region" aria-label={t('stageFile')}>
         {report}
+        <TrialFiles />
         {run ? (
           <>
             <div className="file-progress" role="status">
@@ -428,10 +456,10 @@ export function FileStage({
               </span>
             </label>
             {found.managed_root ? (
-              <span className="file-into" title={found.managed_root}>
+              <span className="file-into" title={plainPath(found.managed_root)}>
                 <FolderInput size={15} aria-hidden="true" />
                 <span>
-                  <bdi>{found.managed_root}</bdi>
+                  <bdi>{plainPath(found.managed_root)}</bdi>
                 </span>
               </span>
             ) : (

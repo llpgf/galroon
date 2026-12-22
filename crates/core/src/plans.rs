@@ -25,23 +25,23 @@ pub struct Item {
     pub retained: Option<String>,
 }
 pub fn hash(p: &Path) -> R<(u64, String)> {
-    let before = fs::symlink_metadata(p).map_err(|e| e.to_string())?;
+    let before = fs::symlink_metadata(p).map_err(|e| crate::say::file_error(p, &e))?;
     if !before.is_file() || scan::link(&before) {
         return Err("Not a regular file".into());
     }
-    let mut f = fs::File::open(p).map_err(|e| e.to_string())?;
+    let mut f = fs::File::open(p).map_err(|e| crate::say::file_error(p, &e))?;
     let mut h = Sha256::new();
     let mut buf = vec![0; 1024 * 1024];
     let mut bytes = 0;
     loop {
-        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        let n = f.read(&mut buf).map_err(|e| crate::say::file_error(p, &e))?;
         if n == 0 {
             break;
         }
         h.update(&buf[..n]);
         bytes += n as u64;
     }
-    let after = f.metadata().map_err(|e| e.to_string())?;
+    let after = f.metadata().map_err(|e| crate::say::file_error(p, &e))?;
     if before.len() != after.len() || bytes != before.len() || before.modified().ok() != after.modified().ok()
     {
         return Err(crate::say::SOURCE_CHANGED.into());
@@ -116,6 +116,16 @@ fn same_volume(a: &Path, b: &Path) -> R<bool> {
     }
 }
 pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
+    crate::trial::files([a, b])?;
+    publish(a, b)
+}
+fn move_error(a: &Path, b: &Path, error: &std::io::Error) -> String {
+    crate::say::file_reason(a, error).unwrap_or_else(|| {
+        crate::say::MOVE_FAILED.with(&[("from", &a.display()), ("to", &b.display()), ("reason", error)])
+    })
+}
+/// The move itself. For files Galroon has just written, wherever the person asked for them.
+pub(crate) fn publish(a: &Path, b: &Path) -> R<()> {
     validate_chain(a)?;
     validate_chain(b)?;
     if b.exists() {
@@ -146,11 +156,7 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
             }
             let error = std::io::Error::last_os_error();
             if attempt == 5 || !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
-                return Err(crate::say::MOVE_FAILED.with(&[
-                    ("from", &a.display()),
-                    ("to", &b.display()),
-                    ("reason", &error),
-                ]));
+                return Err(move_error(a, b, &error));
             }
             std::thread::sleep(std::time::Duration::from_millis(100 * (attempt + 1)));
         }
@@ -174,11 +180,7 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 return Err(crate::say::DESTINATION_EXISTS.into());
             }
-            return Err(crate::say::MOVE_FAILED.with(&[
-                ("from", &a.display()),
-                ("to", &b.display()),
-                ("reason", &error),
-            ]));
+            return Err(move_error(a, b, &error));
         }
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -268,8 +270,8 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
     require_resource_available(db, rid)?;
     {
         let c = db.lock().map_err(|e| e.to_string())?;
-        let pending:i64=c.query_row("SELECT count(*) FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=?1 AND p.state IN ('approved','executing','partial')",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
-        if pending > 0 {
+        let started:i64=c.query_row("SELECT count(*) FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=?1 AND p.state IN ('executing','partial')",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if started > 0 {
             return Err(crate::say::RESOURCE_HAS_PLAN.into());
         }
     }
@@ -447,6 +449,13 @@ pub fn approve(db: &Db, pid: &str, digest: &str) -> R<()> {
     if n != 1 {
         return Err(crate::say::PLAN_CHANGED.into());
     }
+    // Only the plan that was approved last can move these files.
+    tx.execute(
+        "UPDATE plans SET state='superseded',approved=NULL WHERE id!=?1 AND state IN ('approved','failed')
+ AND id IN (SELECT plan_id FROM plan_locations WHERE resource_id=(SELECT resource_id FROM plan_locations WHERE plan_id=?1))",
+        [pid],
+    )
+    .map_err(|e| e.to_string())?;
     crate::managed_root::select_plan(&tx, pid)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
@@ -468,13 +477,14 @@ pub fn execute(db: &Db, pid: &str) -> R<Value> {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })
             .map_err(|e| e.to_string())?;
-        if state != "approved" && state != "partial" {
+        if !["approved", "partial", "failed"].contains(&state.as_str()) {
             return Err(crate::say::PLAN_NOT_APPROVED.into());
         }
         if hex::encode(Sha256::digest(payload.as_bytes())) != digest {
             return Err(crate::say::PLAN_INTEGRITY.into());
         }
         let items = serde_json::from_str::<Vec<Item>>(&payload).map_err(|e| e.to_string())?;
+        crate::trial::files(items.iter().flat_map(|i| [Path::new(&i.source), Path::new(&i.target)]))?;
         if kind == "undo_organize" {
             crate::undo::validate(&c, pid, &items)?;
         }
@@ -497,8 +507,11 @@ pub fn execute(db: &Db, pid: &str) -> R<Value> {
     }
     result
 }
+/// Moves each file that is still in its old place. A plan of which nothing moved ends as `failed` and leaves the
+/// files free for another plan; one that moved a part stays `partial` until it is finished.
 fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
     let mut failed = 0;
+    let mut moved = false;
     for item in items {
         let result = (|| -> R<()> {
             let state: Option<String> = {
@@ -508,6 +521,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
                     .map_err(|e| e.to_string())?
             };
             if state.as_deref() == Some("completed") {
+                moved = true;
                 return verify(Path::new(&item.target), item);
             }
             let source = Path::new(&item.source);
@@ -528,6 +542,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
             } else if state.is_none() {
                 return Err(crate::say::SOURCE_GONE.into());
             }
+            moved = true;
             verify(target, item)?;
             let mut c = db.lock().map_err(|e| e.to_string())?;
             let tx = c.transaction().map_err(|e| e.to_string())?;
@@ -604,7 +619,11 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
-    let state = if failed == 0 { "completed" } else { "partial" };
+    let state = match (failed, moved) {
+        (0, _) => "completed",
+        (_, true) => "partial",
+        (_, false) => "failed",
+    };
     if failed == 0 && ["organize", "undo_organize"].contains(&kind) {
         tx.execute("UPDATE resources SET revision=revision+1,root_id=(SELECT rt.id FROM plan_locations l JOIN roots rt ON rt.path=l.root_path WHERE l.plan_id=?1),relative_path=(SELECT relative_path FROM plan_locations WHERE plan_id=?1) WHERE id=(SELECT resource_id FROM plan_locations WHERE plan_id=?1)",[pid]).map_err(|e|e.to_string())?;
     }
@@ -840,6 +859,85 @@ mod tests {
         rescan();
         let p = organize(&db, &rid, dest.to_str().unwrap()).unwrap();
         assert_eq!(p["items"].as_array().unwrap().len(), 2);
+    }
+    /// A resource of two files, matched to a work, and an empty folder on the same disk to file it in.
+    fn folder_to_file() -> (tempfile::TempDir, Db, String, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let game = t.path().join("source/Game");
+        let dest = t.path().join("managed");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir(&dest).unwrap();
+        fs::write(game.join("a.bin"), b"first").unwrap();
+        fs::write(game.join("b.bin"), b"second").unwrap();
+        let db = crate::db::open(&t.path().join("state/db.sqlite")).unwrap();
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO roots(id,path,label) VALUES('r',?1,'Source')",
+                [t.path().join("source").to_string_lossy()],
+            )
+            .unwrap();
+        let spec = scan::ScanSpec { root_id: "r".into(), scope: "".into(), exclude: vec![] };
+        let j = scan::create(&db, spec).unwrap();
+        scan::run(db.clone(), j);
+        let rid: String = {
+            let c = db.lock().unwrap();
+            c.execute("INSERT INTO works(id,title,original_title) VALUES('w','Test','Original')", [])
+                .unwrap();
+            let rid: String = c.query_row("SELECT id FROM resources", [], |r| r.get(0)).unwrap();
+            c.execute("UPDATE resources SET work_id='w' WHERE id=?1", [&rid]).unwrap();
+            rid
+        };
+        (t, db, rid, dest)
+    }
+    fn waiting(db: &Db) -> (usize, usize) {
+        let found = crate::organize_batch::candidates(&db.lock().unwrap(), 10).unwrap();
+        (found["items"].as_array().unwrap().len(), found["unfinished"].as_array().unwrap().len())
+    }
+    #[test]
+    fn a_plan_that_moved_nothing_leaves_its_files_to_be_filed_again() {
+        let (_t, db, rid, dest) = folder_to_file();
+        let dest = dest.to_str().unwrap();
+        // Approved and then left: the resource still waits, and a newer plan takes its place.
+        let left = organize(&db, &rid, dest).unwrap();
+        approve(&db, left["id"].as_str().unwrap(), left["digest"].as_str().unwrap()).unwrap();
+        assert_eq!(waiting(&db), (1, 0));
+        let p = organize(&db, &rid, dest).unwrap();
+        let pid = p["id"].as_str().unwrap();
+        approve(&db, pid, p["digest"].as_str().unwrap()).unwrap();
+        assert!(execute(&db, left["id"].as_str().unwrap()).is_err());
+        // Something is in the way of every file.
+        for item in p["items"].as_array().unwrap() {
+            let target = Path::new(item["target"].as_str().unwrap());
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::write(target, b"in the way").unwrap();
+        }
+        let result = execute(&db, pid).unwrap();
+        assert_eq!((&result["state"], &result["failed"]), (&json!("failed"), &json!(2)));
+        assert_eq!(waiting(&db), (1, 0));
+        for item in p["items"].as_array().unwrap() {
+            assert_eq!(fs::read(item["target"].as_str().unwrap()).unwrap(), b"in the way");
+            fs::remove_file(item["target"].as_str().unwrap()).unwrap();
+        }
+        // The same plan can be tried again.
+        assert_eq!(execute(&db, pid).unwrap()["state"], "completed");
+        assert_eq!(waiting(&db), (0, 0));
+    }
+    #[test]
+    fn a_plan_that_moved_a_part_is_shown_until_it_is_finished() {
+        let (_t, db, rid, dest) = folder_to_file();
+        let p = organize(&db, &rid, dest.to_str().unwrap()).unwrap();
+        let pid = p["id"].as_str().unwrap();
+        approve(&db, pid, p["digest"].as_str().unwrap()).unwrap();
+        let blocked = Path::new(p["items"][1]["target"].as_str().unwrap());
+        fs::create_dir_all(blocked.parent().unwrap()).unwrap();
+        fs::write(blocked, b"in the way").unwrap();
+        assert_eq!(execute(&db, pid).unwrap()["state"], "partial");
+        assert_eq!(waiting(&db), (0, 1));
+        assert!(organize(&db, &rid, dest.to_str().unwrap()).is_err());
+        fs::remove_file(blocked).unwrap();
+        assert_eq!(execute(&db, pid).unwrap()["state"], "completed");
+        assert_eq!(waiting(&db), (0, 0));
     }
     #[test]
     fn organized_resource_can_be_organized_again() {

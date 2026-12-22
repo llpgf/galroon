@@ -561,7 +561,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
         {
             return Err(crate::say::ACQUIRE_CHANGED_DURING.into());
         }
-        plans::no_replace_move(&partial, &target)?;
+        plans::publish(&partial, &target)?;
         progress(db, jid, total, index + 1, &m.relative)?;
     }
     control(db, jid)?;
@@ -645,7 +645,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
                         return Err("Archive extraction did not produce the expected file sizes".into());
                     }
                 }
-                plans::no_replace_move(&extract_stage, &final_extract)
+                plans::publish(&extract_stage, &final_extract)
             })();
             if let Err(error) = attempt {
                 let _ = fs::remove_dir_all(&extract_stage);
@@ -664,7 +664,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
     record.sync_all().map_err(|e| e.to_string())?;
     drop(record);
     control(db, jid)?;
-    plans::no_replace_move(&copied, Path::new(&spec.final_folder))?;
+    plans::publish(&copied, Path::new(&spec.final_folder))?;
     finish(db, jid, &spec)
 }
 /// Removes extraction folders left by attempts that were interrupted before this run (for example by a crash).

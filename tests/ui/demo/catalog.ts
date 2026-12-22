@@ -254,15 +254,17 @@ function make([title, latin, scene, hue, status, description]: Row, i: number, b
     i < 7
       ? `2026-${String(12 - (i % 3)).padStart(2, '0')}-${String(28 - i * 3).padStart(2, '0')}`
       : `${2025 - (i % 14)}-${String((i * 7) % 12 || 12).padStart(2, '0')}-${String(((i * 11) % 27) + 1).padStart(2, '0')}`;
-  const base = `${title} (${released.slice(0, 7)})`;
-  const main = bare ? `${title}.zip` : `[${studio}] ${base}`;
+  // A folder on a share for Windows cannot have the title's colon in its name.
+  const named = title.replaceAll(':', '：');
+  const base = `${named} (${released.slice(0, 7)})`;
+  const main = bare ? `${named}.zip` : `[${studio}] ${base}`;
   const files: DemoWork['files'] = [[main, bare ? 'file' : 'dir', 'main', 1200 + ((i * 773) % 6200)]];
-  if (!bare && i % 2 === 0) files.push([`${title} 店舗特典`, 'dir', 'extra', 180 + i * 7]);
+  if (!bare && i % 2 === 0) files.push([`${named} 店舗特典`, 'dir', 'extra', 180 + i * 7]);
   if (!bare && i % 3 === 0)
-    files.push([`${title} オリジナルサウンドトラック [FLAC]`, 'dir', 'soundtrack', 640 + i * 5]);
-  if (!bare && i % 4 === 0) files.push([`${title} 修正パッチ v1.0${i % 9}.zip`, 'file', 'patch', 42 + i]);
-  if (!bare && i % 5 === 0) files.push([`${title} 全CGセーブデータ.zip`, 'file', 'save', 2]);
-  if (!bare && i % 6 === 0) files.push([`${title} ドラマCD ${ROMAN[i % 3]}`, 'dir', 'drama', 310]);
+    files.push([`${named} オリジナルサウンドトラック [FLAC]`, 'dir', 'soundtrack', 640 + i * 5]);
+  if (!bare && i % 4 === 0) files.push([`${named} 修正パッチ v1.0${i % 9}.zip`, 'file', 'patch', 42 + i]);
+  if (!bare && i % 5 === 0) files.push([`${named} 全CGセーブデータ.zip`, 'file', 'save', 2]);
+  if (!bare && i % 6 === 0) files.push([`${named} ドラマCD ${ROMAN[i % 3]}`, 'dir', 'drama', 310]);
   return {
     id: `v${900001 + i}`,
     title,

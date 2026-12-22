@@ -3,7 +3,9 @@ const mockApi = vi.hoisted(() => ({
   api: vi.fn(),
   coreHealth: vi.fn(),
   folder: vi.fn(),
-  isLocalDesktop: () => true,
+  restoreCore: vi.fn(),
+  desktop: true,
+  isLocalDesktop: () => mockApi.desktop,
   bytes: (n: number) => `${n} B`,
   ApiRequestError: class extends Error {
     constructor(
@@ -82,6 +84,7 @@ const heading = () => page.all(h => h.type === 'h1').map(textOf)[0];
 
 describe('first run', () => {
   beforeEach(() => {
+    mockApi.desktop = true;
     vi.clearAllMocks();
     vi.useFakeTimers();
   });
@@ -156,6 +159,7 @@ describe('first run', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
   it('restores a full backup only after the original Core is confirmed off, then waits for the restart', async () => {
+    mockApi.desktop = false;
     const onReconnect = vi.fn();
     answers({
       '/setup/restore/inspect': fullInspect,
@@ -208,6 +212,7 @@ describe('first run', () => {
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
   it('restores a portable backup from a typed folder without that confirmation', async () => {
+    mockApi.desktop = false;
     answers({
       '/setup/restore/inspect': {
         ...fullInspect,
@@ -241,7 +246,22 @@ describe('first run', () => {
     expect(heading()).toBe('firstRunRestartedTitle');
     expect(page.text()).toContain('firstRunReconnectPortable');
   });
+  // The desktop starts and stops its Core itself; that Core cannot restart into another collection on its own.
+  it('restores through the desktop, which takes the catalog of a full backup without its identity', async () => {
+    const onComplete = vi.fn();
+    answers({ '/setup/restore/inspect': fullInspect });
+    mockApi.folder.mockResolvedValue('/backups/Galroon-backup-2026');
+    await open({ initialCandidates: { searched: [], candidates: [] }, onComplete });
+    await page.press(RESTORE);
+    await page.press('chooseFolder');
+    expect(page.text()).not.toContain('firstRunOriginalOfflineConfirm');
+    await page.press('firstRunStartRestore');
+    expect(mockApi.restoreCore).toHaveBeenCalledWith('/backups/Galroon-backup-2026', 'deadbeef');
+    expect(mockApi.api).not.toHaveBeenCalledWith('/setup/restore', expect.anything());
+    expect(onComplete).toHaveBeenCalled();
+  });
   it('stops waiting after a while and can check again', async () => {
+    mockApi.desktop = false;
     answers({
       '/setup/restore/inspect': { ...fullInspect, mode: 'portable', requires_original_offline: false },
       '/setup/restore': { mode: 'portable' },

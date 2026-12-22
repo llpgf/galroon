@@ -118,7 +118,8 @@ test('explores from a character to a voice and into another work, and back the s
   await shown.locator('.work-tile-parts button').first().click();
   await expect(shown.locator('.page-crumb')).toHaveText(name);
   // Works already here say so, and narrowing to them keeps only those.
-  await expect(shown.locator('.work-tile-owned').first()).toBeVisible();
+  // The page comes from VNDB, whose requests take turns with the ones in the background.
+  await expect(shown.locator('.work-tile-owned').first()).toBeVisible({ timeout: 20_000 });
   const all = await shown.locator('.work-tile').count();
   await shown.getByRole('radio', { name: /^In collection/ }).click();
   await expect(shown.locator('.work-tile:not([data-owned])')).toHaveCount(0);

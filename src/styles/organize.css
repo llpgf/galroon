@@ -1070,7 +1070,7 @@ kbd > svg {
 .plan-state[data-state="completed"] {
   color: var(--ok);
 }
-.plan-state[data-state="partial"] {
+.plan-state:is([data-state="partial"], [data-state="failed"]) {
   color: var(--warn);
 }
 .plan-state:is([data-state="approved"], [data-state="executing"]) {

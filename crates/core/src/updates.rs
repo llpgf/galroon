@@ -531,6 +531,10 @@ impl Updates {
         Ok(())
     }
     async fn check(self: &Arc<Self>, api: &str, automatic: bool, timeout: Duration) -> Value {
+        // The newest release would replace a test build.
+        if crate::trial::on() {
+            return self.snapshot();
+        }
         let gate = self.gate.clone().lock_owned().await;
         let previous = {
             let state = self.stored.lock_or_recover();
@@ -908,6 +912,9 @@ impl Drop for Worker {
     }
 }
 pub fn start(updates: Arc<Updates>) -> Worker {
+    if crate::trial::on() {
+        return Worker { task: tokio::spawn(std::future::pending()) };
+    }
     // Tests exercise the real worker with an explicit fixture base. Other Core tests
     // must never gain an unsolicited public-network request by starting Services.
     #[cfg(test)]

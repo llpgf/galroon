@@ -144,8 +144,8 @@
 
 /* Waiting to be handled */
 .inbox-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -154,6 +154,7 @@
 }
 .inbox-strip button {
   display: flex;
+  flex: 1 1 230px;
   align-items: center;
   justify-content: flex-start;
   gap: 13px;

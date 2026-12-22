@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '../ui/Button';
 import { BrandMark } from './BrandMark';
+import { TrialMark } from './TrialMark';
 
 /** Everything that can stand before the collection looks the same: the mark, one heading, one thing to do. */
 export function EntryFrame({
@@ -30,6 +31,7 @@ export function EntryFrame({
           )}
           <BrandMark />
           <span>galroon</span>
+          <TrialMark />
         </div>
         <h1>{title}</h1>
         {hint && <p className="entry-hint">{hint}</p>}

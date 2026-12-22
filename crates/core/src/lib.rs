@@ -89,6 +89,7 @@ pub mod steam;
 pub mod suggestions;
 mod timeline;
 pub mod translation;
+pub mod trial;
 pub mod undo;
 pub mod updates;
 #[cfg(test)]
@@ -250,7 +251,8 @@ pub fn initialize_with_device(
     device_dir: &std::path::Path,
 ) -> std::result::Result<App, String> {
     let device = context::device(device_dir)?;
-    let network = network::NetworkSettings::load(device_dir)?;
+    trial::opened(device_dir);
+    let network = if trial::on() { None } else { network::NetworkSettings::load(device_dir)? };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let lock = std::fs::OpenOptions::new()
         .create(true)

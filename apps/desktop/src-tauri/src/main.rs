@@ -2,8 +2,10 @@
 use tauri::Manager;
 mod controller;
 mod paired;
+mod sample;
 mod transfer;
 use controller::Controller;
+use galroon_core::trial;
 #[tauri::command]
 async fn list_connections(
     controller: tauri::State<'_, std::sync::Arc<Controller>>,
@@ -97,6 +99,18 @@ async fn prepare_desktop_update(
 ) -> Result<(), String> {
     controller.stop_local_for_update().await
 }
+/// Unpack the sample collection of a test build; the window then restores it like any backup.
+#[tauri::command]
+async fn open_sample(
+    app: tauri::AppHandle,
+    controller: tauri::State<'_, std::sync::Arc<Controller>>,
+) -> Result<sample::Sample, String> {
+    let pack = app.path().resource_dir().map_err(|e| e.to_string())?.join("sample.7z");
+    let data = controller.base.clone();
+    tauri::async_runtime::spawn_blocking(move || sample::unpack(&pack, &data))
+        .await
+        .map_err(|e| e.to_string())?
+}
 #[tauri::command]
 async fn restore_core(
     controller: tauri::State<'_, std::sync::Arc<Controller>>,
@@ -166,53 +180,61 @@ fn reveal_in_folder(path: String) -> Result<(), String> {
     }
 }
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![
-            record_client_error,
-            diagnostic_logs,
-            reveal_in_folder,
-            transfer::local_transfer_start,
-            transfer::local_transfer_status,
-            transfer::local_transfer_cancel,
-            core_session,
-            stop_core,
-            prepare_desktop_update,
-            restore_core,
-            restore_history,
-            list_connections,
-            pair_connection,
-            pair_lan_connection,
-            core_request,
-            select_connection,
-            remove_connection,
-            update_connection_endpoint
-        ])
-        .setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                if let Some(monitor) = window.current_monitor()? {
-                    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
-                    window.set_size(tauri::LogicalSize::new(
-                        1440.0_f64.min(size.width * 0.92),
-                        940.0_f64.min(size.height * 0.90),
-                    ))?;
-                    window.center()?;
-                }
+    let mut app =
+        tauri::Builder::default().plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_process::init());
+    // The newest release would replace a test build with the ordinary one.
+    if !trial::on() {
+        app = app.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    app.invoke_handler(tauri::generate_handler![
+        record_client_error,
+        diagnostic_logs,
+        reveal_in_folder,
+        transfer::local_transfer_start,
+        transfer::local_transfer_status,
+        transfer::local_transfer_cancel,
+        core_session,
+        stop_core,
+        prepare_desktop_update,
+        restore_core,
+        open_sample,
+        restore_history,
+        list_connections,
+        pair_connection,
+        pair_lan_connection,
+        core_request,
+        select_connection,
+        remove_connection,
+        update_connection_endpoint
+    ])
+    .setup(|app| {
+        if let Some(window) = app.get_webview_window("main") {
+            if let Some(monitor) = window.current_monitor()? {
+                let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+                window.set_size(tauri::LogicalSize::new(
+                    1440.0_f64.min(size.width * 0.92),
+                    940.0_f64.min(size.height * 0.90),
+                ))?;
+                window.center()?;
             }
-            let dir = std::env::var_os("GALROON_DATA")
+        }
+        // A test build has a folder of its own, and ignores where the ordinary one was told to keep its data.
+        let dir = if trial::on() {
+            app.path().app_local_data_dir()?.join("data")
+        } else {
+            std::env::var_os("GALROON_DATA")
                 .map(std::path::PathBuf::from)
-                .unwrap_or(app.path().app_local_data_dir()?);
-            let _ = galroon_core::diagnostics::init(&dir.join("desktop-diagnostics"));
-            let exe = std::env::current_exe()?
-                .parent()
-                .ok_or_else(|| std::io::Error::other("No application directory"))?
-                .join("galroon-core.exe");
-            app.manage(Controller::new(dir, exe));
-            app.manage(transfer::Transfers::default());
-            Ok(())
-        })
-        .run(tauri::generate_context!())
-        .expect("Unable to start Galroon");
+                .unwrap_or(app.path().app_local_data_dir()?)
+        };
+        let _ = galroon_core::diagnostics::init(&dir.join("desktop-diagnostics"));
+        let exe = std::env::current_exe()?
+            .parent()
+            .ok_or_else(|| std::io::Error::other("No application directory"))?
+            .join("galroon-core.exe");
+        app.manage(Controller::new(dir, exe));
+        app.manage(transfer::Transfers::default());
+        Ok(())
+    })
+    .run(tauri::generate_context!())
+    .expect("Unable to start Galroon");
 }

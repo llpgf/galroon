@@ -3,7 +3,7 @@ import { connect, isDesktop } from '../core/api';
 import { coreText } from '../core/coreText';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Feedback';
-import { useCatalog } from './catalog';
+import { useCatalog, useTrial } from './catalog';
 import { ConnectionTools } from './ConnectionTools';
 import { canRetry, entranceHint, isWaiting, useConnectionView } from './connectionView';
 import { EntryFrame } from './EntryFrame';
@@ -13,6 +13,7 @@ import { WebLogin } from './WebLogin';
 export function Connect() {
   const { t } = useTranslation();
   const { busy, connection, enter, error, reportError } = useCatalog();
+  const trial = useTrial();
   const { phase, error: reason, retrying } = useConnectionView(connection);
   if (!isDesktop)
     return (
@@ -51,10 +52,12 @@ export function Connect() {
             {t('openDifferentCollection')}
           </Button>
         )}
-        <ConnectionTools
-          primary={phase === 'repair_required'}
-          label={phase === 'repair_required' ? t('pairAgain') : undefined}
-        />
+        {!trial && (
+          <ConnectionTools
+            primary={phase === 'repair_required'}
+            label={phase === 'repair_required' ? t('pairAgain') : undefined}
+          />
+        )}
       </div>
       {detail && (
         <details className="entry-detail">
