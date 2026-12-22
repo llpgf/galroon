@@ -404,6 +404,9 @@ kbd {
 .sheet-body > .btn {
   align-self: flex-start;
 }
+.sheet :is(input, select, textarea) {
+  color: var(--text);
+}
 .sheet > footer {
   display: flex;
   align-items: center;

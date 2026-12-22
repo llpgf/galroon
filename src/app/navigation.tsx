@@ -13,7 +13,7 @@ import {
 import type { Work } from '../core/api';
 import { emptyFilters, type Filters } from '../features/library/library';
 import type { DiscoveryQuery, DiscoveryWork } from '../features/work/discovery';
-import { formatRoute, parseRoute, type Route, type View } from './route';
+import { formatRoute, parseRoute, type ListAddress, type Route, type View } from './route';
 
 const HOME: Route = { view: 'home', work: null };
 const subscribeHash = (listener: () => void) => {
@@ -30,6 +30,8 @@ export type LibraryView = { status: string; query: string; seed: { filters: Filt
 type Navigation = {
   route: Route;
   go: (view: View) => void;
+  /** A list at its own address. */
+  openList: (list: ListAddress) => void;
   /** Opens a work over the current page. Passing the work itself paints it at once. */
   openWork: (work: Work, search?: DiscoveryQuery) => void;
   /** A VNDB work outside the collection, such as a release-calendar entry. */
@@ -105,13 +107,17 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     },
     [push],
   );
-  const view = route.view;
+  const { view, list } = route;
+  const openList = useCallback(
+    (next: ListAddress) => push({ view: 'lists', work: null, list: next }),
+    [push],
+  );
   const openWork = useCallback(
     (work: Work, search?: DiscoveryQuery) => {
       seeds.set(work.id, { work, search });
-      push({ view, work: work.id });
+      push({ view, work: work.id, list });
     },
-    [push, seeds, view],
+    [push, seeds, view, list],
   );
   const back = useCallback(() => {
     if (reference) {
@@ -124,9 +130,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       depth.current--;
       window.history.back();
     } else {
-      window.location.hash = formatRoute({ view, work: null });
+      window.location.hash = formatRoute({ view, work: null, list: route.work ? list : undefined });
     }
-  }, [positions, reference, view]);
+  }, [positions, reference, view, list, route.work]);
   const setLibrary = useCallback(
     (change: Partial<LibraryView>) => setLibraryState(old => ({ ...old, ...change })),
     [],
@@ -134,6 +140,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const value: Navigation = {
     route,
     go,
+    openList,
     openWork,
     openReference: work => {
       setReference(work);

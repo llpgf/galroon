@@ -17,9 +17,15 @@ export function TagNameWarning({
   return similar.length || provider.length ? (
     <>
       {similar.length > 0 && (
-        <p role="status">{t('tagSimilarNames', { names: similar.map(tag => tag.name).join(', ') })}</p>
+        <p className="hint warn" role="status">
+          {t('tagSimilarNames', { names: similar.map(tag => tag.name).join(', ') })}
+        </p>
       )}
-      {provider.length > 0 && <p role="status">{t('tagSimilarVndb', { names: provider.join(', ') })}</p>}
+      {provider.length > 0 && (
+        <p className="hint warn" role="status">
+          {t('tagSimilarVndb', { names: provider.join(', ') })}
+        </p>
+      )}
     </>
   ) : null;
 }

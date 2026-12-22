@@ -1,78 +1,67 @@
-import { TagNameWarning } from './TagNameWarning';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
-import { TagWorkPicker } from './TagWorkPicker';
-export interface CustomTag {
-  id: string;
-  name: string;
-  work_ids: string[];
-}
+import { Button } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { TagNameWarning } from './TagNameWarning';
+
+/** Makes a tag from its name alone; its works are chosen right after. */
 export function CustomTagForm({
-  tags = [],
-  vndbTags = [],
-  titleMode,
-  onSaved,
-  onCancel,
+  tags,
+  vndbTags,
+  busy,
   onBusy,
+  onSaved,
 }: {
-  tags?: CustomTag[];
-  vndbTags?: string[];
-  titleMode: 'display' | 'original';
-  onSaved: (tag: CustomTag) => void;
-  onCancel: () => void;
+  tags: { id: string; name: string }[];
+  vndbTags: string[];
+  busy: boolean;
   onBusy: (busy: boolean) => void;
+  onSaved: (tag: { id: string; name: string }) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(''),
-    [selected, setSelected] = useState<string[]>([]),
-    [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const create = async () => {
+    onBusy(true);
+    setError('');
+    try {
+      const tag = await api<{ id: string; name: string }>('/custom-tags', {
+        name: name.trim(),
+        work_ids: [],
+      });
+      await onSaved(tag);
+      setName('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      onBusy(false);
+    }
+  };
   return (
     <form
-      className="custom-tag-form"
-      onSubmit={event => {
-        event.preventDefault();
-        if (busy || !name.trim()) return;
-        setBusy(true);
-        onBusy(true);
-        setError('');
-        void api<CustomTag>('/custom-tags', { name: name.trim(), work_ids: selected })
-          .then(onSaved)
-          .catch(error => setError(error.message))
-          .finally(() => {
-            setBusy(false);
-            onBusy(false);
-          });
+      className="new-tag"
+      onSubmit={e => {
+        e.preventDefault();
+        if (!busy && name.trim()) void create();
       }}
     >
-      <label>
-        {t('customTagName')}
+      <div className="row">
         <input
-          autoFocus
+          data-autofocus
+          aria-label={t('tagNewName')}
+          placeholder={t('tagNewPlaceholder')}
           value={name}
           maxLength={80}
-          required
           disabled={busy}
-          onChange={event => setName(event.target.value)}
+          onChange={e => setName(e.target.value)}
         />
-      </label>
+        <Button type="submit" disabled={busy || !name.trim()}>
+          {t('createTag')}
+        </Button>
+      </div>
       <TagNameWarning name={name} tags={tags} vndbTags={vndbTags} />
-      <TagWorkPicker selected={selected} onChange={setSelected} titleMode={titleMode} disabled={busy} />
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      <footer>
-        <span>{t('selectedTagWorks', { count: selected.length })}</span>
-        <button type="button" disabled={busy} onClick={onCancel}>
-          {t('cancel')}
-        </button>
-        <button className="primary" disabled={busy || !name.trim()}>
-          {t(busy ? 'savingTag' : 'createTag')}
-        </button>
-      </footer>
+      {error && <Notice tone="danger">{error}</Notice>}
     </form>
   );
 }

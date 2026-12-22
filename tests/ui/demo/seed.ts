@@ -64,7 +64,16 @@ export async function seed(state: string, library: string) {
       }
     };
     const scan = async () => {
-      await core.api('/scans', { root_id: root.id, scope: '', exclude: [] }).catch(() => {});
+      // Core refuses a scan while its own matching runs, so keep asking for a moment.
+      for (let i = 0; i < 50; i++) {
+        await settle();
+        const started = await core.api('/scans', { root_id: root.id, scope: '', exclude: [] }).then(
+          () => true,
+          () => false,
+        );
+        if (started) break;
+        await new Promise(r => setTimeout(r, 200));
+      }
       await settle();
     };
     await scan();
@@ -94,6 +103,15 @@ export async function seed(state: string, library: string) {
     });
     await core.api('/resource-kinds/apply', { items: kinds });
 
+    type Edition = { id: string; label: string; revision: number; work_ids: string[] };
+    const editions = await core.api<Edition[]>('/releases');
+    for (const { id, label, revision, work_ids } of editions) {
+      const index = works.findIndex(work => ids.get(work.id) === work_ids[0]);
+      if (index % 6 === 5) continue;
+      const languages = ['ja', ...(index % 4 === 0 ? ['zh-Hant'] : []), ...(index % 5 === 0 ? ['en'] : [])];
+      await core.api(`/releases/${id}`, { label, revision, work_ids, languages, platforms: ['Windows'] });
+    }
+
     for (const [name, kind, mib] of inbox) place(library, name, kind, mib);
     await scan();
 
@@ -120,6 +138,35 @@ export async function seed(state: string, library: string) {
         edit: { action: 'add', members: members.map(key) },
       });
     }
+    // Lists of one and two works, one of them outside the collection, and a note on an entry.
+    for (const [name, members] of [
+      ['推薦給新手的第一部', [key(0)]],
+      ['等特價', [key(8), { work_key: 'vndb:v990001', title: '星降る丘のコンパス' }, key(13)]],
+    ] as const) {
+      const list = randomUUID();
+      await core.api(`/lists/${list}`, {
+        request_id: randomUUID(),
+        revision: 0,
+        edit: { action: 'create', name },
+      });
+      await core.api(`/lists/${list}`, {
+        request_id: randomUUID(),
+        revision: 1,
+        edit: { action: 'add', members },
+      });
+      if (members.length > 1) continue;
+      const { entries } = await core.api<{ entries: { id: string }[] }>(`/lists/${list}`);
+      await core.api(`/lists/${list}`, {
+        request_id: randomUUID(),
+        revision: 2,
+        edit: {
+          action: 'annotate',
+          entry_id: entries[0].id,
+          notes: '序章稍慢，過了第二天就停不下來。',
+          preferred_release_id: null,
+        },
+      });
+    }
     await core.api('/custom-tags', {
       name: '年度最愛',
       work_ids: [0, 3, 5, 15].map(i => ids.get(works[i].id)),
@@ -128,6 +175,35 @@ export async function seed(state: string, library: string) {
       name: '等中文化',
       work_ids: [8, 13, 25].map(i => ids.get(works[i].id)),
     });
+    const value = (field: string, mode: string, values: string[]) => ({
+      kind: 'field',
+      predicate: { field, mode, values },
+    });
+    for (const [name, sort, children] of [
+      [
+        '今年想玩的',
+        'year',
+        [value('status', 'any', ['backlog', 'playing']), { kind: 'year', from: 2020, to: 2026 }],
+      ],
+      ['通關又喜歡', 'title', [value('status', 'any', ['completed']), value('favorite', 'any', ['true'])]],
+    ] as const) {
+      const list = randomUUID();
+      const definition = {
+        schema_version: 1,
+        scope: 'collection',
+        sort,
+        descending: sort === 'year',
+        rule: { kind: 'group', join: 'all', children },
+      };
+      await core.api(`/smart-lists/${list}`, {
+        request_id: randomUUID(),
+        revision: 0,
+        edit: { action: 'save', name, description: '', pinned: false, definition },
+      });
+      await core
+        .api(`/smart-lists/${list}/compute`, { request_id: randomUUID(), revision: 1 })
+        .catch(() => {});
+    }
     return {
       works: works.length,
       bound: kinds.length,
