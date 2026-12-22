@@ -6,6 +6,7 @@ import { useNavigation } from '../../app/navigation';
 import type { Plan } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { PageBar } from '../../ui/PageBar';
+import { TrialFiles } from '../trial/TrialFiles';
 import { DuplicatePanel } from './DuplicatePanel';
 import { whenIdle } from './organizeBatch';
 import { fileName } from './resourceText';
@@ -74,6 +75,7 @@ export function QuarantinePage() {
         detail={aside.length ? t('quarantineCount', { count: aside.length }) : undefined}
       />
       <div className="page quarantine-page">
+        <TrialFiles />
         {aside.length > 0 && list}
         <DuplicatePanel
           roots={roots}

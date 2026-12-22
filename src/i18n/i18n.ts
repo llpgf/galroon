@@ -3,6 +3,27 @@ import { initReactI18next } from 'react-i18next';
 import { coreMessagesEn, coreMessagesZhTW } from './coreMessages';
 import { zhTW } from './locales/zh-TW';
 const en = {
+  // Test build
+  trialMark: 'Test version',
+  trialTitle: 'Galroon, test version',
+  trialHint: 'It runs beside your everyday Galroon and never touches that one, its collection or your files.',
+  trialSampleTitle: 'Look around the sample',
+  trialSampleOpening: 'Opening the sample…',
+  trialSampleHint: '39 made-up works with files that are safe to move, file and restore.',
+  trialCopyTitle: 'Open a copy of my collection',
+  trialCopyHint: 'Choose the folder of a Galroon backup. Your own collection stays as it is.',
+  trialCopyNote:
+    'This opens a copy. The backup and your everyday collection are not changed. Afterwards, tell Galroon where the folders are on this computer.',
+  trialCopyOpen: 'Open the copy',
+  trialFolderTitle: 'Read a folder of mine',
+  trialFolderHint: 'Lists what is in it. No file is moved or changed.',
+  trialBuild: 'Build {{build}}',
+  trialPromise:
+    'Files outside the sample, your VNDB and Bangumi lists, scheduled backups and updates are all off limits here.',
+  trialOther: 'Try another collection',
+  trialOtherHint: 'Start the sample over, or open a copy of your own.',
+  trialOtherChoose: 'Choose',
+  trialFiles: 'Test version: plans can be reviewed, but files outside the sample are not moved.',
   // App shell, search and shared controls
   searchPill: 'Search the collection',
   paletteFound_one: '{{count}} work',

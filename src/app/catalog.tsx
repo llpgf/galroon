@@ -25,6 +25,7 @@ import {
   type Isolated,
   type Plan,
   type Root,
+  type Trial,
 } from '../core/api';
 import { latestOnly, readCatalogView } from '../core/catalogRefresh';
 import { startCatalogPolling, type CatalogChange } from '../core/catalogPolling';
@@ -62,6 +63,13 @@ export type Catalog = {
   updates: ReturnType<typeof useUpdates>;
 };
 const CatalogContext = createContext<Catalog | null>(null);
+const BUILT_AS_TRIAL: Trial | null = import.meta.env.GALROON_TRIAL
+  ? { build: import.meta.env.GALROON_TRIAL }
+  : null;
+/** Set in a test build, also before anything is connected. */
+export function useTrial(): Trial | null {
+  return useContext(CatalogContext)?.context?.trial ?? BUILT_AS_TRIAL;
+}
 export function useCatalog() {
   const value = useContext(CatalogContext);
   if (!value) throw new Error('useCatalog outside CatalogProvider');
@@ -83,7 +91,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     [summary, setSummary] = useState<Catalog['summary']>({ works: 0, unassigned: 0 }),
     [generation, setGeneration] = useState(0);
   const updates = useUpdates(
-    ready && context ? context.core.device.id + ':' + context.core.instance_id : null,
+    ready && context && !context.trial ? context.core.device.id + ':' + context.core.instance_id : null,
     context?.core.version,
   );
   const reportError = useCallback((e: unknown) => {

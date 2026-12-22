@@ -857,7 +857,10 @@ export interface Isolated {
 
 export type WorkPreference = { id: string; revision: number; preferred_release_id: string | null };
 
+/** A test build beside the everyday Galroon: what it is called, and the only folder whose files it changes. */
+export type Trial = { build: string; sample?: string };
 export type CollectionContext = {
+  trial?: Trial | null;
   library: { id: string; name: string; revision: number };
   core: {
     device: { id: string; name: string; platform: string };

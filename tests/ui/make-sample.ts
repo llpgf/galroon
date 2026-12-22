@@ -71,7 +71,8 @@ art.exec(
 const image = art.prepare("INSERT OR REPLACE INTO images(url,mime,data) VALUES(?,'image/jpeg',?)");
 for (const w of works.filter(w => !w.bare)) {
   image.run(coverUrl(w.id), readFileSync(join(ART, `cv${w.id.slice(1)}.jpg`)));
-  for (const c of charactersOf(w)) image.run(portraitUrl(c.id), readFileSync(join(ART, `ch${c.id.slice(1)}.jpg`)));
+  for (const c of charactersOf(w))
+    image.run(portraitUrl(c.id), readFileSync(join(ART, `ch${c.id.slice(1)}.jpg`)));
 }
 const profile = art.prepare('INSERT OR REPLACE INTO profiles(key,value) VALUES(?,?)');
 for (const { key, value } of kept) profile.run(key as string, value as string);
@@ -87,9 +88,12 @@ cpSync(library, join(out, 'library'), { recursive: true });
 
 const manifest = JSON.parse(readFileSync(join(out, 'backup/manifest.json'), 'utf8'));
 const unfit = readdirSync(join(out, 'library'), { recursive: true }).filter(name =>
-  String(name).split('/').some(part => /[<>:"\\|?*]|[ .]$/.test(part)),
+  String(name)
+    .split('/')
+    .some(part => /[<>:"\\|?*]|[ .]$/.test(part)),
 );
 if (unfit.length) throw new Error(`Windows cannot hold: ${unfit.join(', ')}`);
-if (!manifest.artwork || !existsSync(join(out, 'backup', manifest.artwork.file))) throw new Error('No covers');
+if (!manifest.artwork || !existsSync(join(out, 'backup', manifest.artwork.file)))
+  throw new Error('No covers');
 if (kept.length < 30) throw new Error(`Only ${kept.length} works were opened`);
 console.log({ works: items.length, opened: kept.length, covers: manifest.artwork });

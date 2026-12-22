@@ -65,7 +65,7 @@ export function CorePanel() {
           </details>
         </SettingsGroup>
       )}
-      {isDesktop && <ConnectionsPanel />}
+      {isDesktop && !context?.trial && <ConnectionsPanel />}
     </>
   );
 }

@@ -808,3 +808,26 @@ kbd {
     flex-wrap: wrap;
   }
 }
+
+/* The test build: its name and mark in the colour of its icon. */
+.trial-mark {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--warn-soft, color-mix(in srgb, var(--warn) 18%, transparent));
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 620;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+:is(.side-head, .entry-brand):has(.trial-mark) .brand-mark {
+  filter: hue-rotate(180deg);
+}
+.app[data-sidebar="rail"] .trial-mark {
+  display: none;
+}
+.trial-files {
+  margin: 0;
+  color: var(--warn);
+  font-size: 13px;
+}

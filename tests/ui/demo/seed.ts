@@ -25,7 +25,8 @@ export async function seed(state: string, library: string, write = sparse) {
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state, { recursive: true });
   mkdirSync(library, { recursive: true });
-  for (const work of works) for (const [name, kind, , mib] of work.files) place(write, library, name, kind, mib);
+  for (const work of works)
+    for (const [name, kind, , mib] of work.files) place(write, library, name, kind, mib);
 
   const vndb = await new DemoVndb().start();
   vndb.offline = true;

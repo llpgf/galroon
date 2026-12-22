@@ -23,6 +23,7 @@ import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { ROLE_ICONS } from '../work/QuickFiles';
 import type { WorkAssets } from '../work/useWorkAssets';
+import { TrialFiles } from '../trial/TrialFiles';
 import { clearBatchResult, fileBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
 import { byWork, filingPath, type BatchCandidates, type BatchItem } from './organizeBatch';
 import { applyKinds, loadKinds, ROLES, type KindSuggestion } from './resourceKinds';
@@ -386,6 +387,7 @@ export function FileStage({
       {found.more && <p className="hint">{t('batchOrganizeMore')}</p>}
       <div className="file-dock" role="region" aria-label={t('stageFile')}>
         {report}
+        <TrialFiles />
         {run ? (
           <>
             <div className="file-progress" role="status">

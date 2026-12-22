@@ -1,5 +1,25 @@
 // Traditional Chinese (Taiwan). Keys missing here fall back to English.
 export const zhTW: Record<string, string> = {
+  // Test build
+  trialMark: '測試版',
+  trialTitle: 'Galroon 測試版',
+  trialHint: '它和你平常用的 Galroon 並存，不會碰到那一個、它的收藏，或你的檔案。',
+  trialSampleTitle: '逛逛示範收藏',
+  trialSampleOpening: '正在打開示範收藏…',
+  trialSampleHint: '39 部虛構作品，檔案可以放心搬移、歸檔、復原。',
+  trialCopyTitle: '打開我的收藏副本',
+  trialCopyHint: '選一份 Galroon 備份的資料夾。原本的收藏不會改變。',
+  trialCopyNote:
+    '打開的是副本，備份和你平常的收藏都不會改變。打開後，再告訴 Galroon 資料夾在這台電腦的哪裡。',
+  trialCopyOpen: '打開副本',
+  trialFolderTitle: '讀取我的資料夾',
+  trialFolderHint: '只列出裡面有什麼，不會搬移或更改任何檔案。',
+  trialBuild: '組建 {{build}}',
+  trialPromise: '示範收藏以外的檔案、你的 VNDB 和 Bangumi 清單、排程備份和更新，在這裡都不會動到。',
+  trialOther: '換一份收藏來試',
+  trialOtherHint: '重新開始示範收藏，或打開你的收藏副本。',
+  trialOtherChoose: '選擇',
+  trialFiles: '測試版：可以檢查計畫，但不會搬移示範收藏以外的檔案。',
   searchPill: '搜尋收藏',
   paletteFound_other: '{{count}} 部作品',
   paletteResults: '搜尋結果',

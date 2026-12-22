@@ -75,12 +75,13 @@ impl CoreHost {
     }
 }
 impl RunningCore {
-    /// Windows stop remains conditional: restart smart updates when work is active.
+    /// Windows stop remains conditional: restart smart updates when work is active. Matching and artwork downloads
+    /// carry on by themselves at the next start.
     pub fn request_stop_if_idle(&mut self) -> R<bool> {
         self.services.stop_smart_updates();
         let _gate = self.app.mutation_lock.lock().map_err(|e| e.to_string())?;
         let c = self.app.db.lock().map_err(|e| e.to_string())?;
-        let active:i64=c.query_row("SELECT (SELECT count(*) FROM jobs WHERE state IN ('queued','running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
+        let active:i64=c.query_row("SELECT (SELECT count(*) FROM jobs WHERE kind NOT IN ('match','artwork') AND state IN ('queued','running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
         if active > 0 {
             self.services.restart_smart_updates(self.app.db.clone());
             Ok(false)
