@@ -289,7 +289,6 @@ test.describe('intake 快照', () => {
           T('listFiles_missing'),
           T('availability_missing'),
           T('resourceState_missing'),
-          T('issueKind_missing'),
           T('listState_missing'),
           T('availability_offline'),
           T('resourceState_offline'),

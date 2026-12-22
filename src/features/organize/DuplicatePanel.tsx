@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, RefreshCw } from 'lucide-react';
+import { Check, RefreshCw, Search } from 'lucide-react';
 import { api, bytes, folder, isLocalDesktop, type Root, type Job, type Plan } from '../../core/api';
+import { coreText } from '../../core/coreText';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { whenIdle } from './organizeBatch';
+import { fileName } from './resourceText';
+
+/** Copies listed before the rest is folded away. */
+const FEW = 5;
+const RUNNING = ['queued', 'running', 'pausing', 'cancelling'];
 type Report = {
   job_id: string;
   state: string;
@@ -14,23 +23,27 @@ type Report = {
 export function DuplicatePanel({
   roots,
   jobs,
+  aside = [],
   onStarted,
   onPlan,
   onActivity,
 }: {
   roots: Root[];
   jobs: Job[];
+  /** Original places of copies already set aside since the check. */
+  aside?: string[];
   onStarted: () => Promise<void>;
   onPlan: (p: Plan) => void;
   onActivity: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const localDesktop = isLocalDesktop();
   const [source, setSource] = useState('*'),
     [selected, setSelected] = useState(''),
     [report, setReport] = useState<Report | null>(null),
     [retained, setRetained] = useState<Record<string, string>>({}),
     [quarantinePath, setQuarantinePath] = useState(''),
+    [open, setOpen] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const checks = jobs.filter(j => j.kind === 'hash');
@@ -64,44 +77,22 @@ export function DuplicatePanel({
       setBusy(false);
     }
   };
+  const job = checks.find(j => j.id === selectedId);
+  // A check that just started is not in the job list yet, and its results are still partial.
+  const running = RUNNING.includes(state ?? report?.state ?? '');
+  const extra = (g: Report['groups'][number]) => (g.files.length - 1) * g.files[0].size;
+  const groups = (report?.groups || [])
+    .map(g => ({ ...g, files: g.files.filter(f => !aside.includes(f.path)) }))
+    .filter(g => g.files.length > 1)
+    .sort((a, b) => extra(b) - extra(a));
+  const spare = groups.reduce((n, g) => n + extra(g), 0);
   return (
-    <section className="section duplicate-panel">
-      <h2>{t('duplicates')}</h2>
-      <p>{t('hashJobHint')}</p>
-      <div className="inline">
-        <label>
-          {t('hashSources')}
-          <select value={source} onChange={e => setSource(e.target.value)}>
-            <option value="*">{t('allHashSources')}</option>
-            {sources.map(r => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          disabled={busy || sources.length === 0}
-          onClick={() =>
-            void act(async () => {
-              const result = await api<{ job_id: string }>('/duplicates', {
-                root_ids: source === '*' ? sources.map(r => r.id) : [source],
-              });
-              setSelected(result.job_id);
-              setRetained({});
-              await onStarted();
-            })
-          }
-        >
-          <Search size={16} />
-          {t('startHashCheck')}
-        </button>
-        <button onClick={onActivity}>{t('openActivity')}</button>
-      </div>
-      {checks.length > 0 && (
-        <label>
-          {t('hashHistory')}
+    <section className="duplicates" aria-labelledby="duplicates-title">
+      <header className="section-head">
+        <h2 id="duplicates-title">{t('duplicates')}</h2>
+        {checks.length > 1 && (
           <select
+            aria-label={t('hashHistory')}
             value={selectedId}
             onChange={e => {
               setSelected(e.target.value);
@@ -110,17 +101,86 @@ export function DuplicatePanel({
           >
             {checks.map(j => (
               <option key={j.id} value={j.id}>
-                {new Date(j.created * 1000).toLocaleString()} · {t(j.state)}
+                {new Date(j.created * 1000).toLocaleString(i18n.language, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}{' '}
+                · {t(j.state)}
               </option>
             ))}
           </select>
-        </label>
+        )}
+      </header>
+      <div className="duplicates-start">
+        <select aria-label={t('hashSources')} value={source} onChange={e => setSource(e.target.value)}>
+          <option value="*">{t('allHashSources')}</option>
+          {sources.map(r => (
+            <option key={r.id} value={r.id}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+        <Button
+          variant={groups.length ? 'secondary' : 'primary'}
+          icon={<Search size={16} />}
+          disabled={busy || running || sources.length === 0}
+          onClick={() =>
+            void act(async () => {
+              const result = await whenIdle<{ job_id: string }>('/duplicates', {
+                root_ids: source === '*' ? sources.map(r => r.id) : [source],
+              });
+              await onStarted();
+              setSelected(result.job_id);
+              setRetained({});
+            })
+          }
+        >
+          {t('startHashCheck')}
+        </Button>
+        <p className="hint">{t('hashJobHint')}</p>
+      </div>
+      {error && <Notice tone="danger">{coreText(t, error)}</Notice>}
+      {running && job && (
+        <div className="duplicates-running" role="status">
+          <progress max={job.discovered || undefined} value={job.discovered ? job.processed : undefined} />
+          <span>{t('hashRunning', { done: job.processed, total: job.discovered })}</span>
+          <Button size="s" variant="quiet" onClick={onActivity}>
+            {t('openActivity')}
+          </Button>
+        </div>
       )}
-      {report && (
+      {report && !running && (
         <>
-          <div className="inline">
-            <span className={`pill ${report.state}`}>{t(report.state)}</span>
-            <button
+          {report.state !== 'completed' && (
+            <Notice
+              tone="warn"
+              action={
+                <Button size="s" onClick={onActivity}>
+                  {t('openActivity')}
+                </Button>
+              }
+            >
+              {t('hashNotFinished')}
+            </Notice>
+          )}
+          {report.stale > 0 && <Notice tone="warn">{t('hashStale', { count: report.stale })}</Notice>}
+          <div className="duplicates-sum">
+            {groups.length > 0 ? (
+              <strong>{t('hashFound', { count: groups.length, size: bytes(spare) })}</strong>
+            ) : (
+              report.state === 'completed' && (
+                <strong>
+                  <Check size={16} aria-hidden="true" />
+                  {t('noDuplicateGroups')}
+                </strong>
+              )
+            )}
+            <small>
+              {t('hashResultCounts', { verified: report.verified, candidates: report.candidates })}
+            </small>
+            <IconButton
+              size="s"
+              label={t('refreshHashResults')}
               disabled={busy}
               onClick={() =>
                 void act(async () =>
@@ -128,98 +188,100 @@ export function DuplicatePanel({
                 )
               }
             >
-              <RefreshCw size={15} />
-              {t('refreshHashResults')}
-            </button>
+              <RefreshCw size={14} />
+            </IconButton>
           </div>
-          <p>
-            {t('hashResultCounts', {
-              verified: report.verified,
-              candidates: report.candidates,
-              groups: report.groups.length,
-            })}
-          </p>
-          {report.state !== 'completed' && <p>{t('hashNotFinished')}</p>}
-          {report.stale > 0 && <p className="error-text">{t('hashStale', { count: report.stale })}</p>}
           {report.errors.length > 0 && (
             <details>
               <summary>{t('hashErrors', { count: report.errors.length })}</summary>
-              {report.errors.map((e, i) => (
-                <p className="path error-text" key={i}>
-                  {e.path}: {e.error}
-                </p>
-              ))}
+              <ul className="copy-errors">
+                {report.errors.map((e, i) => (
+                  <li key={i}>
+                    <span className="mono">{e.path}</span> {e.error}
+                  </li>
+                ))}
+              </ul>
             </details>
           )}
-          {report.state === 'completed' && report.groups.length === 0 && <p>{t('noDuplicateGroups')}</p>}
-          {!localDesktop && report.groups.length > 0 && (
-            <div className="plan-item">
-              <label>
-                {t('quarantineFolder')}
-                <input
-                  value={quarantinePath}
-                  disabled={busy}
-                  placeholder={t('corePathPlaceholder')}
-                  onChange={e => setQuarantinePath(e.target.value)}
-                />
-              </label>
-              <p className="muted">{t('corePathHint')}</p>
-            </div>
+          {groups.length > 0 && <p className="hint">{t('hashEvidence')}</p>}
+          {!localDesktop && groups.length > 0 && (
+            <label className="quarantine-place">
+              {t('quarantineFolder')}
+              <input
+                className="mono"
+                value={quarantinePath}
+                disabled={busy}
+                placeholder={t('corePathPlaceholder')}
+                onChange={e => setQuarantinePath(e.target.value)}
+              />
+              <small>{t('corePathHint')}</small>
+            </label>
           )}
-          {report.groups.map(g => {
+          {groups.map(g => {
             const keep = g.files.some(f => f.id === retained[g.sha256]) ? retained[g.sha256] : g.files[0].id;
+            const shown = open.includes(g.sha256) ? g.files : g.files.slice(0, FEW);
             return (
-              <div className="duplicate-group" key={g.sha256}>
-                <p>{t('hashEvidence')}</p>
-                {g.files.map(f => (
-                  <div className="resource-row" key={f.id}>
-                    <label className="checkbox-label">
-                      <input
-                        type="radio"
-                        name={`retain-${g.sha256}`}
-                        checked={f.id === keep}
-                        onChange={() => setRetained({ ...retained, [g.sha256]: f.id })}
-                      />
-                      <span>
-                        {t('keep')}
-                        <strong>{f.path.split(/[\\/]/).pop()}</strong>
-                        <small className="path">{f.path}</small>
-                      </span>
-                    </label>
-                    <span>{bytes(f.size)}</span>
-                    {f.id !== keep && (
-                      <button
-                        disabled={
-                          busy || report.state !== 'completed' || (!localDesktop && !quarantinePath.trim())
-                        }
-                        onClick={() =>
-                          void act(async () => {
-                            const destination = localDesktop ? await folder() : quarantinePath.trim();
-                            if (destination)
-                              onPlan(
-                                await api<Plan>('/quarantine', {
-                                  file_id: f.id,
-                                  retained_id: keep,
-                                  destination,
-                                }),
-                              );
-                          })
-                        }
-                      >
-                        {t('isolate')}
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <fieldset className="copy-group" key={g.sha256}>
+                <legend>
+                  {t('hashCopies', { count: g.files.length })} <small>{bytes(g.files[0].size)}</small>
+                </legend>
+                <ul className="copy-list">
+                  {shown.map(f => (
+                    <li key={f.id} data-keep={f.id === keep || undefined}>
+                      <label>
+                        <input
+                          type="radio"
+                          name={`retain-${g.sha256}`}
+                          checked={f.id === keep}
+                          onChange={() => setRetained({ ...retained, [g.sha256]: f.id })}
+                        />
+                        <span className="copy-text">
+                          <strong>{fileName(f.path)}</strong>
+                          <small className="mono" title={f.path}>
+                            <bdi>{f.path}</bdi>
+                          </small>
+                        </span>
+                      </label>
+                      {f.id === keep ? (
+                        <span className="copy-keep">
+                          <Check size={14} aria-hidden="true" />
+                          {t('keep')}
+                        </span>
+                      ) : (
+                        <Button
+                          size="s"
+                          disabled={
+                            busy || report.state !== 'completed' || (!localDesktop && !quarantinePath.trim())
+                          }
+                          onClick={() =>
+                            void act(async () => {
+                              const destination = localDesktop ? await folder() : quarantinePath.trim();
+                              if (destination)
+                                onPlan(
+                                  await whenIdle<Plan>('/quarantine', {
+                                    file_id: f.id,
+                                    retained_id: keep,
+                                    destination,
+                                  }),
+                                );
+                            })
+                          }
+                        >
+                          {t('isolate')}
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {shown.length < g.files.length && (
+                  <Button size="s" variant="quiet" onClick={() => setOpen([...open, g.sha256])}>
+                    {t('hashShowAll', { count: g.files.length })}
+                  </Button>
+                )}
+              </fieldset>
             );
           })}
         </>
-      )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
       )}
     </section>
   );

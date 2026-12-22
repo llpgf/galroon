@@ -23,20 +23,18 @@ test('US-1.1 加入來源後不按任何按鈕就出現封面卡', async ({ page
       .getByRole('button', { name: T('addSource') })
       .first()
       .click();
-    await page.getByLabel(T('sourceLabel')).fill('testset');
+    await page.getByRole('button', { name: T('typePath') }).click();
     await page.getByLabel(T('sourcePath')).fill(TESTSET);
-    await page.getByRole('button', { name: T('save'), exact: true }).click();
-    await expect(page.getByText(TESTSET)).toBeVisible();
+    await page.getByLabel(T('sourceLabel'), { exact: true }).fill('testset');
+    await page.getByRole('button', { name: T('addSourceScan'), exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'testset' })).toBeVisible();
   });
 
   await test.step('Activity 自動出現掃描與配對任務（不點掃描/配對）', async () => {
     await nav(page, 'tasks');
-    await expect(page.getByRole('heading', { name: T('automaticScan') }).first()).toBeVisible({
-      timeout: 60_000,
-    });
-    await expect(page.getByRole('heading', { name: T('job_match') }).first()).toBeVisible({
-      timeout: 5 * 60_000,
-    });
+    const activity = page.locator('.activity');
+    await expect(activity.getByText(/(掃描|Scan).* testset/).first()).toBeVisible({ timeout: 60_000 });
+    await expect(activity.locator('[data-kind="match"]').first()).toBeVisible({ timeout: 5 * 60_000 });
   });
 
   await test.step('10 分鐘內掃描與配對都完成', async () => {
@@ -51,14 +49,14 @@ test('US-1.1 加入來源後不按任何按鈕就出現封面卡', async ({ page
     );
   });
 
-  await test.step('Updates 顯示結果，數字是資源數', async () => {
+  await test.step('紀錄顯示結果，數字是資源數', async () => {
     const status = await core.api('/matching');
     const finished = status.updates.find((u: any) => u.kind !== 'resource.discovered');
     expect(finished, 'matching-finished update').toBeTruthy();
-    await page.getByRole('button', { name: new RegExp('^' + T('intakeUpdates')) }).click();
-    await expect(
-      page.getByText(T('intakeFinished', { matched: finished.data.matched, review: finished.data.review })),
-    ).toBeVisible();
+    const n = finished.data.matched.toLocaleString();
+    await expect(page.locator('.past-row[data-kind="match"]').first()).toContainText(
+      T('jobMatched_other', { n }),
+    );
   });
 
   const rows = await grade(core);

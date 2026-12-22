@@ -36,7 +36,10 @@ export function HomePage() {
               setOrganizeStatus('unmatched');
               go('organize');
             }}
-            onFile={() => go('organize')}
+            onFile={() => {
+              setOrganizeStatus('to_file');
+              go('organize');
+            }}
             onTasks={() => go('tasks')}
             onSources={() => go('sources')}
           />

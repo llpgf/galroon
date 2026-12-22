@@ -1,42 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
-  vi.stubGlobal('navigator', { language: 'en' });
-  vi.stubGlobal('document', { documentElement: { lang: '' } });
-});
-const apiMock = vi.hoisted(() => ({ api: vi.fn() }));
+const mock = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock('react', async original =>
-  (await import('../../core/testHooks')).mockReact(await original<typeof import('react')>()),
+  (await import('../../core/testRender')).withTestReact(await original<typeof import('react')>()),
 );
-vi.mock('react-i18next', async original => {
-  const actual = await original<typeof import('react-i18next')>();
-  const { hooks } = await import('../../core/testHooks');
-  return {
-    ...actual,
-    useTranslation: () =>
-      hooks.intercept ? { t: i18n.t.bind(i18n), i18n, ready: true } : actual.useTranslation(),
-  };
-});
-vi.mock('../../core/api', () => ({ api: apiMock.api }));
-import i18n from '../../i18n/i18n';
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key}:${JSON.stringify(opts)}` : key),
+  }),
+}));
+vi.mock('../../core/api', () => ({ api: mock.api }));
+import { mount, textOf } from '../../core/testRender';
 import { TranslationPanel, type TranslationSettings } from './TranslationPanel';
-import { hooks, nodes, rerender, resetHooks, settle, textOf } from '../../core/testHooks';
-const settings = {
+
+const settings: TranslationSettings = {
   provider: 'openai',
   base_url: '',
-  default_base_url: '',
-  model: 'm',
-  default_model: 'm',
+  default_base_url: 'https://api.openai.com/v1/',
+  model: 'gpt-4o-mini',
+  default_model: 'gpt-4o-mini',
   target_language: 'zh-TW',
   system_prompt: '',
   keep_original_names: true,
   has_api_key: true,
   configured: true,
   untranslated_works: 0,
-  total_works: 1,
-  untranslated_characters: 0,
-  total_characters: 0,
-} as TranslationSettings;
+  total_works: 3,
+  untranslated_characters: 2,
+  total_characters: 5,
+};
 const batch = (running: boolean) => ({
   running,
   total: 1,
@@ -48,36 +39,78 @@ const batch = (running: boolean) => ({
   started_at: null,
   finished_at: null,
 });
-beforeEach(async () => {
+const posted = (path: string) =>
+  mock.api.mock.calls.filter(([p, body]) => p === path && body !== undefined).map(([, body]) => body);
+let page: ReturnType<typeof mount>;
+async function open(onChanged = async () => {}) {
+  page = mount(<TranslationPanel onChanged={onChanged} />);
+  await page.settle();
+}
+beforeEach(() => {
   vi.useFakeTimers();
-  await i18n.changeLanguage('en');
+  mock.api.mockReset();
+  mock.api.mockImplementation(async (path: string, body?: object) =>
+    path === '/translations/batch' ? batch(false) : { ...settings, ...body },
+  );
 });
 afterEach(() => {
+  page.unmount();
   vi.useRealTimers();
-  resetHooks(false);
 });
-describe('TranslationPanel batch completion', () => {
+describe('translation settings', () => {
+  it('changes one choice without touching the rest', async () => {
+    await open();
+    await page.type('translationTargetLang', 'en');
+    await page.toggle('translationKeepOriginalNames', false);
+    expect(posted('/translation/settings')).toEqual([
+      { target_language: 'en' },
+      { keep_original_names: false },
+    ]);
+  });
+  it('sends a key only when one was typed and never shows a saved one', async () => {
+    await open();
+    await page.press('change');
+    const key = page.field('translationApiKey');
+    expect([key.props.type, key.props.value]).toEqual(['password', '']);
+    await page.type('translationModel', '');
+    await page.press('save');
+    expect(posted('/translation/settings')[0]).toEqual({
+      provider: 'openai',
+      base_url: '',
+      model: 'gpt-4o-mini',
+      system_prompt: '',
+    });
+    await page.press('change');
+    await page.type('translationApiKey', ' secret ');
+    await page.press('translationTest');
+    expect(posted('/translation/test')[0]).toMatchObject({ api_key: 'secret', target_language: 'zh-TW' });
+    await page.press('translationClearKey');
+    expect(posted('/translation/settings')[1]).toEqual({ clear_api_key: true });
+  });
+  it('translates only what is missing unless asked to redo everything', async () => {
+    await open();
+    expect(page.button(/^translationBatchStartWorks/).props.disabled).toBe(true);
+    await page.press(/^translationBatchStartCharacters/);
+    await page.toggle('translationBatchForce', true);
+    await page.press('translationBatchStartWorks:{"count":3}');
+    expect(posted('/translations/batch')).toEqual([
+      { scope: 'characters', force: false },
+      { scope: 'works', force: true },
+    ]);
+  });
   it('shows errors from reloading after a batch finishes instead of leaving them unhandled', async () => {
     let finished = false;
-    apiMock.api.mockImplementation(async (path: string) => {
+    mock.api.mockImplementation(async (path: string) => {
       if (path === '/translations/batch') return batch(!finished);
       if (finished) throw new Error('Settings unavailable');
       return settings;
     });
     const onChanged = vi.fn().mockRejectedValue(new Error('Refresh failed'));
-    resetHooks();
-    const render = () => rerender(() => nodes(TranslationPanel({ onChanged })));
-    render();
-    for (const effect of [...hooks.effects]) effect();
-    await settle();
-    render();
-    const cleanups = [...hooks.effects].map(effect => effect());
+    await open(onChanged);
     finished = true;
     await vi.advanceTimersByTimeAsync(1500);
-    await settle();
-    for (const cleanup of cleanups) if (typeof cleanup === 'function') cleanup();
+    await page.settle();
     expect(onChanged).toHaveBeenCalledTimes(1);
-    const alert = render().find(el => el.props.role === 'alert');
-    expect(alert && textOf(alert)).toMatch(/Settings unavailable|Refresh failed/);
+    expect(page.role('alert').map(textOf).join()).toMatch(/Settings unavailable|Refresh failed/);
   });
 });

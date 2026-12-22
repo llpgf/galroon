@@ -95,7 +95,7 @@ describe('suggestion review', () => {
     const zh = renderToStaticMarkup(<SuggestionCard suggestion={suggestion} canWrite actions={actions} />);
     expect(zh).toContain('AI 建議');
     expect(zh).toContain('已驗證');
-    expect(zh).toContain('確認');
+    expect(zh).toContain('採用');
     expect(zh).toContain('略過');
   });
 });

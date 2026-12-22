@@ -90,7 +90,7 @@ fn not_reversed(c: &Connection, parent: &str, pid: &str) -> R<()> {
 pub fn prepare(db: &Db, parent: &str) -> R<Value> {
     let (o, old) = {
         let c = db.lock().map_err(|e| e.to_string())?;
-        crate::roots::require_idle(&c)?;
+        crate::roots::require_files_idle(&c)?;
         not_reversed(&c, parent, "")?;
         let o = origin(&c, parent)?;
         current_resource(&c, parent, &o)?;
@@ -138,7 +138,7 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = sql(c.transaction())?;
-    crate::roots::require_idle(&tx)?;
+    crate::roots::require_files_idle(&tx)?;
     not_reversed(&tx, parent, "")?;
     current_resource(&tx, parent, &o)?;
     membership(&tx, &o, &items)?;

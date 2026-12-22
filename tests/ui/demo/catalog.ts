@@ -287,11 +287,33 @@ export const works: DemoWork[] = [
 
 /** Newly arrived folders that nothing has matched yet: this month's batch. */
 export const inbox: [string, 'dir' | 'file', number][] = [
-  ['[261225][Koharu Works] 聖夜のクラウンメイデン DL版', 'dir', 5200],
+  ['聖夜のクラウンメイデン DL版', 'dir', 5200],
   ['聖夜のクラウンメイデン 予約特典ドラマCD', 'dir', 260],
   ['RJ990777', 'dir', 830],
   ['冬物語セット', 'dir', 2900],
   ['1368659', 'dir', 3100],
+  ['硝子の街 初回限定版', 'dir', 4300],
+  ['コトリの森 全CGセーブデータ', 'dir', 3],
+];
+
+/** Works only the stand-in VNDB knows: two that share a name, so a person has to choose. */
+export const unowned = [
+  {
+    id: 'v800008',
+    title: 'Seiya no Crown Maiden',
+    alttitle: '聖夜のクラウンメイデン',
+    released: '2026-12-25',
+    studio: 'Lumière Soft',
+    description: '平安夜失蹤的王冠，與自稱是聖誕老人學徒的少女。',
+  },
+  {
+    id: 'v800021',
+    title: 'Seiya no Crown Maiden (2019)',
+    alttitle: '聖夜のクラウンメイデン',
+    released: '2019-12-20',
+    studio: 'NOCTURNE',
+    description: '十年後的平安夜，王冠再次失蹤。',
+  },
 ];
 
 const NAMES: [string, string][] = [
@@ -310,11 +332,15 @@ const VOICES: [string, string][] = [
   ['Kujou Haruka', '九条 遥'],
   ['Mizuki Aoi', '水城 葵'],
 ];
-export const staff = [
+export const staff: { id: string; name: string; original: string; role: string; note?: string }[] = [
   ...VOICES.map(([name, original], i) => ({ id: `s${900 + i}`, name, original, role: 'voice' })),
   { id: 's950', name: 'Aizawa Kei', original: '相沢 圭', role: 'scenario' },
   { id: 's951', name: 'Mochizuki Ran', original: '望月 蘭', role: 'art' },
   { id: 's952', name: 'Kurosaki Jun', original: '黒崎 潤', role: 'music' },
+  { id: 's953', name: 'Hanamori Sora', original: '花守 そら', role: 'songs', note: 'オープニング' },
+  { id: 's954', name: 'Toono Makoto', original: '遠野 誠', role: 'director' },
+  { id: 's955', name: 'Nishikawa Emi', original: '西川 恵美', role: 'scenario', note: '共通ルート' },
+  { id: 's956', name: 'Fujisaki Yuu', original: '藤崎 悠', role: 'staff', note: '背景' },
 ];
 export function charactersOf(work: DemoWork): DemoCharacter[] {
   const n = Number(work.id.slice(1)) - 900001;
@@ -330,6 +356,19 @@ export function charactersOf(work: DemoWork): DemoCharacter[] {
     };
   });
 }
+
+export const traits = [
+  ['i1', 'Hair', 'Long'],
+  ['i2', 'Hair', 'Ribbon'],
+  ['i3', 'Eyes', 'Blue'],
+  ['i4', 'Personality', 'Kind'],
+  ['i5', 'Personality', 'Curious'],
+  ['i6', 'Role', 'Astronomy Club Member'],
+  ['i7', 'Engages in', 'Stargazing'],
+].map(([id, group_name, name]) => ({ id, group_name, name, spoiler: 0, lie: false, sexual: false }));
+
+/** One work comes in two editions; the bonus belongs to the limited one. */
+export const twoEditions = { work: 'v900005', limited: '初回限定版', holds: /特典|ドラマCD/ };
 
 export const calendarTitles = [
   '冬空のレクイエム',

@@ -7,12 +7,12 @@ import { StatsPanel } from './StatsPanel';
 
 export function StatsPage() {
   const { t } = useTranslation();
-  const { generation } = useCatalog(),
+  const { generation, summary } = useCatalog(),
     { openLibrary } = useNavigation(),
     { titleMode } = usePreferences();
   return (
     <>
-      <PageBar title={t('stats')} />
+      <PageBar title={t('stats')} detail={t('homeTotal', { count: summary.works })} />
       <div className="page">
         <StatsPanel generation={generation} titleMode={titleMode} onCollection={openLibrary} />
       </div>

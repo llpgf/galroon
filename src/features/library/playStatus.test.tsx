@@ -89,7 +89,7 @@ it('offers no status as a collection segment and badges only the explicit status
 });
 it('includes no status in statistics while new smart conditions remain want-to-play', () => {
   const html = renderToStaticMarkup(<StatsPanel generation={0} titleMode="display" onCollection={noop} />);
-  expect(html).toContain('seg-none');
+  expect(html).toContain('data-status="none"');
   expect(html).toContain('無狀態');
   expect(html).toContain('想玩');
   expect(newCondition()).toMatchObject({ predicate: { values: ['backlog'] } });

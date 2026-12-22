@@ -42,15 +42,15 @@ Automatic matching picks the role with `crates/core/src/resource_kinds.rs`:
 - A bonus subfolder (特典, 設定資料, 壁紙 …) or a top-level folder of bonus-named files becomes a drama, a soundtrack or a general extra.
 - Everything else stays `unknown`. Matching never guesses `main`.
 
-**Organize → Resource types** reviews the existing collection with the same rules. It lists resources filed as `unknown` or general `extra` that can get a clearer type, all ticked. Nothing changes until **Apply**; each change is recorded in the resource history like a manual reference edit. Roles a person chose (`main`, `patch`, `soundtrack`, `drama`, `save`) are never suggested for change. Roles can always be edited per resource in **Edit references**.
+**Organize → All files → Check types** reviews the existing collection with the same rules. It lists resources filed as `unknown` or general `extra` that can get a clearer type, all ticked. Nothing changes until **Apply**; each change is recorded in the resource history like a manual edit. Roles a person chose (`main`, `patch`, `soundtrack`, `drama`, `save`) are never suggested for change. A role can always be changed on the file's row in **To file**, or with **Linked works** in its menu.
 
 The library filter that hides bonus-only works now treats soundtrack, drama and save resources as bonus material too.
 
 ## Filing a new batch
 
-The Organize page lists every matched resource that is not in the managed folder yet, grouped by work, with the folder each one will move to. `GET /api/plans/organize/batch` returns that list (up to 500 at a time, with `more` when there are others) and the current managed root. Resources that are merged into another, have missing files, sit inside the managed root already or have an organize plan in progress are left out.
+The **To file** stage of Organize lists every matched resource that is not in the managed folder yet, grouped by work, with the folder each one will move to. `GET /api/plans/organize/batch` returns that list (up to 500 at a time, with `more` when there are others) and the current managed root. Resources that are merged into another, have missing files, sit inside the managed root already or have an organize plan in progress are left out.
 
-Each resource keeps going through the normal reviewed flow, one at a time: the app previews an organize plan, approves its exact digest and executes it, so file hashing, conflict checks and recovery are the same as for a single move. A failure leaves that resource where it was and the batch continues; Stop ends it after the resource in hand.
+Each resource keeps going through the normal reviewed flow, one at a time: the app previews an organize plan, approves its exact digest and executes it, so file hashing, conflict checks and recovery are the same as for a single move. A failure leaves that resource where it was and the batch continues; Stop ends it after the resource in hand. Filing goes on when the page is left, and waits while other tasks are running.
 
 Folders inside a work folder follow the resource type:
 

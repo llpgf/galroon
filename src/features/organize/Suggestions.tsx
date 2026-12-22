@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Check, Sparkles } from 'lucide-react';
 import { api, ApiRequestError, SessionChangedError, type MatchSuggestion } from '../../core/api';
 import {
   loadVerifiedSuggestions,
   confirmVerifiedSuggestions,
   type SuggestionBatchResult,
 } from './suggestionRequests';
+import { Button } from '../../ui/Button';
+import { titleLang } from '../../ui/Cover';
+import { Notice } from '../../ui/Feedback';
 
-export function useSuggestionActions(canWrite: boolean, generation: number, onChanged: () => Promise<void>) {
+export function useSuggestionActions(
+  canWrite: boolean,
+  generation: number,
+  onChanged: (done: boolean) => Promise<void>,
+) {
   const { t } = useTranslation(),
     [verified, setVerified] = useState<MatchSuggestion[]>([]),
     [busy, setBusy] = useState(false),
@@ -37,8 +45,10 @@ export function useSuggestionActions(canWrite: boolean, generation: number, onCh
     setBusy(true);
     setError('');
     setResults([]);
+    let done = false;
     try {
       await fn();
+      done = true;
     } catch (e) {
       if (!(e instanceof SessionChangedError))
         setError(
@@ -50,7 +60,7 @@ export function useSuggestionActions(canWrite: boolean, generation: number, onCh
         );
     } finally {
       try {
-        await onChanged();
+        await onChanged(done);
       } catch (e) {
         if (!(e instanceof SessionChangedError)) setLoadError(e instanceof Error ? e.message : String(e));
       }
@@ -81,78 +91,102 @@ export function useSuggestionActions(canWrite: boolean, generation: number, onCh
     reload: () => setAttempt(n => n + 1),
   };
 }
-type Actions = ReturnType<typeof useSuggestionActions>;
+export type SuggestionActionsState = ReturnType<typeof useSuggestionActions>;
+/** A match proposed by a connected assistant. It never applies itself: a person confirms or dismisses it. */
 export function SuggestionCard({
   suggestion: s,
   canWrite,
   actions,
+  shortcut,
 }: {
   suggestion: MatchSuggestion;
   canWrite: boolean;
-  actions: Actions;
+  actions: SuggestionActionsState;
+  /** Marks Confirm as what the page's accept shortcut presses. */
+  shortcut?: boolean;
 }) {
   const { t } = useTranslation();
   return (
-    <section className="match-suggestion" aria-label={t('suggestionBadge')}>
-      <span className={'pill suggestion-badge ' + (s.verified ? 'verified' : 'unverified')}>
-        {t('suggestionBadge')} · {t(s.verified ? 'suggestionVerified' : 'suggestionUnverified')}
-      </span>
-      <ul className="suggestion-works">
+    <section className="ai-suggestion" aria-label={t('suggestionBadge')}>
+      <header>
+        <Sparkles size={15} aria-hidden="true" />
+        {t('suggestionBadge')}
+        <span className="ai-suggestion-check" data-verified={s.verified}>
+          {t(s.verified ? 'suggestionVerified' : 'suggestionUnverified')}
+        </span>
+      </header>
+      <ul>
         {s.works.map(w => (
           <li key={w.vndb_id}>
-            {w.title} <span className="muted">({w.vndb_id})</span>
+            <strong lang={titleLang(w.title)}>{w.title}</strong> <small>({w.vndb_id})</small>
           </li>
         ))}
       </ul>
       <details>
         <summary>{t('suggestionRationale')}</summary>
-        <p className="suggestion-rationale">{s.rationale}</p>
+        <p>{s.rationale}</p>
       </details>
       {canWrite && (
-        <div className="inline">
-          <button className="primary" disabled={actions.busy} onClick={() => void actions.confirm(s)}>
+        <div className="row">
+          <Button
+            variant="primary"
+            icon={<Check size={16} />}
+            disabled={actions.busy}
+            data-accept={shortcut || undefined}
+            onClick={() => void actions.confirm(s)}
+          >
             {t('suggestionConfirm')}
-          </button>
-          <button disabled={actions.busy} onClick={() => void actions.dismiss(s)}>
+          </Button>
+          <Button variant="quiet" disabled={actions.busy} onClick={() => void actions.dismiss(s)}>
             {t('suggestionDismiss')}
-          </button>
+          </Button>
         </div>
       )}
     </section>
   );
 }
-export function SuggestionActions({ actions, canWrite }: { actions: Actions; canWrite: boolean }) {
+/** Confirms every verified suggestion at once, on every page of the list, and says how each one went. */
+export function SuggestionActions({
+  actions,
+  canWrite,
+}: {
+  actions: SuggestionActionsState;
+  canWrite: boolean;
+}) {
   const { t } = useTranslation();
+  const some = canWrite && actions.verified.length > 0;
+  if (!some && !actions.error && !actions.loadError && !actions.results.length) return null;
   return (
-    <div className="suggestion-actions">
-      {canWrite && actions.verified.length > 0 && (
-        <div className="inline">
-          <button disabled={actions.busy} onClick={() => void actions.batch()}>
+    <div className="ai-actions">
+      {some && (
+        <div className="row">
+          <Sparkles size={15} aria-hidden="true" />
+          <span>{t('suggestionVerifiedCount', { count: actions.verified.length })}</span>
+          <Button size="s" disabled={actions.busy} onClick={() => void actions.batch()}>
             {t('suggestionConfirmVerified')}
-          </button>
-          <span className="muted">{t('suggestionVerifiedCount', { count: actions.verified.length })}</span>
+          </Button>
         </div>
       )}
-      {actions.error && (
-        <p role="alert" className="error-text">
-          {actions.error}
-        </p>
-      )}
+      {actions.error && <Notice tone="danger">{actions.error}</Notice>}
       {actions.loadError && (
-        <div role="alert">
-          <p>{actions.loadError}</p>
-          <button disabled={actions.busy} onClick={actions.reload}>
-            {t('retry')}
-          </button>
-        </div>
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" disabled={actions.busy} onClick={actions.reload}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {actions.loadError}
+        </Notice>
       )}
       {actions.results.length > 0 && (
-        <section className="suggestion-results" role="status" aria-label={t('suggestionResults')}>
+        <section role="status" aria-label={t('suggestionResults')}>
           <h3>{t('suggestionResults')}</h3>
           <ul>
             {actions.results.map(({ suggestion: s, result }) => (
-              <li key={result.id}>
-                {s.works.map(w => `${w.title} (${w.vndb_id})`).join(' · ')} —{' '}
+              <li key={result.id} data-failed={'error' in result || undefined}>
+                {s.works.map(w => `${w.title} (${w.vndb_id})`).join(' · ')} ·{' '}
                 {t(
                   'state' in result ? 'suggestionConfirmed' : 'suggestionFailed',
                   'error' in result ? { error: result.error } : {},

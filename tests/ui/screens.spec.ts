@@ -7,6 +7,8 @@ import { SCREENS } from './screens.ts';
 import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
 
 const OUT = process.env.GALROON_UI_OUT || 'test-output/ui';
+// Each picture stands alone, so the parts of a CI run can share them out.
+test.describe.configure({ mode: 'parallel' });
 let stage: Stage;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
@@ -50,10 +52,14 @@ for (const shot of SCREENS) {
       fullPage: shot.full,
     });
     expect(errors).toEqual([]);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow, 'page scrolls sideways').toBeLessThanOrEqual(1);
+    const sticksOut = await page.evaluate(() => {
+      const edge = document.documentElement.clientWidth + 1;
+      if (document.documentElement.scrollWidth <= edge) return [];
+      return [...document.querySelectorAll('body *')]
+        .filter(e => e.getBoundingClientRect().right > edge)
+        .map(e => `${e.tagName}.${e.getAttribute('class')} to ${e.getBoundingClientRect().right}`);
+    });
+    expect(sticksOut, 'page scrolls sideways').toEqual([]);
     await context.close();
   });
 }

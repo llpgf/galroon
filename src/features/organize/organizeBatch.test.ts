@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../core/api', () => ({ api: vi.fn() }));
-import { byWork, runBatch, undoBatch, type BatchItem } from './organizeBatch';
+import { byWork, filingPath, patiently, runBatch, undoBatch, type BatchItem } from './organizeBatch';
 const item = (id: string, work = 'w'): BatchItem => ({
   resource_id: id,
   title: id,
@@ -89,5 +89,61 @@ describe('monthly batch organizing', () => {
       ['w', 2],
       ['v', 1],
     ]);
+  });
+});
+describe('filingPath', () => {
+  it('names the folders a person would see and leaves the ids out', () => {
+    const id = '7dd7e3c1-a116';
+    expect(filingPath({ resource_id: id, target: `ゲーム [v17]/通常版 [9b52]/${id}` })).toEqual([
+      'ゲーム',
+      '通常版',
+    ]);
+    expect(filingPath({ resource_id: id, target: 'Game [v17]/Soundtrack/OST [FLAC] [7dd7e3c1]' })).toEqual([
+      'Game',
+      'Soundtrack',
+      'OST [FLAC]',
+    ]);
+  });
+});
+describe('waiting for running tasks', () => {
+  const busy = new Error('Pause running tasks and wait for file operations to finish first');
+  it('tries again until Core is free, and says it is waiting', async () => {
+    const call = vi.fn().mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockResolvedValue('done');
+    const waits: boolean[] = [];
+    const patient = patiently(
+      call,
+      () => false,
+      on => waits.push(on),
+      async () => {},
+    );
+    await expect(patient('/plans/organize', {})).resolves.toBe('done');
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(waits).toEqual([true, true, false]);
+  });
+  it('never repeats any other failure, and leaves an item that was stopped while waiting alone', async () => {
+    const taken = vi.fn().mockRejectedValue(new Error('Destination exists'));
+    const patient = patiently(
+      taken,
+      () => false,
+      () => {},
+      async () => {},
+    );
+    await expect(patient('/x')).rejects.toThrow('Destination exists');
+    expect(taken).toHaveBeenCalledOnce();
+    let stopped = false;
+    const waiting = patiently(
+      vi.fn().mockRejectedValue(busy),
+      () => stopped,
+      () => (stopped = true),
+      async () => {},
+    );
+    const result = await runBatch(
+      [item('a')],
+      '/lib',
+      () => {},
+      () => stopped,
+      waiting,
+    );
+    expect(result).toEqual({ done: [], failed: [], stopped: true });
   });
 });

@@ -15,9 +15,17 @@ export function useResourcePage(
   generation: number,
   rootId = '',
   excludeId = '',
+  role = '',
 ) {
   return useCursorPage<ResourcePage>(
-    '/resources/page?' + new URLSearchParams({ query, status, root_id: rootId, exclude_id: excludeId }),
+    '/resources/page?' +
+      new URLSearchParams({
+        query,
+        status,
+        root_id: rootId,
+        exclude_id: excludeId,
+        ...(role ? { role } : {}),
+      }),
     generation,
     'Resources changed. Restart from the first page.',
   );

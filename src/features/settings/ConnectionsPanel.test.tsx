@@ -1,94 +1,92 @@
-import { beforeEach, expect, it, vi } from 'vitest';
-import { isValidElement, type ReactElement, type ReactNode } from 'react';
-const hooks = vi.hoisted(() => ({
-  values: [] as unknown[],
-  cursor: 0,
-  effect: undefined as (() => void) | undefined,
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+const mock = vi.hoisted(() => ({ invoke: vi.fn(), select: vi.fn(), update: vi.fn() }));
+vi.mock('react', async original =>
+  (await import('../../core/testRender')).withTestReact(await original<typeof import('react')>()),
+);
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key}:${JSON.stringify(opts)}` : key),
+  }),
 }));
-const mock = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock('react', async original => ({
-  ...(await original<typeof import('react')>()),
-  useState: (initial: unknown) => {
-    const i = hooks.cursor++;
-    if (!(i in hooks.values)) hooks.values[i] = initial;
-    return [
-      hooks.values[i],
-      (value: unknown) => {
-        hooks.values[i] = value;
-      },
-    ];
-  },
-  useEffect: (effect: () => void) => {
-    hooks.effect = effect;
-  },
-  useSyncExternalStore: () => ({ phase: 'repair_required' }),
-}));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('@tauri-apps/api/core', () => mock);
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mock.invoke }));
 vi.mock('../../core/api', () => ({
-  selectConnection: vi.fn(),
-  updateConnectionEndpoint: vi.fn(),
+  selectConnection: mock.select,
+  updateConnectionEndpoint: mock.update,
   subscribeConnection: vi.fn(),
-  connectionSnapshot: vi.fn(),
+  connectionSnapshot: () => ({ phase: 'repair_required', error: '' }),
 }));
+import { mount, textOf } from '../../core/testRender';
 import { ConnectionsPanel } from './ConnectionsPanel';
-type Element = ReactElement<Record<string, any>>;
-function nodes(node: ReactNode): Element[] {
-  if (Array.isArray(node)) return node.flatMap(nodes);
-  if (!isValidElement(node)) return [];
-  const el = node as Element;
-  return [el, ...nodes(el.props.children)];
-}
-function render() {
-  hooks.cursor = 0;
-  return nodes(ConnectionsPanel());
-}
-async function settle() {
-  for (let i = 0; i < 8; i++) await Promise.resolve();
-}
-beforeEach(() => {
-  hooks.values = [];
-  hooks.cursor = 0;
-  mock.invoke.mockReset().mockResolvedValue({ selected: null, entries: [] });
+
+let page: ReturnType<typeof mount>;
+const nas = { id: 'n1', name: 'NAS', url: 'https://192.168.1.20:14830', library_id: 'l', device_id: 'd' };
+beforeEach(async () => {
+  vi.stubGlobal('document', { addEventListener: () => {}, removeEventListener: () => {} });
+  for (const fn of Object.values(mock)) fn.mockReset();
+  mock.invoke.mockResolvedValue({ selected: null, entries: [nas] });
+  page = mount(<ConnectionsPanel />);
+  await page.settle();
 });
-it('keeps loopback pairing and submits the pasted LAN string through IPC', async () => {
-  render();
-  hooks.effect!();
-  await settle();
-  let tree = render();
-  expect(tree.filter(el => el.type === 'form')).toHaveLength(2);
-  const label = tree.find(el => el.type === 'label' && el.props.children[0] === 'pastePairingString')!;
-  nodes(label)
-    .find(el => el.type === 'input')!
-    .props.onChange({ target: { value: ' galroon-pair:v1?fixture ' } });
-  tree = render();
-  const form = tree.find(el => el.type === 'form' && el.props['aria-label'] === 'pastePairingString')!;
-  expect(nodes(form).find(el => el.type === 'button')!.props.disabled).toBe(false);
-  form.props.onSubmit({ preventDefault: vi.fn() });
-  await settle();
+afterEach(() => {
+  page.unmount();
+  vi.unstubAllGlobals();
+});
+const chooseCode = async () => {
+  page.role('radio')[1].props.onClick();
+  await page.settle();
+};
+
+it('pairs with the trimmed string of a Core on the network', async () => {
+  await page.press('addPairedCore');
+  await page.type('pastePairingString', ' galroon-pair:v1?fixture ');
+  await page.press('savePairing');
   expect(mock.invoke).toHaveBeenCalledWith('pair_lan_connection', { pairing: 'galroon-pair:v1?fixture' });
-  expect(
-    render().find(el => el.type === 'label' && el.props.children[0] === 'pastePairingString')!.props
-      .children[1].props.value,
-  ).toBe('');
+  expect(page.all(h => h.type === 'dialog')).toHaveLength(0);
 });
-it('retains the string and displays a failed pairing without changing selection', async () => {
-  render();
-  hooks.effect!();
-  await settle();
+it('pairs with an address and a complete code', async () => {
+  await page.press('addPairedCore');
+  await chooseCode();
+  await page.type('pairingCode', 'ABCD-1234');
+  expect(page.button('savePairing').props.disabled).toBe(true);
+  await page.type('pairingCode', 'ABCD-1234-EFGH');
+  await page.press('savePairing');
+  expect(mock.invoke).toHaveBeenCalledWith('pair_connection', {
+    url: 'http://127.0.0.1:14800',
+    code: 'ABCD-1234-EFGH',
+  });
+});
+it('keeps the string and shows why pairing failed', async () => {
+  await page.press('addPairedCore');
   mock.invoke.mockRejectedValue(new Error('Fingerprint mismatch'));
-  let tree = render();
-  nodes(tree.find(el => el.type === 'label' && el.props.children[0] === 'pastePairingString')!)
-    .find(el => el.type === 'input')!
-    .props.onChange({ target: { value: 'pairing fixture' } });
-  tree = render();
-  tree
-    .find(el => el.type === 'form' && el.props['aria-label'] === 'pastePairingString')!
-    .props.onSubmit({ preventDefault: vi.fn() });
-  await settle();
-  expect(render().find(el => el.props.role === 'alert')!.props.children).toBe('Fingerprint mismatch');
-  expect(
-    render().find(el => el.type === 'label' && el.props.children[0] === 'pastePairingString')!.props
-      .children[1].props.value,
-  ).toBe('pairing fixture');
+  await page.type('pastePairingString', 'pairing fixture');
+  await page.press('savePairing');
+  expect(page.role('alert').map(textOf)).toEqual(['Fingerprint mismatch']);
+  expect(page.field('pastePairingString').props.value).toBe('pairing fixture');
+});
+it('explains switching, forgetting and revoking before doing any of them', async () => {
+  await page.press('openCollection');
+  expect(mock.select).not.toHaveBeenCalled();
+  expect(page.text()).toContain('switchCoreReview');
+  await page.press('openCollection', page.role('group')[0]);
+  expect(mock.select).toHaveBeenCalledWith('n1');
+
+  for (const [action, question, forget] of [
+    ['forgetConnection', 'forgetCoreReview', true],
+    ['revokePairing', 'revokeCoreReview', false],
+  ] as const) {
+    mock.invoke.mockClear();
+    await page.press('moreOptionsFor:{"name":"NAS"}');
+    await page.press(action);
+    expect(page.text()).toContain(question);
+    expect(mock.invoke).not.toHaveBeenCalled();
+    await page.press(action, page.role('group')[0]);
+    expect(mock.invoke).toHaveBeenCalledWith('remove_connection', { id: 'n1', forget });
+  }
+});
+it('verifies a changed address of the same Core', async () => {
+  await page.press('moreOptionsFor:{"name":"NAS"}');
+  await page.press('changeCoreAddress');
+  await page.type('coreAddress', 'https://192.168.1.21:14830');
+  await page.press('verifyCoreAddress');
+  expect(mock.update).toHaveBeenCalledWith('n1', 'https://192.168.1.21:14830');
 });

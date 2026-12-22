@@ -69,7 +69,7 @@ pub fn configure(db: &Db, rid: &str, input: Edit) -> R<Value> {
     }
     let c = db.lock().map_err(|e| e.to_string())?;
     ensure(&c)?;
-    let n=sql(c.execute("UPDATE source_watch SET enabled=?2,exclude=?3,revision=revision+1,needs_scan=1,pending='[]',job_id=CASE WHEN (SELECT state FROM jobs WHERE id=job_id) IN ('cancelled','failed','completed','superseded') THEN NULL ELSE job_id END,status='starting',message='' WHERE root_id=?1 AND revision=?4",params![rid,input.enabled,json!(input.exclude).to_string(),input.revision]))?;
+    let n=sql(c.execute("UPDATE source_watch SET enabled=?2,exclude=?3,revision=revision+1,needs_scan=CASE WHEN ?2=0 AND exclude=?3 AND pending='[]' THEN needs_scan ELSE 1 END,gap_after=(SELECT coalesce(max(rowid),0) FROM jobs),pending='[]',job_id=CASE WHEN (SELECT state FROM jobs WHERE id=job_id) IN ('cancelled','failed','completed','superseded') THEN NULL ELSE job_id END,status='starting',message='' WHERE root_id=?1 AND revision=?4",params![rid,input.enabled,json!(input.exclude).to_string(),input.revision]))?;
     if n != 1 {
         return Err(crate::say::WATCH_CHANGED.into());
     }
@@ -476,6 +476,18 @@ pub fn start(app: App) -> R<Service> {
         .map_err(|e| e.to_string())?;
     Ok(Service { stop, join: Some(join) })
 }
+/// Only a later successful full scan with the same exclusions closes a notification gap.
+fn close_gap(app: &App, cfg: &Config) -> R<()> {
+    let c = app.db.lock().map_err(|e| e.to_string())?;
+    let baseline:Option<String>=sql(c.query_row("SELECT j.spec FROM jobs j JOIN source_watch w ON w.root_id=?1 WHERE j.rowid>w.gap_after AND j.kind='scan' AND j.state='completed' AND j.errors=0 AND json_extract(j.spec,'$.root_id')=?1 AND json_extract(j.spec,'$.scope')='' AND coalesce(json_extract(j.spec,'$.recursive'),1)=1 ORDER BY j.rowid DESC LIMIT 1",[&cfg.id],|r|r.get(0)).optional())?;
+    if let Some(s) = baseline {
+        let spec: scan::ScanSpec = serde_json::from_str(&s).map_err(|e| e.to_string())?;
+        if spec.exclude == cfg.exclude || spec.exclude == exclusions(app, cfg) {
+            sql(c.execute("UPDATE source_watch SET needs_scan=0,message=CASE WHEN status IN ('polling','disabled') THEN message ELSE '' END WHERE root_id=?1",[&cfg.id]))?;
+        }
+    }
+    Ok(())
+}
 fn tick<W: Watcher>(
     app: &App,
     stop: &AtomicBool,
@@ -486,7 +498,7 @@ fn tick<W: Watcher>(
     let configs = {
         let c = app.db.lock().map_err(|e| e.to_string())?;
         ensure(&c)?;
-        sql(c.execute("UPDATE source_watch SET path=(SELECT path FROM roots WHERE id=root_id),pending='[]',job_id=NULL,revision=revision+1,needs_scan=1,status='starting' WHERE path!=(SELECT path FROM roots WHERE id=root_id)",[]))?;
+        sql(c.execute("UPDATE source_watch SET path=(SELECT path FROM roots WHERE id=root_id),pending='[]',job_id=NULL,revision=revision+1,needs_scan=1,gap_after=(SELECT coalesce(max(rowid),0) FROM jobs),status='starting' WHERE path!=(SELECT path FROM roots WHERE id=root_id)",[]))?;
         let mut s = sql(c.prepare(
             "SELECT root_id,path,enabled,exclude,revision FROM source_watch ORDER BY last_event,root_id",
         ))?;
@@ -514,8 +526,12 @@ fn tick<W: Watcher>(
             runtime.attached.remove(&cfg.id);
             runtime.retries.remove(&cfg.id);
             runtime.polling.remove(&cfg.id);
-            let c = app.db.lock().map_err(|e| e.to_string())?;
-            sql(c.execute("UPDATE source_watch SET status='disabled' WHERE root_id=?1", [&cfg.id]))?;
+            {
+                let c = app.db.lock().map_err(|e| e.to_string())?;
+                sql(c.execute("UPDATE source_watch SET status='disabled' WHERE root_id=?1", [&cfg.id]))?;
+            }
+            // Someone who scans by hand has done what the gap asked for.
+            close_gap(app, &cfg)?;
             continue;
         }
         let root = Path::new(&cfg.path);
@@ -591,17 +607,7 @@ fn tick<W: Watcher>(
                 polling(app, &cfg, runtime, options, &reason)?;
             }
         }
-        {
-            let c = app.db.lock().map_err(|e| e.to_string())?;
-            // Only a later successful full scan with the same exclusions closes a notification gap.
-            let baseline:Option<String>=sql(c.query_row("SELECT j.spec FROM jobs j JOIN source_watch w ON w.root_id=?1 WHERE j.rowid>w.gap_after AND j.kind='scan' AND j.state='completed' AND j.errors=0 AND json_extract(j.spec,'$.root_id')=?1 AND json_extract(j.spec,'$.scope')='' AND coalesce(json_extract(j.spec,'$.recursive'),1)=1 ORDER BY j.rowid DESC LIMIT 1",[&cfg.id],|r|r.get(0)).optional())?;
-            if let Some(s) = baseline {
-                let spec: scan::ScanSpec = serde_json::from_str(&s).map_err(|e| e.to_string())?;
-                if spec.exclude == cfg.exclude || spec.exclude == exclusions(app, &cfg) {
-                    sql(c.execute("UPDATE source_watch SET needs_scan=0,message=CASE WHEN status='polling' THEN message ELSE '' END WHERE root_id=?1",[&cfg.id]))?;
-                }
-            }
-        }
+        close_gap(app, &cfg)?;
         let full = runtime.polling.get(&cfg.id).is_some_and(|p| Instant::now() >= p.next);
         // Share admission with manual scans, transfer/file plans and Core shutdown.
         if (full || runtime.attached.contains_key(&cfg.id)) && !stop.load(Ordering::SeqCst) {
@@ -990,6 +996,41 @@ mod tests {
             Edit { revision: 2, enabled: true, exclude: vec!["../escape".into()] }
         )
         .is_err());
+    }
+    #[test]
+    fn a_manual_scan_settles_a_source_that_is_not_watched() {
+        let (_t, app, cfg) = fixture();
+        let mut runtime = Runtime::<notify::NullWatcher>::new();
+        let (options, stop) = (short_options(false), AtomicBool::new(false));
+        let mut needs_scan = || {
+            tick(&app, &stop, &mut runtime, &options, &mut attach::<notify::NullWatcher>).unwrap();
+            status(&app.db.lock().unwrap(), "r").unwrap()["needs_scan"].clone()
+        };
+        let scan_all = |exclude: Vec<String>| {
+            let job =
+                scan::create(&app.db, scan::ScanSpec { root_id: "r".into(), scope: "".into(), exclude })
+                    .unwrap();
+            scan::run(app.db.clone(), job);
+        };
+        configure(&app.db, "r", Edit { revision: 1, enabled: false, exclude: vec!["Skip".into()] }).unwrap();
+        assert_eq!(needs_scan(), true);
+        // A scan with other exclusions looked at something else.
+        scan_all(vec![]);
+        assert_eq!(needs_scan(), true);
+        scan_all(vec!["Skip".into()]);
+        assert_eq!(needs_scan(), false);
+        // Leaving everything as it is misses nothing; watching again starts with a fresh look.
+        configure(&app.db, "r", Edit { revision: 2, enabled: false, exclude: vec!["Skip".into()] }).unwrap();
+        assert_eq!(needs_scan(), false);
+        // At a new location the earlier scan proves nothing.
+        let moved = Path::new(&cfg.path).with_file_name("moved");
+        std::fs::create_dir(&moved).unwrap();
+        app.db
+            .lock()
+            .unwrap()
+            .execute("UPDATE roots SET path=?1 WHERE id='r'", [moved.to_string_lossy()])
+            .unwrap();
+        assert_eq!(needs_scan(), true);
     }
     #[test]
     fn top_level_safety_sweep_discovers_new_folder_even_without_native_events() {

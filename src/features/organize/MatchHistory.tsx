@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Resource } from '../../core/api';
 import { coreText } from '../../core/coreText';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { Segmented } from '../../ui/Segmented';
+
 type Entry = {
   seq: number;
   revision: number;
@@ -22,6 +27,7 @@ type Entry = {
   }[];
 };
 type Page = { items: Entry[]; next: number | null };
+/** What automatic matching looked for and why it decided as it did, newest first. */
 export function MatchHistory({
   resource,
   onClose,
@@ -30,8 +36,7 @@ export function MatchHistory({
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null),
-    generation = useRef(0);
+  const generation = useRef(0);
   const [attempts, setAttempts] = useState(false);
   const [items, setItems] = useState<Entry[]>([]),
     [next, setNext] = useState<number | null>(null),
@@ -58,94 +63,94 @@ export function MatchHistory({
     generation.current++;
     setItems([]);
     setNext(null);
-    dialog.current?.showModal();
     void load(null);
     return () => {
       generation.current++;
     };
   }, [resource.id, attempts]);
   return (
-    <dialog
-      className="match-history-dialog"
-      ref={dialog}
-      onCancel={onClose}
-      aria-labelledby="match-history-title"
+    <Drawer
+      title={t('matchingHistory')}
+      subtitle={<span className="mono">{resource.path}</span>}
+      onClose={onClose}
+      footer={
+        next !== null &&
+        !error && (
+          <Button loading={busy} onClick={() => void load(next)}>
+            {t('historyOlder')}
+          </Button>
+        )
+      }
     >
-      <header>
-        <h2 id="match-history-title">{t('matchingHistory')}</h2>
-        <button onClick={onClose} aria-label={t('close')}>
-          ×
-        </button>
-      </header>
-      <h3>{resource.title || resource.path}</h3>
-      <p>{t('matchingHistoryHint')}</p>
-      <div className="inline">
-        <button aria-pressed={!attempts} onClick={() => setAttempts(false)}>
-          {t('historySequences')}
-        </button>
-        <button aria-pressed={attempts} onClick={() => setAttempts(true)}>
-          {t('historyAttempts')}
-        </button>
-      </div>
-      {attempts && <p>{t('historyAttemptsHint')}</p>}
-      <div className="match-history-items">
+      <Segmented
+        label={t('matchingHistory')}
+        value={attempts ? 'attempts' : 'sequences'}
+        options={[
+          { value: 'sequences', label: t('historySequences') },
+          { value: 'attempts', label: t('historyAttempts') },
+        ]}
+        onChange={value => setAttempts(value === 'attempts')}
+      />
+      <p className="hint">{t(attempts ? 'historyAttemptsHint' : 'matchingHistoryHint')}</p>
+      {error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" disabled={busy} onClick={() => void load(items.length ? next : null)}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
+      )}
+      <ol className="match-history">
         {items.map(item => (
-          <article key={item.seq}>
-            <div className="inline">
+          <li key={item.seq} data-state={item.state}>
+            <header>
               <strong>{t('historyState_' + item.state, { defaultValue: item.state })}</strong>
-              <time>{new Date((item.recorded_at ?? item.created) * 1000).toLocaleString(i18n.language)}</time>
-            </div>
-            <small>
-              {t('historyRevision', { revision: item.revision })}
-              {item.algorithm_version !== null &&
-                ` · ${t('historyAlgorithm', { version: item.algorithm_version })}`}
-            </small>
+              <time>
+                {new Date((item.recorded_at ?? item.created) * 1000).toLocaleString(i18n.language, {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })}
+              </time>
+            </header>
             {item.reason && <p>{coreText(t, item.reason)}</p>}
             {item.state === 'pending' && (
               <p>{t('historyJobState', { state: t(item.job_state, { defaultValue: item.job_state }) })}</p>
-            )}
-            {item.titles?.length ? (
-              <p>
-                {t('matchSearched')}: {item.titles.join(' · ')}
-              </p>
-            ) : (
-              <p>{t('historyNoSource')}</p>
             )}
             {item.candidates.length > 0 && (
               <ul>
                 {item.candidates.map((candidate, i) => (
                   <li key={candidate.id + ':' + i}>
-                    <strong>{candidate.title}</strong> <small>{candidate.id}</small>
-                    <p>
+                    <strong>{candidate.title}</strong>
+                    <small>
+                      {candidate.id} ·{' '}
                       {candidate.reason
                         ? t('matchReason_' + candidate.reason, { defaultValue: candidate.reason })
                         : t('matchReview')}
                       {candidate.ambiguous && ` · ${t('matchAmbiguous')}`}
-                    </p>
+                    </small>
                   </li>
                 ))}
               </ul>
             )}
-          </article>
+            <small>
+              {item.titles?.length
+                ? `${t('matchSearched')}: ${item.titles.join(' · ')}`
+                : t('historyNoSource')}
+            </small>
+            <small>
+              {t('historyRevision', { revision: item.revision })}
+              {item.algorithm_version !== null &&
+                ` · ${t('historyAlgorithm', { version: item.algorithm_version })}`}
+            </small>
+          </li>
         ))}
-      </div>
-      {!busy && !error && items.length === 0 && <p>{t('historyEmpty')}</p>}
-      {busy && <p role="status">{t('loading')}</p>}
-      {error && <p role="alert">{error}</p>}
-      <footer>
-        {error ? (
-          <button disabled={busy} onClick={() => void load(items.length ? next : null)}>
-            {t('retry')}
-          </button>
-        ) : (
-          next !== null && (
-            <button disabled={busy} onClick={() => void load(next)}>
-              {t('historyOlder')}
-            </button>
-          )
-        )}
-        <button onClick={onClose}>{t('close')}</button>
-      </footer>
-    </dialog>
+      </ol>
+      {!busy && !error && items.length === 0 && <p className="hint">{t('historyEmpty')}</p>}
+      {busy && !items.length && <Skeleton className="skeleton-panel" count={2} />}
+    </Drawer>
   );
 }

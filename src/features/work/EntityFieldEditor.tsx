@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton, useToast } from '../../ui/Feedback';
+import { DecisionHistory } from './DecisionHistory';
 import { relationshipsChanged } from './relationshipChanges';
+import { useDiscardGuard } from './useDiscardGuard';
 type Fields = { name: string | null; description: string | null };
 type Snapshot = { revision: number; fields: Fields };
 type History = { items: { revision: number; before: Fields }[]; next: number | null };
+
+/** Your own name and introduction for a person, character or studio. A field left alone follows VNDB. */
 export function EntityFieldEditor({
   id,
   name,
@@ -17,7 +25,7 @@ export function EntityFieldEditor({
   onClose: () => void;
 }) {
   const { t } = useTranslation(),
-    dialog = useRef<HTMLDialogElement>(null),
+    toast = useToast(),
     gate = useRef(false),
     receipt = useRef({ key: '', id: '' });
   const [saved, setSaved] = useState<Snapshot | null>(null),
@@ -53,11 +61,11 @@ export function EntityFieldEditor({
     receipt.current = { key: '', id: '' };
   }
   useEffect(() => {
-    dialog.current?.showModal();
     void run(load);
   }, []);
-  const changed = saved && draft && JSON.stringify(saved.fields) !== JSON.stringify(draft);
+  const changed = !!saved && !!draft && JSON.stringify(saved.fields) !== JSON.stringify(draft);
   const valid = draft && (draft.name === null || draft.name.trim().length > 0);
+  const guard = useDiscardGuard(changed, onClose);
   async function save() {
     if (!saved || !draft) return;
     const body = { revision: saved.revision, fields: draft },
@@ -65,125 +73,123 @@ export function EntityFieldEditor({
     if (receipt.current.key !== key) receipt.current = { key, id: crypto.randomUUID() };
     await api(base + '/field-decisions', { ...body, request_id: receipt.current.id });
     relationshipsChanged();
+    toast(t('changesSaved'));
     onClose();
   }
+  const shown: Record<keyof Fields, string> = { name, description };
   return (
-    <dialog
-      ref={dialog}
-      className="focus-tag-dialog relationship-editor entity-field-editor"
-      aria-labelledby="entity-edit-title"
-      onCancel={e => {
-        e.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
-      <h2 id="entity-edit-title">{t('entityEditFields')}</h2>
-      <p>{name}</p>
-      {busy && <p role="status">{t('loading')}</p>}
-      {error && (
-        <p role="alert">
-          {error}
-          <button disabled={busy} onClick={() => void run(load)}>
-            {t('relationReload')}
-          </button>
-        </p>
-      )}
-      {draft && saved && (
-        <>
-          {(['name', 'description'] as const).map(field => (
-            <section key={field}>
-              <h3>{t('entityField_' + field)}</h3>
-              {review ? (
-                <p className="description">
-                  {draft[field] === null
-                    ? t('entityFollowSource')
-                    : draft[field] || t('entityEmptyIntroduction')}
-                </p>
-              ) : (
-                <>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={draft[field] === null}
-                      disabled={busy}
-                      onChange={e =>
-                        setDraft({
-                          ...draft,
-                          [field]: e.target.checked ? null : field === 'name' ? name : description,
-                        })
-                      }
-                    />
-                    {t('entityFollowSource')}
-                  </label>
-                  {field === 'name' ? (
-                    <input
-                      aria-label={t('entityField_name')}
-                      maxLength={300}
-                      disabled={busy || draft.name === null}
-                      value={draft.name ?? name}
-                      onChange={e => setDraft({ ...draft, name: e.target.value })}
-                    />
-                  ) : (
-                    <textarea
-                      aria-label={t('entityField_description')}
-                      rows={6}
-                      maxLength={20000}
-                      disabled={busy || draft.description === null}
-                      value={draft.description ?? description}
-                      onChange={e => setDraft({ ...draft, description: e.target.value })}
-                    />
-                  )}
-                </>
-              )}
-            </section>
-          ))}
-          {!review && (
-            <details>
-              <summary>{t('relationHistory')}</summary>
-              {history.items.map(item => (
-                <div className="relationship-history" key={item.revision}>
-                  <span>#{item.revision}</span>
-                  <button disabled={busy} onClick={() => setDraft(item.before)}>
-                    {t('relationUseBefore')}
-                  </button>
-                </div>
-              ))}
-              {history.next !== null && (
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      const next = await api<History>(base + `/field-history?before=${history.next}`);
-                      setHistory({ items: [...history.items, ...next.items], next: next.next });
-                    })
-                  }
-                >
-                  {t('historyOlder')}
-                </button>
-              )}
-            </details>
-          )}
-        </>
-      )}
-      <footer>
-        <button disabled={busy} onClick={onClose}>
-          {t('cancel')}
-        </button>
-        {review ? (
+    <Drawer
+      title={t(review ? 'relationReview' : 'entityEditFields')}
+      subtitle={name}
+      locked={busy && !!saved}
+      onClose={guard.close}
+      footer={guard.footer(
+        review ? (
           <>
-            <button disabled={busy} onClick={() => setReview(false)}>
+            <Button disabled={busy} onClick={() => setReview(false)}>
               {t('back')}
-            </button>
-            <button disabled={busy || !changed || !valid} className="primary" onClick={() => void run(save)}>
+            </Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!changed || !valid}
+              onClick={() => void run(save)}
+            >
               {t('relationSave')}
-            </button>
+            </Button>
           </>
         ) : (
-          <button disabled={busy || !changed || !valid} onClick={() => setReview(true)}>
-            {t('relationReview')}
-          </button>
-        )}
-      </footer>
-    </dialog>
+          <>
+            <Button onClick={guard.close}>{t('cancel')}</Button>
+            <Button variant="primary" disabled={busy || !changed || !valid} onClick={() => setReview(true)}>
+              {t('relationReview')}
+            </Button>
+          </>
+        ),
+      )}
+    >
+      {error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" disabled={busy} onClick={() => void run(load)}>
+              {t('relationReload')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
+      )}
+      {busy && !saved && <Skeleton className="skeleton-line" count={6} />}
+      {saved &&
+        draft &&
+        (review ? (
+          <dl className="review-fields">
+            {(['name', 'description'] as const)
+              .filter(field => draft[field] !== saved.fields[field])
+              .map(field => (
+                <div key={field}>
+                  <dt>{t('entityField_' + field)}</dt>
+                  <dd>
+                    {draft[field] === null
+                      ? t('entityFollowSource')
+                      : draft[field] || t('entityEmptyIntroduction')}
+                  </dd>
+                </div>
+              ))}
+          </dl>
+        ) : (
+          <>
+            {(['name', 'description'] as const).map(field => {
+              const own = draft[field] !== null,
+                set = (value: string | null) => setDraft({ ...draft, [field]: value }),
+                // What VNDB says under a saved change is not known here until the change is gone.
+                unseen = !own && saved.fields[field] !== null,
+                shared = {
+                  'aria-label': t('entityField_' + field),
+                  disabled: busy,
+                  value: draft[field] ?? (unseen ? '' : shown[field]),
+                  placeholder: unseen ? t('fieldAfterSave') : undefined,
+                };
+              return (
+                <div className="sourced-field" key={field}>
+                  <div className="sourced-head">
+                    <span>{t('entityField_' + field)}</span>
+                    <small data-own={own || undefined}>{t(own ? 'fieldYours' : 'fieldFromVndb')}</small>
+                    {own && (
+                      <Button
+                        size="s"
+                        variant="link"
+                        icon={<RotateCcw size={13} />}
+                        disabled={busy}
+                        onClick={() => set(null)}
+                      >
+                        {t('entityFollowSource')}
+                      </Button>
+                    )}
+                  </div>
+                  {field === 'name' ? (
+                    <input {...shared} maxLength={300} onChange={e => set(e.target.value)} />
+                  ) : (
+                    <textarea {...shared} rows={10} maxLength={20000} onChange={e => set(e.target.value)} />
+                  )}
+                </div>
+              );
+            })}
+            <DecisionHistory
+              items={history.items}
+              more={history.next !== null}
+              busy={busy}
+              onUse={revision => setDraft(history.items.find(item => item.revision === revision)!.before)}
+              onMore={() =>
+                void run(async () => {
+                  const next = await api<History>(base + `/field-history?before=${history.next}`);
+                  setHistory({ items: [...history.items, ...next.items], next: next.next });
+                })
+              }
+            />
+          </>
+        ))}
+    </Drawer>
   );
 }

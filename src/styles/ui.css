@@ -58,6 +58,25 @@
   align-items: center;
   gap: 8px;
 }
+/* The folders give way before the last part, and that keeps its end if even it doesn't fit. */
+.path-text {
+  display: flex;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+.path-text > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.path-text > span:last-child {
+  flex: none;
+  max-width: 100%;
+}
 
 /* Buttons */
 .btn {
@@ -401,8 +420,16 @@ kbd {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.sheet-body > .btn {
+.sheet-body > .btn,
+.sheet .segmented {
   align-self: flex-start;
+}
+.sheet .notice,
+.sheet-body > :is(p, .hint) {
+  margin: 0;
+}
+.sheet :is(input, select, textarea, label .btn) {
+  color: var(--text);
 }
 .sheet > footer {
   display: flex;
@@ -411,6 +438,12 @@ kbd {
   gap: 10px;
   padding: 14px 24px;
   border-top: 1px solid var(--line);
+}
+.sheet > footer > .hint {
+  margin-right: auto;
+}
+.sheet > footer .footer-start {
+  margin: 0 auto 0 -14px;
 }
 
 /* Empty, loading, notice, toast */
@@ -768,5 +801,10 @@ kbd {
     animation-duration: 0.01ms !important;
     animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
+  }
+}
+@media (max-width: 700px) {
+  .sheet > footer {
+    flex-wrap: wrap;
   }
 }

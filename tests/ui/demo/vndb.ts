@@ -1,6 +1,6 @@
 // A tiny offline stand-in for api.vndb.org/kana that knows only the demo collection.
 import { createServer, type Server } from 'node:http';
-import { calendarTitles, charactersOf, staff, works, type DemoWork } from './catalog.ts';
+import { calendarTitles, charactersOf, staff, traits, unowned, works, type DemoWork } from './catalog.ts';
 
 export const coverUrl = (id: string) => `https://t.vndb.org/cv/${id.slice(-2)}/${id.replace(/\D/g, '')}.jpg`;
 export const portraitUrl = (id: string) =>
@@ -31,7 +31,7 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
         original: s.original,
         role: s.role,
         eid: null,
-        note: null,
+        note: s.note || null,
       })),
     va: cast.map(c => {
       const s = staff.find(x => x.id === c.staff)!;
@@ -46,6 +46,7 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
         ? related.map((r, i) => ({
             id: r.id,
             title: r.latin,
+            alttitle: r.title,
             relation: i ? 'char' : 'seq',
             image: image(coverUrl(r.id)),
           }))
@@ -67,8 +68,8 @@ function character(id: string) {
         age: 18,
         height: 158,
         blood_type: 'a',
-        traits: [],
-        vns: [{ id: work.id, role: c.role, spoiler: 0 }],
+        traits,
+        vns: [{ id: work.id, title: work.title, role: c.role, spoiler: 0 }],
       };
   }
 }
@@ -88,8 +89,23 @@ const folded = (s: string) =>
 
 function answer(endpoint: string, body: any): unknown[] {
   const filters = body.filters as Filter;
-  if (endpoint === 'vn')
-    return works
+  if (endpoint === 'vn') {
+    const others = unowned
+      .filter(w =>
+        match(filters, (field, value) =>
+          field === 'id'
+            ? w.id === value
+            : field === 'search' && folded(w.alttitle).includes(folded(String(value))),
+        ),
+      )
+      .map(({ studio, ...w }) => ({
+        ...w,
+        aliases: [],
+        image: image(coverUrl(w.id)),
+        developers: [developer(studio)],
+        tags: [],
+      }));
+    const known = works
       .filter(w => !w.bare)
       .filter(w =>
         match(filters, (field, value) => {
@@ -99,6 +115,7 @@ function answer(endpoint: string, body: any): unknown[] {
               folded(w.title).includes(folded(String(value))) ||
               folded(w.latin).includes(folded(String(value)))
             );
+          if (field === 'released') return w.released === value;
           if (field === 'developer') return studioId(w.studio) === idOf(value);
           if (field === 'staff') return JSON.stringify(vn(w)).includes(`"${idOf(value)}"`);
           if (field === 'character') return charactersOf(w).some(c => c.id === idOf(value));
@@ -106,6 +123,8 @@ function answer(endpoint: string, body: any): unknown[] {
         }),
       )
       .map(w => vn(w));
+    return [...known, ...others];
+  }
   if (endpoint === 'character')
     return works
       .filter(w => !w.bare)
@@ -177,10 +196,13 @@ export class DemoVndb {
       if (this.offline) return void res.writeHead(503).end('{}');
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
-      const all = answer(req.url!.split('/').pop()!, JSON.parse(Buffer.concat(chunks).toString() || '{}'));
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}'),
+        all = answer(req.url!.split('/').pop()!, body);
+      const size = body.results || 10,
+        from = ((body.page || 1) - 1) * size;
       res
         .writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ results: all.slice(0, 100), more: false }));
+        .end(JSON.stringify({ results: all.slice(from, from + size), more: all.length > from + size }));
     });
     await new Promise<void>(ok => this.server.listen(port, '127.0.0.1', ok));
     return this;

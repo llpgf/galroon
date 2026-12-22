@@ -1,38 +1,49 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { MoreHorizontal, PencilLine, ShieldOff, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
-  selectConnection,
-  updateConnectionEndpoint,
-  subscribeConnection,
   connectionSnapshot,
+  selectConnection,
+  subscribeConnection,
+  updateConnectionEndpoint,
 } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice } from '../../ui/Feedback';
+import { MenuItem, Popover } from '../../ui/Menu';
+import { Segmented } from '../../ui/Segmented';
+import { Confirm, SettingsGroup, SettingsRow, messageOf } from './parts';
+
 type Saved = {
   selected: string | null;
   entries: { id: string; name: string; url: string; library_id: string; device_id: string }[];
 };
+type Review = { kind: 'switch' | 'revoke' | 'forget'; id: string | null };
+const REVIEWS = {
+  switch: ['switchCoreReview', 'openCollection'],
+  revoke: ['revokeCoreReview', 'revokePairing'],
+  forget: ['forgetCoreReview', 'forgetConnection'],
+} as const;
+
+/** The Cores this desktop knows: which one is open, and pairing with another. */
 export function ConnectionsPanel() {
-  const connection = useSyncExternalStore(subscribeConnection, connectionSnapshot);
-  const [editing, setEditing] = useState<{ id: string; name: string; url: string } | null>(null);
   const { t } = useTranslation();
+  const connection = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const [saved, setSaved] = useState<Saved | null>(null),
-    [url, setUrl] = useState('http://127.0.0.1:14800'),
-    [code, setCode] = useState(''),
-    [pairing, setPairing] = useState(''),
+    [review, setReview] = useState<Review | null>(null),
+    [sheet, setSheet] = useState<
+      { kind: 'pair' } | { kind: 'address'; id: string; name: string; url: string } | null
+    >(null),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [review, setReview] = useState<{
-      kind: 'switch' | 'revoke' | 'forget';
-      id: string | null;
-      name: string;
-    } | null>(null);
+    [error, setError] = useState('');
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
     try {
       await work();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -40,196 +51,268 @@ export function ConnectionsPanel() {
   useEffect(() => {
     invoke<Saved>('list_connections')
       .then(setSaved)
-      .catch(e => setError(String(e)));
+      .catch(e => setError(messageOf(e)));
   }, []);
+  const confirm = ({ kind, id }: Review) =>
+    void run(async () => {
+      if (kind === 'switch') return selectConnection(id);
+      setSaved(await invoke<Saved>('remove_connection', { id, forget: kind === 'forget' }));
+      setReview(null);
+    });
   return (
-    <section className="section connections-panel">
-      <h2>{t('savedCores')}</h2>
-      <p>{t('pairedCoreScope')}</p>
-      {saved && (
-        <div className="saved-connections">
-          {[{ id: null, name: t('thisComputerCore'), url: '' }, ...saved.entries].map(entry => (
-            <div className="saved-connection" key={entry.id || 'local'}>
-              <div>
-                <strong>{entry.name}</strong>
-                {entry.url && <small>{entry.url}</small>}
-              </div>
-              {saved.selected === entry.id ? (
-                <span className="pill" role="status">
-                  {t('selectedCore')} ·{' '}
-                  {t(connection.phase === 'connected' ? 'connected' : 'connection_' + connection.phase)}
-                </span>
-              ) : (
-                <button
-                  disabled={busy}
-                  onClick={() => setReview({ kind: 'switch', id: entry.id, name: entry.name })}
-                >
-                  {t('openCollection')}
-                </button>
-              )}
-              {entry.id && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setReview(null);
-                    setEditing({ id: entry.id!, name: entry.name, url: entry.url });
-                  }}
-                >
-                  {t('changeCoreAddress')}
-                </button>
-              )}
-              {entry.id && saved.selected !== entry.id && (
-                <>
-                  <button
-                    disabled={busy}
-                    onClick={() => setReview({ kind: 'revoke', id: entry.id, name: entry.name })}
-                  >
-                    {t('revokePairing')}
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => setReview({ kind: 'forget', id: entry.id, name: entry.name })}
-                  >
-                    {t('forgetConnection')}
-                  </button>
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-      {editing && (
-        <form
-          aria-label={t('changeCoreAddress')}
-          onSubmit={e => {
-            e.preventDefault();
-            void run(async () => {
-              await updateConnectionEndpoint(editing.id, editing.url);
-            });
+    <SettingsGroup
+      title={t('savedCores')}
+      actions={
+        <Button size="s" disabled={!saved} onClick={() => setSheet({ kind: 'pair' })}>
+          {t('addPairedCore')}
+        </Button>
+      }
+    >
+      {saved &&
+        [{ id: null, name: t('thisComputerCore'), url: '' }, ...saved.entries].map(entry => (
+          <SettingsRow
+            key={entry.id || 'local'}
+            title={
+              <>
+                {entry.name}
+                {saved.selected === entry.id && <span className="set-tag on">{t('selectedCore')}</span>}
+              </>
+            }
+            hint={
+              <>
+                {saved.selected === entry.id && (
+                  <span role="status">
+                    {t(connection.phase === 'connected' ? 'connected' : 'connection_' + connection.phase)}
+                  </span>
+                )}
+                {saved.selected === entry.id && entry.url && ' · '}
+                {entry.url && <span className="mono">{entry.url}</span>}
+              </>
+            }
+            below={
+              review?.id === entry.id && (
+                <Confirm
+                  question={t(REVIEWS[review.kind][0])}
+                  action={t(REVIEWS[review.kind][1])}
+                  danger={review.kind !== 'switch'}
+                  busy={busy}
+                  onConfirm={() => confirm(review)}
+                  onCancel={() => setReview(null)}
+                />
+              )
+            }
+          >
+            {saved.selected !== entry.id && (
+              <Button disabled={busy} onClick={() => setReview({ kind: 'switch', id: entry.id })}>
+                {t('openCollection')}
+              </Button>
+            )}
+            {entry.id && (
+              <Popover label={t('moreOptionsFor', { name: entry.name })} icon={<MoreHorizontal size={18} />}>
+                {close => (
+                  <>
+                    <MenuItem
+                      icon={<PencilLine size={16} />}
+                      onSelect={() => {
+                        close();
+                        setReview(null);
+                        setSheet({ kind: 'address', id: entry.id!, name: entry.name, url: entry.url });
+                      }}
+                    >
+                      {t('changeCoreAddress')}
+                    </MenuItem>
+                    {saved.selected !== entry.id && (
+                      <>
+                        <MenuItem
+                          icon={<Trash2 size={16} />}
+                          onSelect={() => {
+                            close();
+                            setReview({ kind: 'forget', id: entry.id });
+                          }}
+                        >
+                          {t('forgetConnection')}
+                        </MenuItem>
+                        <MenuItem
+                          danger
+                          icon={<ShieldOff size={16} />}
+                          onSelect={() => {
+                            close();
+                            setReview({ kind: 'revoke', id: entry.id });
+                          }}
+                        >
+                          {t('revokePairing')}
+                        </MenuItem>
+                      </>
+                    )}
+                  </>
+                )}
+              </Popover>
+            )}
+          </SettingsRow>
+        ))}
+      {error && !sheet && <Notice tone="danger">{error}</Notice>}
+      {sheet?.kind === 'pair' && (
+        <PairCore
+          onClose={() => setSheet(null)}
+          onPaired={next => {
+            setSaved(next);
+            setSheet(null);
           }}
+        />
+      )}
+      {sheet?.kind === 'address' && (
+        <Drawer
+          title={t('changeCoreAddress')}
+          subtitle={sheet.name}
+          locked={busy}
+          onClose={() => {
+            setSheet(null);
+            setError('');
+          }}
+          footer={
+            <Button
+              type="submit"
+              form="core-address"
+              variant="primary"
+              loading={busy}
+              disabled={!sheet.url.trim()}
+            >
+              {t('verifyCoreAddress')}
+            </Button>
+          }
         >
-          <h3>{editing.name}</h3>
-          <p>{t('recoverAddressReview')}</p>
+          <form
+            id="core-address"
+            className="set-form"
+            aria-label={t('changeCoreAddress')}
+            onSubmit={e => {
+              e.preventDefault();
+              void run(() => updateConnectionEndpoint(sheet.id, sheet.url));
+            }}
+          >
+            <p>{t('recoverAddressReview')}</p>
+            <label>
+              {t('coreAddress')}
+              <input
+                className="mono"
+                value={sheet.url}
+                disabled={busy}
+                spellCheck={false}
+                onChange={e => setSheet({ ...sheet, url: e.target.value })}
+              />
+            </label>
+          </form>
+          {error && <Notice tone="danger">{error}</Notice>}
+        </Drawer>
+      )}
+    </SettingsGroup>
+  );
+}
+
+/** Two ways in: the string another Core shows for the home network, or an address with a short code. */
+function PairCore({ onPaired, onClose }: { onPaired: (saved: Saved) => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [way, setWay] = useState<'string' | 'code'>('string'),
+    [pairing, setPairing] = useState(''),
+    [url, setUrl] = useState('http://127.0.0.1:14800'),
+    [code, setCode] = useState(''),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const pair = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      onPaired(
+        way === 'string'
+          ? await invoke<Saved>('pair_lan_connection', { pairing: pairing.trim() })
+          : await invoke<Saved>('pair_connection', { url, code }),
+      );
+    } catch (e) {
+      setError(messageOf(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Drawer
+      title={t('addPairedCore')}
+      locked={busy}
+      onClose={onClose}
+      footer={
+        <Button
+          type="submit"
+          form="pair-core"
+          variant="primary"
+          loading={busy}
+          disabled={way === 'string' ? !pairing.trim() : code.replace(/-/g, '').trim().length !== 12}
+        >
+          {t('savePairing')}
+        </Button>
+      }
+    >
+      <form
+        id="pair-core"
+        className="set-form"
+        onSubmit={e => {
+          e.preventDefault();
+          void pair();
+        }}
+      >
+        <p>{t('pairedCoreScope')}</p>
+        <Segmented
+          label={t('pairWay')}
+          value={way}
+          onChange={next => {
+            setWay(next);
+            setError('');
+          }}
+          options={[
+            { value: 'string', label: t('pairWay_string') },
+            { value: 'code', label: t('pairWay_code') },
+          ]}
+        />
+        {way === 'string' ? (
           <label>
-            {t('coreAddress')}
-            <input
-              value={editing.url}
+            {t('pastePairingString')}
+            <textarea
+              className="mono"
+              rows={3}
+              value={pairing}
               disabled={busy}
-              onChange={e => setEditing({ ...editing, url: e.target.value })}
+              maxLength={256}
+              autoComplete="off"
               spellCheck={false}
+              onChange={e => setPairing(e.target.value)}
             />
           </label>
-          <div className="inline">
-            <button className="primary" disabled={busy || !editing.url.trim()}>
-              {t('verifyCoreAddress')}
-            </button>
-            <button type="button" disabled={busy} onClick={() => setEditing(null)}>
-              {t('cancel')}
-            </button>
-          </div>
-        </form>
-      )}
-      {review && (
-        <div className="plan-item" role="group" aria-label={t('reviewConnection')}>
-          <strong>{review.name}</strong>
-          <p>
-            {t(
-              review.kind === 'switch'
-                ? 'switchCoreReview'
-                : review.kind === 'revoke'
-                  ? 'revokeCoreReview'
-                  : 'forgetCoreReview',
-            )}
-          </p>
-          <div className="inline">
-            <button
-              disabled={busy}
-              className="primary"
-              onClick={() =>
-                void run(async () => {
-                  if (review.kind === 'switch') {
-                    await selectConnection(review.id);
-                  } else {
-                    setSaved(
-                      await invoke<Saved>('remove_connection', {
-                        id: review.id,
-                        forget: review.kind === 'forget',
-                      }),
-                    );
-                    setReview(null);
-                  }
-                })
-              }
-            >
-              {t('confirmConnection')}
-            </button>
-            <button disabled={busy} onClick={() => setReview(null)}>
-              {t('cancel')}
-            </button>
-          </div>
-        </div>
-      )}
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          void run(async () => {
-            setSaved(await invoke<Saved>('pair_connection', { url, code }));
-            setCode('');
-          });
-        }}
-      >
-        <h3>{t('addPairedCore')}</h3>
-        <label>
-          {t('coreAddress')}
-          <input value={url} onChange={e => setUrl(e.target.value)} disabled={busy} spellCheck={false} />
-        </label>
-        <label>
-          {t('pairingCode')}
-          <input
-            value={code}
-            onChange={e => setCode(e.target.value)}
-            disabled={busy}
-            maxLength={20}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <button className="primary" disabled={busy || !saved || code.replace(/-/g, '').trim().length !== 12}>
-          {t('savePairing')}
-        </button>
+        ) : (
+          <>
+            <label>
+              {t('coreAddress')}
+              <input
+                className="mono"
+                value={url}
+                disabled={busy}
+                spellCheck={false}
+                onChange={e => setUrl(e.target.value)}
+              />
+            </label>
+            <label>
+              {t('pairingCode')}
+              <input
+                className="code-input"
+                value={code}
+                disabled={busy}
+                maxLength={20}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="XXXX-XXXX-XXXX"
+                onChange={e => setCode(e.target.value)}
+              />
+            </label>
+          </>
+        )}
       </form>
-      <form
-        aria-label={t('pastePairingString')}
-        onSubmit={e => {
-          e.preventDefault();
-          void run(async () => {
-            setSaved(await invoke<Saved>('pair_lan_connection', { pairing: pairing.trim() }));
-            setPairing('');
-          });
-        }}
-      >
-        <h3>{t('pairLanCore')}</h3>
-        <label>
-          {t('pastePairingString')}
-          <input
-            value={pairing}
-            onChange={e => setPairing(e.target.value)}
-            disabled={busy}
-            maxLength={256}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <button className="primary" disabled={busy || !saved || !pairing.trim()}>
-          {t('savePairing')}
-        </button>
-      </form>
-      {busy && <p role="status">{t('loading')}</p>}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
-    </section>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </Drawer>
   );
 }

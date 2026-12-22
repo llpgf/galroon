@@ -262,7 +262,7 @@ pub fn layout(
 pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
     let origin = {
         let c = db.lock().map_err(|e| e.to_string())?;
-        crate::roots::require_idle(&c)?;
+        crate::roots::require_files_idle(&c)?;
         crate::undo::capture(&c, rid)?
     };
     require_resource_available(db, rid)?;
@@ -462,7 +462,7 @@ fn verify(p: &Path, item: &Item) -> R<()> {
 pub fn execute(db: &Db, pid: &str) -> R<Value> {
     let (kind, items) = {
         let c = db.lock().map_err(|e| e.to_string())?;
-        crate::roots::require_idle(&c)?;
+        crate::roots::require_files_idle(&c)?;
         let (kind, state, payload, digest): (String, String, String, String) = c
             .query_row("SELECT kind,state,items,digest FROM plans WHERE id=?1", [pid], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
@@ -1028,6 +1028,25 @@ mod tests {
             (ids[0].clone(), ids[1].clone())
         };
         (t, db, a, b)
+    }
+    #[test]
+    fn matching_new_files_does_not_hold_up_filed_ones() {
+        let (dir, db, _, _) = fixture();
+        let running = |kind: &str| {
+            let c = db.lock().unwrap();
+            c.execute(
+                "INSERT OR REPLACE INTO jobs(id,kind,state,spec,created,updated) VALUES('j',?1,'running','{}',1,1)",
+                [kind],
+            )
+            .unwrap();
+        };
+        let rid: String =
+            db.lock().unwrap().query_row("SELECT id FROM resources LIMIT 1", [], |r| r.get(0)).unwrap();
+        let destination = dir.path().to_string_lossy().into_owned();
+        running("match");
+        assert_ne!(organize(&db, &rid, &destination).err(), Some(crate::say::TASKS_RUNNING.into()));
+        running("scan");
+        assert_eq!(organize(&db, &rid, &destination).err(), Some(crate::say::TASKS_RUNNING.into()));
     }
     #[test]
     fn unapproved_move_is_rejected() {

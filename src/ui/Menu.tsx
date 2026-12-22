@@ -40,6 +40,9 @@ export function Popover({
     root.current
       ?.querySelector<HTMLElement>('.popover [data-autofocus], .popover button, .popover input')
       ?.focus();
+    // A sheet scrolls by itself and would cut off a panel opened near its lower edge.
+    if (root.current?.closest('.sheet-body'))
+      root.current.querySelector('.popover')?.scrollIntoView({ block: 'nearest' });
     return () => {
       document.removeEventListener('pointerdown', press);
       document.removeEventListener('keydown', key, true);

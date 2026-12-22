@@ -331,6 +331,9 @@
   "match_ambiguous": [
     "Multiple works have equally strong evidence."
   ],
+  "match_dlsite_failed": [
+    "DLsite lookup failed ({reason}). Choose the work manually."
+  ],
   "match_done": [
     "Matching complete. Uncertain resources remain Unmatched."
   ],

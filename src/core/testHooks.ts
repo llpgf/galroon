@@ -63,7 +63,8 @@ const isElement = (node: unknown): node is Element =>
 export function nodes(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
   if (!isElement(node)) return [];
-  return [node, ...nodes(node.props.children)];
+  // Shared components also take content outside their children.
+  return [node, ...['children', 'footer', 'action'].flatMap(slot => nodes(node.props[slot]))];
 }
 export function textOf(node: ReactNode): string {
   if (node === null || node === undefined || typeof node === 'boolean') return '';
@@ -72,8 +73,14 @@ export function textOf(node: ReactNode): string {
   if (isElement(node)) return textOf(node.props.children);
   return '';
 }
+const componentName = (el: Element) => (el.type as { name?: string }).name;
+/** A plain button, or the shared Button and IconButton, by its words or its name. */
 export const button = (tree: Element[], label: string) =>
-  tree.find(el => el.type === 'button' && textOf(el).includes(label));
+  tree.find(
+    el =>
+      (el.type === 'button' || componentName(el) === 'Button' || componentName(el) === 'IconButton') &&
+      (textOf(el).includes(label) || !!el.props.label?.includes(label)),
+  );
 export async function settle() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }

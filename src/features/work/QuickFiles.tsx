@@ -6,9 +6,11 @@ import {
   FolderOpen,
   Gift,
   HardDriveDownload,
+  LoaderCircle,
   Mic,
   PackageOpen,
   Save,
+  TriangleAlert,
   Wrench,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +40,7 @@ export function QuickFiles({
   roots,
   onNeedsMapping,
   onCopyToPc,
+  copyState,
   onAll,
 }: {
   work: Work;
@@ -45,6 +48,8 @@ export function QuickFiles({
   roots: Root[];
   onNeedsMapping: (resource: Resource) => void;
   onCopyToPc?: () => void;
+  /** A copy of this work that is running or went wrong, in a few words. */
+  copyState?: { text: string; failed?: boolean };
   onAll: () => void;
 }) {
   const { t } = useTranslation();
@@ -108,8 +113,20 @@ export function QuickFiles({
           {t(isDesktop ? 'openFolder' : copied === main.id ? 'copied' : 'copyPath')}
         </Button>
         {onCopyToPc && (
-          <Button size="l" icon={<HardDriveDownload size={18} />} onClick={onCopyToPc}>
-            {t('localCopyShort')}
+          <Button
+            size="l"
+            icon={
+              copyState?.failed ? (
+                <TriangleAlert size={18} />
+              ) : copyState ? (
+                <LoaderCircle className="spin" size={18} />
+              ) : (
+                <HardDriveDownload size={18} />
+              )
+            }
+            onClick={onCopyToPc}
+          >
+            {copyState?.text || t('localCopyShort')}
           </Button>
         )}
       </div>

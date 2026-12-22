@@ -111,6 +111,14 @@ fn queue(c: &Connection, refresh: bool) -> R<Option<String>> {
     sql(c.execute(&format!("INSERT INTO match_items(job_id,resource_id,revision) SELECT ?2,r.id,r.revision FROM resources r WHERE {filter}"),params![refresh,id]))?;
     Ok(Some(id))
 }
+/// Give way to a scan. What it finds is matched together with what is left, in a new run once it is done.
+pub(crate) fn step_aside(c: &Connection) -> R<()> {
+    let stopped = sql(c.execute("UPDATE jobs SET state='cancelled',current_path='',message='Superseded by newer automatic matching run',updated=?1 WHERE kind='match' AND state IN ('queued','running')",[db::now()]))?;
+    if stopped > 0 {
+        set(c, "auto_match_requested", "1")?;
+    }
+    Ok(())
+}
 pub fn status(db: &Db) -> R<Value> {
     let c = db.read();
     let latest=sql(c.query_row("SELECT id,state,processed,discovered,current_path,message FROM jobs WHERE kind='match' ORDER BY rowid DESC LIMIT 1",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).optional())?;
@@ -369,7 +377,7 @@ pub fn review_reason(response: &Value) -> Option<String> {
     let Some(candidate) = response["results"].as_array().and_then(|v| v.first()) else {
         return Some(if response["needs_title"] == true {
             if let Some(err) = response["dlsite_error"].as_str() {
-                format!("DLsite lookup failed ({err}). Choose the work manually.")
+                crate::say::MATCH_DLSITE_FAILED.with(&[("reason", &err)])
             } else {
                 crate::say::MATCH_NO_TITLE.into()
             }
@@ -758,6 +766,35 @@ mod tests {
             }
         }
         (t, db)
+    }
+    #[tokio::test]
+    async fn a_scan_is_not_kept_waiting_and_the_rest_is_matched_after_it() {
+        let (_t, db) = fixture(&["Clannad", "Kanon"]);
+        let job = kick(&db, true).unwrap().unwrap();
+        let spec = || crate::scan::ScanSpec { root_id: "root".into(), scope: "".into(), exclude: vec![] };
+        // The person asks for a scan while VNDB is answering for the first of the two.
+        run_with(&db, &job, |i| {
+            let scan = crate::scan::create(&db, spec()).unwrap();
+            async move {
+                assert!(!scan.is_empty());
+                Ok(exact(i))
+            }
+        })
+        .await
+        .unwrap();
+        let state = |id: &str| -> String {
+            db.lock().unwrap().query_row("SELECT state FROM jobs WHERE id=?1", [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(state(&job), "cancelled");
+        assert_eq!(scalar(&db, "SELECT count(*) FROM resources WHERE work_id IS NOT NULL"), 0);
+        db.lock().unwrap().execute("UPDATE jobs SET state='completed' WHERE kind='scan'", []).unwrap();
+        let next =
+            schedule_step(&db, &std::sync::atomic::AtomicBool::new(false), db::now()).unwrap().unwrap();
+        assert_ne!(next, job);
+        assert_eq!(
+            scalar(&db, "SELECT count(*) FROM match_items WHERE state='pending' AND job_id!=(SELECT id FROM jobs WHERE kind='match' ORDER BY rowid LIMIT 1)"),
+            2
+        );
     }
     fn response(input: matching::Input, rows: Vec<Value>) -> Value {
         json!({"results":matching::rank(&input,rows),"titles":input.titles,"incomplete":false})
@@ -2525,7 +2562,7 @@ where
                     &json!({"resource_id":rid,"revision":snap.revision,"state":"failed","evidence":evidence,"work_id":null}),
                 ))?;
                 sql(c.execute("UPDATE match_items SET evidence=?3 WHERE job_id=?1 AND resource_id=?2 AND state='pending'",params![job,rid,evidence.to_string()]))?;
-                sql(c.execute("UPDATE jobs SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'paused' END,errors=errors+1,message=?2,current_path='',updated=?3 WHERE id=?1",params![job,message,db::now()]))?;
+                sql(c.execute("UPDATE jobs SET state=CASE WHEN state='cancelling' THEN 'cancelled' ELSE 'paused' END,errors=errors+1,message=?2,current_path='',updated=?3 WHERE id=?1 AND state!='cancelled'",params![job,message,db::now()]))?;
                 sql(c.commit())?;
                 return Ok(());
             }

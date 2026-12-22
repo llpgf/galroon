@@ -1,0 +1,308 @@
+/* Statistics. One neutral colour for every bar; the accent marks what is pointed at, status colours only status. */
+.stats {
+  --bar: color-mix(in srgb, var(--text) 40%, var(--bg));
+  display: grid;
+  gap: 40px;
+}
+.stats :where(.stats-figure, .stats-legend button, .stats-columns button, .stats-bars button) {
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+}
+.stats-loading {
+  margin-top: 16px;
+}
+.stats ul,
+.stats ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stats-section {
+  min-width: 0;
+}
+.stats-section > h2 {
+  margin-bottom: 14px;
+}
+
+.stats-figures {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-top: 6px;
+}
+.stats-figures > li {
+  min-width: 0;
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+.stats-figures > li:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.stats-figure {
+  display: grid;
+  align-content: start;
+  justify-content: start;
+  justify-items: start;
+  width: 100%;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+}
+.stats-figure > span {
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+.stats-figure strong {
+  font-size: 40px;
+  font-weight: 640;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  transition: color 0.14s;
+}
+.stats-figure small {
+  color: var(--muted);
+  font-size: 13px;
+}
+button.stats-figure:hover {
+  background: none;
+}
+button.stats-figure:hover strong {
+  color: var(--accent);
+}
+
+.stats-split {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+}
+.stats-split > span {
+  min-width: 3px;
+  background: var(--status);
+}
+.stats .stats-legend {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin-top: 10px;
+}
+.stats-legend button {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  margin-left: -8px;
+  border-radius: var(--radius-s);
+  font-weight: 400;
+}
+.stats-legend button:hover {
+  background: var(--fill-2);
+}
+.stats-legend strong {
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.stats-legend small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-wide {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px 48px;
+}
+.stats-wide > :first-child {
+  grid-column: span 2;
+}
+.stats-wide > :only-child {
+  grid-column: 1 / -1;
+}
+.stats-columns {
+  display: flex;
+  height: 216px;
+}
+.stats-columns > li {
+  flex: 1;
+  min-width: 0;
+  container: column / inline-size;
+}
+.stats-columns :is(button, .stats-column) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 100%;
+  padding: 0 0 26px;
+}
+.stats-columns .stats-value {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+.stats-column-bar {
+  flex: none;
+  width: min(64%, 34px);
+  /* The value above it takes 20px, also over the tallest bar. */
+  height: calc((100% - 20px) * var(--share));
+  min-height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: var(--bar);
+  transition: background 0.14s;
+}
+.stats-column-bar[data-empty] {
+  min-height: 0;
+  height: 1px;
+  border-radius: 0;
+  background: var(--line-strong);
+}
+.stats-columns :is(button, .stats-column):hover .stats-column-bar:not([data-empty]) {
+  background: var(--accent);
+}
+.stats-columns :is(button, .stats-column):hover .stats-value {
+  color: var(--text);
+}
+.stats-columns button:hover {
+  background: none;
+}
+.stats-tick {
+  position: absolute;
+  bottom: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+/* Too narrow for every year: name each fifth one. */
+@container column (max-width: 34px) {
+  .stats-tick:not([data-named]) {
+    display: none;
+  }
+}
+@container column (max-width: 15px) {
+  .stats-value {
+    visibility: hidden;
+  }
+}
+
+.stats-ranks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px 48px;
+}
+.stats-stack {
+  display: grid;
+  align-content: start;
+  gap: 40px;
+}
+.stats-bars {
+  display: grid;
+}
+.stats-bars button {
+  display: grid;
+  grid-template-columns: minmax(0, 11em) minmax(0, 1fr) 3em;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% + 16px);
+  min-height: 34px;
+  margin-inline: -8px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  font-weight: 400;
+  text-align: left;
+}
+.stats-bars[data-numbered] button {
+  grid-template-columns: 1.4em minmax(0, 10em) minmax(0, 1fr) 3em;
+}
+.stats-bars button:hover {
+  background: var(--fill-2);
+}
+.stats-rank {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats-meter {
+  height: 8px;
+}
+.stats-meter > span {
+  display: block;
+  min-width: 3px;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--bar);
+  transition: background 0.14s;
+}
+.stats-bars button:hover .stats-meter > span {
+  background: var(--accent);
+}
+.stats-count {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.stats-more {
+  margin: 6px 0 0 -4px;
+}
+
+@media (max-width: 1240px) {
+  .stats-ranks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats-stack {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px;
+  }
+  .stats .stats-legend {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .stats {
+    gap: 32px;
+  }
+  .stats-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 0;
+  }
+  .stats-figures > li:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .stats-figure strong {
+    font-size: 32px;
+  }
+  .stats .stats-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats .stats-wide > * {
+    grid-column: 1;
+  }
+  .stats-wide,
+  .stats-ranks,
+  .stats-stack {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+}

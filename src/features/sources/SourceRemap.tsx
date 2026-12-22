@@ -1,7 +1,12 @@
 import { useState } from 'react';
+import { ArrowDown, FolderOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { X, FolderOpen } from 'lucide-react';
 import { api, folder, isLocalDesktop, type Root } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, useToast } from '../../ui/Feedback';
+import { plainPath } from '../../ui/PathText';
+
 type Preview = {
   old_path: string;
   new_path: string;
@@ -13,6 +18,8 @@ type Preview = {
   plans: number;
   digest: string;
 };
+
+/** Points a source at the folder's new place. The comparison comes first, and only exactly that is confirmed. */
 export function SourceRemap({
   root,
   onClose,
@@ -22,17 +29,18 @@ export function SourceRemap({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const { t } = useTranslation();
-  const localDesktop = isLocalDesktop();
+  const { t, i18n } = useTranslation(),
+    toast = useToast(),
+    local = isLocalDesktop();
   const [path, setPath] = useState(''),
     [preview, setPreview] = useState<Preview | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const act = async (fn: () => Promise<void>) => {
+  const act = async (change: () => Promise<void>) => {
     setBusy(true);
     setError('');
     try {
-      await fn();
+      await change();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setPreview(null);
@@ -40,105 +48,119 @@ export function SourceRemap({
       setBusy(false);
     }
   };
+  const url = `/roots/${encodeURIComponent(root.id)}/remap`;
+  const compare = (target: string) =>
+    act(async () => setPreview(await api<Preview>(url + '/preview', { path: target.trim() })));
+  const confirm = () =>
+    act(async () => {
+      await api(url, { path: path.trim(), digest: preview!.digest });
+      await onSaved();
+      toast(t('sourceMoved', { name: root.label }));
+      onClose();
+    });
+  const n = (value: number) => value.toLocaleString(i18n.language);
   return (
-    <div className="scrim">
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="remap-title">
-        <button className="drawer-close" disabled={busy} aria-label={t('close')} onClick={onClose}>
-          <X size={18} />
-        </button>
-        <h2 id="remap-title">{t('remapSource')}</h2>
-        <p>{t('remapHint')}</p>
-        <label>
-          {t('from')}
-          <p className="path">{root.path}</p>
-        </label>
+    <Drawer
+      title={t('remapTitle')}
+      eyebrow={root.label}
+      subtitle={t('remapHint')}
+      locked={busy}
+      onClose={onClose}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose}>
+            {t('cancel')}
+          </Button>
+          {preview ? (
+            <Button variant="primary" loading={busy} onClick={() => void confirm()}>
+              {t('confirmMapping')}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!path.trim()}
+              onClick={() => void compare(path)}
+            >
+              {t('reviewMapping')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="remap">
+        <div>
+          <h3>{t('remapFrom')}</h3>
+          <p className="path">{plainPath(root.path || '')}</p>
+        </div>
+        <ArrowDown size={16} aria-hidden="true" />
         <label>
           {t('newSourcePath')}
-          <input
-            value={path}
-            disabled={busy}
-            placeholder={localDesktop ? undefined : t('corePathPlaceholder')}
-            onChange={e => {
-              setPath(e.target.value);
-              setPreview(null);
-            }}
-          />
-        </label>
-        {!localDesktop && <p className="muted">{t('corePathHint')}</p>}
-        <div className="inline">
-          {localDesktop && (
-            <button
+          <span className="field-row">
+            <input
+              value={path}
+              className="mono"
+              spellCheck={false}
               disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  const p = await folder();
-                  if (p) {
-                    setPath(p);
-                    setPreview(null);
-                  }
-                })
-              }
-            >
-              <FolderOpen size={16} />
-              {t('browse')}
-            </button>
-          )}
-          <button
-            disabled={busy || !path}
-            onClick={() =>
-              void act(async () =>
-                setPreview(
-                  await api<Preview>(`/roots/${encodeURIComponent(root.id)}/remap/preview`, { path }),
-                ),
-              )
-            }
-          >
-            {t('reviewMapping')}
-          </button>
-        </div>
-        {preview && (
-          <>
-            <div className="plan-item">
-              <span>{t('to')}</span>
-              <p>{preview.new_path}</p>
-              <p>
-                {t('mappingFiles', {
-                  total: preview.files,
-                  found: preview.found,
-                  missing: preview.missing,
-                  changed: preview.changed,
-                })}
-              </p>
-              <p>{t('mappingInvalidates', { jobs: preview.jobs, plans: preview.plans })}</p>
-              <p>{t('mappingVerify')}</p>
-            </div>
-            <footer>
-              <button
-                className="primary"
+              placeholder={local ? undefined : t('corePathPlaceholder')}
+              onChange={e => {
+                setPath(e.target.value);
+                setPreview(null);
+              }}
+            />
+            {local && (
+              <Button
+                icon={<FolderOpen size={16} />}
                 disabled={busy}
                 onClick={() =>
                   void act(async () => {
-                    await api(`/roots/${encodeURIComponent(root.id)}/remap`, {
-                      path,
-                      digest: preview.digest,
-                    });
-                    await onSaved();
-                    onClose();
+                    const chosen = await folder();
+                    if (!chosen) return;
+                    setPath(chosen);
+                    setPreview(await api<Preview>(url + '/preview', { path: chosen }));
                   })
                 }
               >
-                {t('confirmMapping')}
-              </button>
-            </footer>
-          </>
-        )}
-        {busy && <p role="status">{t('loading')}</p>}
-        {error && (
-          <p className="error-text" role="alert">
-            {error}
-          </p>
-        )}
-      </aside>
-    </div>
+                {t('browse')}
+              </Button>
+            )}
+          </span>
+          {!local && <span className="hint">{t('corePathHint')}</span>}
+        </label>
+      </div>
+      {preview && (
+        <section className="remap-result" aria-live="polite">
+          <h3>{t('mappingTitle')}</h3>
+          <dl>
+            <div>
+              <dt>{t('mappingFound')}</dt>
+              <dd>
+                {n(preview.found)} / {n(preview.files)}
+              </dd>
+            </div>
+            {preview.missing > 0 && (
+              <div data-tone="warn">
+                <dt>{t('mappingMissing')}</dt>
+                <dd>{n(preview.missing)}</dd>
+              </div>
+            )}
+            {preview.changed > 0 && (
+              <div data-tone="warn">
+                <dt>{t('mappingChanged')}</dt>
+                <dd>{n(preview.changed)}</dd>
+              </div>
+            )}
+          </dl>
+          {preview.files > 0 && preview.found === 0 && <Notice tone="warn">{t('mappingWrong')}</Notice>}
+          {(preview.jobs > 0 || preview.plans > 0) && (
+            <Notice tone="warn">
+              {t('mappingInvalidates', { jobs: preview.jobs, plans: preview.plans })}
+            </Notice>
+          )}
+          <p className="sheet-text">{t('mappingVerify')}</p>
+        </section>
+      )}
+      {error && <Notice tone="danger">{error}</Notice>}
+    </Drawer>
   );
 }

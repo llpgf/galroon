@@ -19,7 +19,7 @@ export async function readCatalogView(target: string | null) {
     access.can_write ? api<Isolated[]>('/quarantine') : Promise.resolve([]),
     api<CatalogChange>('/changes'),
     api<CollectionContext>('/context'),
-    api<{ works: number; unassigned: number; revision: number }>('/dashboard'),
+    api<{ works: number; unassigned: number; resources?: number; revision: number }>('/dashboard'),
     target
       ? api<Work>(`/works/${encodeURIComponent(target)}`).catch(e => {
           if (e instanceof ApiRequestError && e.code === 'work_not_found') return null;

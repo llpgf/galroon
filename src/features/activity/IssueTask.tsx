@@ -1,7 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
 import { coreText } from '../../core/coreText';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { canResume } from './jobs';
+
 type Task = {
   id: string;
   state: string;
@@ -12,100 +17,83 @@ type Task = {
   extract: boolean;
   reuse_existing: boolean;
 };
+
+/** A copy that stopped: why, where it was going, and carrying on from there. */
 export function IssueTask({ id, onClose }: { id: number; onClose: () => void }) {
-  const { t } = useTranslation(),
-    dialog = useRef<HTMLDialogElement>(null),
-    sending = useRef(false);
+  const { t } = useTranslation();
   const [task, setTask] = useState<Task | null>(null),
     [password, setPassword] = useState(''),
-    [busy, setBusy] = useState(true),
+    [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    dialog.current?.showModal();
     api<Task>(`/issues/${encodeURIComponent(id)}/task`)
-      .then(x => {
-        if (active) setTask(x);
-      })
-      .catch(e => {
-        if (active) setError(e instanceof Error ? e.message : String(e));
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
+      .then(value => active && setTask(value))
+      .catch(e => active && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       active = false;
     };
   }, [id]);
+  const resumable = !!task && canResume(task);
   async function resume() {
-    if (!task || sending.current) return;
-    sending.current = true;
+    if (!task || busy) return;
     setBusy(true);
     setError('');
     try {
       await api(`/jobs/${encodeURIComponent(task.id)}/resume`, { password: password || undefined });
-      setPassword('');
       onClose();
     } catch (e) {
-      setPassword('');
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      sending.current = false;
       setBusy(false);
+    } finally {
+      setPassword('');
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      className="match-history-dialog"
-      aria-labelledby="issue-task-title"
-      onCancel={e => {
-        if (busy) e.preventDefault();
-        else onClose();
-      }}
-    >
-      <header>
-        <h2 id="issue-task-title">{t('issueTask')}</h2>
-        <button disabled={busy} aria-label={t('close')} onClick={onClose}>
-          ×
-        </button>
-      </header>
-      {task && (
+    <Drawer
+      title={t(task?.reuse_existing ? 'job_reuse' : 'issueTask')}
+      subtitle={task && `${t(task.state)} · ${t('issueTaskFiles', { count: task.files })}`}
+      locked={busy}
+      onClose={onClose}
+      footer={
         <>
-          <p>
-            {t(task.state, { defaultValue: task.state })} ·{' '}
-            {t(task.reuse_existing ? 'job_reuse' : 'job_acquire')}
-          </p>
-          <p>{coreText(t, task.message)}</p>
-          <h3>{t('issueTaskTarget')}</h3>
-          <p className="path">{task.final_folder || task.destination}</p>
-          <p>{t('issueTaskFiles', { count: task.files })}</p>
-          <p>{t('issueTaskResumeHint')}</p>
-          {['failed', 'interrupted', 'cancelled', 'paused'].includes(task.state) && (
-            <label>
-              {t('password')}
-              <input
-                type="password"
-                autoComplete="off"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-              />
-            </label>
+          <Button disabled={busy} onClick={onClose}>
+            {t('close')}
+          </Button>
+          {resumable && (
+            <Button variant="primary" loading={busy} onClick={() => void resume()}>
+              {t('resume')}
+            </Button>
           )}
         </>
+      }
+    >
+      {task ? (
+        <>
+          {task.message && <Notice tone="warn">{coreText(t, task.message)}</Notice>}
+          <div>
+            <h3>{t('issueTaskTarget')}</h3>
+            <p className="path">{task.final_folder || task.destination}</p>
+          </div>
+          {resumable && (
+            <>
+              <p className="sheet-text">{t('issueTaskResumeHint')}</p>
+              <label>
+                {t('passwordOptional')}
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </>
+      ) : (
+        !error && <Skeleton className="skeleton-line" count={3} />
       )}
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">{t('loading')}</p>}
-      <footer>
-        <button disabled={busy} onClick={onClose}>
-          {t('close')}
-        </button>
-        {task && ['failed', 'interrupted', 'cancelled', 'paused'].includes(task.state) && (
-          <button disabled={busy} onClick={() => void resume()}>
-            {t('resume')}
-          </button>
-        )}
-      </footer>
-    </dialog>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </Drawer>
   );
 }

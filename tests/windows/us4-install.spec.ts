@@ -141,10 +141,11 @@ test('US-4.1 安裝後首次開啟 → 加來源 → 自動出封面卡 → 監�
         .getByRole('button', { name: T('addSource') })
         .first()
         .click();
-      await page.getByLabel(T('sourceLabel')).fill('windows-acceptance');
+      await page.getByRole('button', { name: T('typePath') }).click();
       await page.getByLabel(T('sourcePath')).fill(SOURCE);
-      await page.getByRole('button', { name: T('save'), exact: true }).click();
-      await expect(page.getByText(SOURCE)).toBeVisible();
+      await page.getByLabel(T('sourceLabel'), { exact: true }).fill('windows-acceptance');
+      await page.getByRole('button', { name: T('addSourceScan'), exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'windows-acceptance' })).toBeVisible();
     });
 
     await test.step('不按任何按鈕：自動掃描與配對完成', async () => {

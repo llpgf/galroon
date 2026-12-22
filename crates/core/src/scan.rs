@@ -129,7 +129,8 @@ pub(crate) fn enqueue(
         return Err(crate::say::SCAN_BACKUP_FOLDER.into());
     }
     crate::plans::validate_chain(&root.join(&spec.scope))?;
-    crate::roots::require_idle(&c)?;
+    crate::roots::require_files_idle(&c)?;
+    crate::automatch::step_aside(c)?;
     let start = utf8_path(&start)?;
     let jid = id();
     let mut payload = json!(spec);

@@ -863,6 +863,9 @@ messages! {
         "match_no_title" {
             MATCH_NO_TITLE = "No usable work title in this resource.",
         }
+        "match_dlsite_failed" {
+            MATCH_DLSITE_FAILED = "DLsite lookup failed ({reason}). Choose the work manually.",
+        }
         "match_no_candidate" {
             MATCH_NO_CANDIDATE = "No VNDB candidate found.",
         }

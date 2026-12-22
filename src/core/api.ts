@@ -830,6 +830,11 @@ export interface Job {
   current_path?: string;
   message: string;
   created: number;
+  /** What the task is about, by name. An older Core leaves these out. */
+  root_id?: string | null;
+  source?: string | null;
+  scope?: string | null;
+  resource?: string | null;
 }
 export interface Plan {
   created?: number;
@@ -865,6 +870,7 @@ export type CollectionContext = {
   capabilities: {
     resource_preview_paging?: boolean;
     resource_members_paging?: boolean;
+    resource_role_filter?: boolean;
     resource_grouping_scoped?: boolean;
     edition_membership_edit?: boolean;
     work_scoped_reads?: boolean;

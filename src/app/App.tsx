@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { api, connect, isDesktop, isLocalDesktop } from '../core/api';
+import { api, isLocalDesktop } from '../core/api';
 import { ToastProvider } from '../ui/Feedback';
-import { BrandMark } from './BrandMark';
 import { CatalogProvider, useCatalog } from './catalog';
 import { PaletteProvider } from './CommandPalette';
-import { ConnectionBanner } from './ConnectionBanner';
+import { Connect } from './Connect';
 import { DialogProvider } from './dialogs';
 import { FirstRun, type RestoreCandidatesResponse } from './FirstRun';
 import { NavigationProvider } from './navigation';
 import { Pages } from './Pages';
 import { PreferencesProvider } from './preferences';
 import { Shell } from './Shell';
-import { WebLogin } from './WebLogin';
 
 export function App() {
   return (
@@ -37,7 +34,7 @@ function Entrance() {
           dismiss();
           await refresh();
         }}
-        onSkip={isLocalDesktop() ? dismiss : undefined}
+        passwordOptional={isLocalDesktop()}
       />
     );
   return (
@@ -52,41 +49,6 @@ function Entrance() {
         </DialogProvider>
       </NavigationProvider>
     </ToastProvider>
-  );
-}
-
-const WAITING = ['connecting', 'reconnecting', 'restoring', 'stopping', 'repair_required'];
-function Connect() {
-  const { t } = useTranslation();
-  const { busy, connection, enter, error, reportError } = useCatalog();
-  return (
-    <div className="connect">
-      <div className="wordmark">
-        <BrandMark />
-        galroon
-      </div>
-      <h1>{t('tagline')}</h1>
-      {isDesktop ? (
-        <>
-          <ConnectionBanner state={connection} />
-          <p>{t('connectionHelp')}</p>
-          <button
-            type="button"
-            className="btn btn-primary btn-l"
-            disabled={busy || WAITING.includes(connection.phase)}
-            onClick={() => void connect().catch(reportError)}
-          >
-            {t('reconnectCore')}
-          </button>
-          {error && <p role="alert">{error}</p>}
-        </>
-      ) : (
-        <>
-          {error && <p role="alert">{error}</p>}
-          <WebLogin onConnected={enter} />
-        </>
-      )}
-    </div>
   );
 }
 

@@ -15,11 +15,12 @@ import { lazyPanel } from './lazyPanel';
 import { useNavigation } from './navigation';
 import { usePreferences } from './preferences';
 
-const ListsWorkspace = lazyPanel(() =>
-  import('../features/lists/ListsWorkspace').then(m => m.ListsWorkspace),
-);
+const ListsPage = lazyPanel(() => import('../features/lists/ListsPage').then(m => m.ListsPage));
 
-/** The page for the current address. The collection and home stay mounted once seen, so returning is instant. */
+/**
+ * The page for the current address. The collection and home stay mounted once seen, and lists stay under a work
+ * opened from them, so returning is instant.
+ */
 export function Pages() {
   const { route, reference, back } = useNavigation(),
     { canWrite } = useCatalog(),
@@ -59,9 +60,9 @@ export function Pages() {
           />
         </div>
       )}
-      {at('lists') && (
-        <div className="page">
-          <ListsWorkspace renderLocalWork={renderLocalWork} safe={safe} canWrite={canWrite} />
+      {route.view === 'lists' && (
+        <div hidden={covered}>
+          <ListsPage active={!covered} />
         </div>
       )}
       {at('stats') && <StatsPage />}

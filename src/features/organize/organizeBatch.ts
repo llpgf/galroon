@@ -2,6 +2,8 @@ import { api, type Binding, type Plan } from '../../core/api';
 
 export type BatchItem = {
   resource_id: string;
+  /** Older Cores leave it out; the type can't be changed from the list then. */
+  revision?: number;
   title: string;
   path: string;
   root_label: string;
@@ -19,6 +21,39 @@ export type BatchResult = {
   stopped: boolean;
 };
 type Call = <T>(path: string, body?: unknown) => Promise<T>;
+/** Core moves nothing while a scan, a match or another move is running. Nothing has happened yet then. */
+const isBusy = (e: unknown) => e instanceof Error && /^Pause running tasks/.test(e.message);
+/** Waits for running tasks instead of failing on them, until `giveUp` says otherwise. */
+export function patiently(
+  call: Call,
+  giveUp: () => boolean,
+  onWait: (waiting: boolean) => void,
+  pause: () => Promise<void> = () => new Promise(resolve => setTimeout(resolve, 2000)),
+): Call {
+  return async <T>(path: string, body?: unknown): Promise<T> => {
+    for (let waited = false; ; waited = true) {
+      try {
+        const answer = await call<T>(path, body);
+        if (waited) onWait(false);
+        return answer;
+      } catch (e) {
+        if (!isBusy(e) || giveUp()) throw e;
+        onWait(true);
+        await pause();
+      }
+    }
+  };
+}
+const PATIENCE_MS = 20_000;
+/** For a single step a person is watching: a short task that is in the way is waited for, a long one is reported. */
+export const whenIdle: Call = (path, body) => {
+  const until = Date.now() + PATIENCE_MS;
+  return patiently(
+    api,
+    () => Date.now() > until,
+    () => {},
+  )(path, body);
+};
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const loadBatch = (call: Call = api) => call<BatchCandidates>('/plans/organize/batch');
@@ -33,6 +68,7 @@ export async function runBatch(
   onProgress: (index: number, item: BatchItem) => void,
   shouldStop: () => boolean = () => false,
   call: Call = api,
+  onDone: (planId: string) => void = () => {},
 ): Promise<BatchResult> {
   const result: BatchResult = { done: [], failed: [], stopped: false };
   for (const [index, item] of items.entries()) {
@@ -46,7 +82,13 @@ export async function runBatch(
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
       await call(`/plans/${encodeURIComponent(plan.id)}/execute`, {});
       result.done.push({ resource_id: item.resource_id, plan_id: plan.id });
+      onDone(plan.id);
     } catch (e) {
+      // Stopped while waiting its turn: it was never started.
+      if (isBusy(e) && shouldStop()) {
+        result.stopped = true;
+        break;
+      }
       result.failed.push({ resource_id: item.resource_id, title: item.title, error: message(e) });
     }
   }
@@ -85,4 +127,13 @@ export function byWork(items: BatchItem[]): { work_id: string; work_title: strin
     else groups.push({ work_id: item.work_id, work_title: item.work_title, items: [item] });
   }
   return groups;
+}
+
+/**
+ * Where a part will go, as folder names a person reads: the work's folder, the folder for its type, its own name.
+ * The short ids that keep folder names unique on disk are left out; the full path is `item.target`.
+ */
+export function filingPath(item: Pick<BatchItem, 'target' | 'resource_id'>): string[] {
+  const parts = item.target.split('/').filter(part => part !== item.resource_id);
+  return parts.map(part => part.replace(/ \[[^[\]]+\]$/, ''));
 }

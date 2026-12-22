@@ -241,7 +241,7 @@ pub fn create_selected(
 ) -> R<String> {
     {
         let c = db.lock().map_err(|e| e.to_string())?;
-        crate::roots::require_idle(&c)?;
+        crate::roots::require_files_idle(&c)?;
     }
     plans::require_resource_available(db, rid)?;
     let dest = scan::canonical(Path::new(dest))?;
@@ -315,7 +315,7 @@ pub fn create_selected(
     };
     let jid = id();
     let c = db.lock().map_err(|e| e.to_string())?;
-    crate::roots::require_idle(&c)?;
+    crate::roots::require_files_idle(&c)?;
     c.execute("INSERT INTO jobs(id,kind,state,spec,discovered,created,updated) VALUES(?1,'acquire','queued',?2,?3,?4,?4)",params![jid,serde_json::to_string(&spec).unwrap(),spec.files.len() as i64,now()]).map_err(|e|e.to_string())?;
     Ok(jid)
 }

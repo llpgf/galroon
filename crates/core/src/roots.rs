@@ -24,9 +24,22 @@ pub struct Preview {
 fn sql<T>(r: rusqlite::Result<T>) -> R<T> {
     r.map_err(|e| e.to_string())
 }
+/// Refuse while another task or file operation is active. Artwork downloads run beside everything.
 pub fn require_idle(c: &Connection) -> R<()> {
-    let n:i64=sql(c.query_row("SELECT (SELECT count(*) FROM jobs WHERE kind!='artwork' AND state IN ('queued','running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)))?;
-    if n > 0 {
+    idle(c, &["artwork"])
+}
+/// For work on files that are filed already. Matching only looks at files without a work, and after a large scan it
+/// can take many minutes, so it does not stand in the way.
+pub fn require_files_idle(c: &Connection) -> R<()> {
+    idle(c, &["artwork", "match"])
+}
+fn idle(c: &Connection, beside: &[&str]) -> R<()> {
+    let active: i64 = sql(c.query_row(
+        "SELECT (SELECT count(*) FROM jobs WHERE kind NOT IN (SELECT value FROM json_each(?1)) AND state IN ('queued','running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",
+        [serde_json::json!(beside).to_string()],
+        |r| r.get(0),
+    ))?;
+    if active > 0 {
         return Err(crate::say::TASKS_RUNNING.into());
     }
     Ok(())
@@ -62,7 +75,7 @@ fn locate(target: &Path, rel: &str) -> R<(PathBuf, String)> {
     Ok((raw, norm))
 }
 fn snapshot(c: &Connection, rid: &str, target: &Path) -> R<(Preview, Vec<(String, String, String)>)> {
-    require_idle(c)?;
+    require_files_idle(c)?;
     plans::validate_chain(target)?;
     let target = scan::canonical(target)?;
     if !target.is_dir() {

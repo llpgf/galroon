@@ -1,71 +1,80 @@
-import { ArrowUpRight, HardDrive, Plus } from 'lucide-react';
+import { HardDrive, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { useDialogs } from '../../app/dialogs';
-import { lazyPanel } from '../../app/lazyPanel';
+import { useNavigation } from '../../app/navigation';
 import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/Feedback';
 import { PageBar } from '../../ui/PageBar';
-import { SourcePath } from './SourcePath';
-
-const SourceWatch = lazyPanel(() => import('./SourceWatch').then(m => m.SourceWatch));
+import { SourceCard } from './SourceCard';
 
 export function SourcesPage() {
   const { t } = useTranslation();
-  const { canWrite, roots } = useCatalog(),
-    { open } = useDialogs();
+  const { canWrite, generation, jobPage, refresh, roots } = useCatalog(),
+    { open } = useDialogs(),
+    { go, setOrganizeStatus } = useNavigation();
+  const offline = roots.filter(root => !root.online).length;
+  const add = () => open({ kind: 'addSource' });
+  // Whatever needs doing comes first.
+  const sorted = [...roots].sort((a, b) => Number(a.online) - Number(b.online));
   return (
     <>
       <PageBar
         title={t('sourceTitle')}
+        detail={
+          roots.length
+            ? [
+                t('sourceTotal', { count: roots.length }),
+                offline && t('sourceOfflineCount', { count: offline }),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : undefined
+        }
         actions={
-          canWrite && (
-            <Button variant="primary" icon={<Plus size={16} />} onClick={() => open({ kind: 'addSource' })}>
+          canWrite &&
+          roots.length > 0 && (
+            <Button icon={<Plus size={16} />} aria-label={t('addSource')} onClick={add}>
               {t('addSource')}
             </Button>
           )
         }
       />
-      <div className="page">
-        {roots.length === 0 && (
-          <div className="empty">
-            <HardDrive size={38} />
-            <p>{t('emptyBody')}</p>
-          </div>
-        )}
-        {roots.map(r => (
-          <div className="source-card" key={r.id}>
-            <div className="source-row">
-              <div className="source-icon">
-                <HardDrive size={24} />
-              </div>
-              <div>
-                <h2>{r.label}</h2>
-                <SourcePath path={r.path} />
-                <span className="pill">{t('rootRole_' + r.role, { defaultValue: r.role })}</span>{' '}
-                <span className={`pill ${r.online ? '' : 'failed'}`}>
-                  {t(r.online ? 'sourceOnline' : 'sourceOffline')}
-                </span>
-                {(r.missing > 0 || r.unverified > 0) && (
-                  <p>{t('sourceAvailability', { missing: r.missing, unverified: r.unverified })}</p>
-                )}
-              </div>
-              {canWrite && (
-                <>
-                  <button onClick={() => open({ kind: 'remap', root: r })}>{t('remapSource')}</button>
-                  <button className="primary" onClick={() => open({ kind: 'scan', root: r })}>
-                    {t('scan')}
-                    <ArrowUpRight size={16} />
-                  </button>
-                </>
-              )}
-            </div>
-            <SourceWatch
-              rootId={r.id}
-              readOnly={!canWrite}
-              onScan={exclude => open({ kind: 'scan', root: r, exclude })}
+      <div className="page sources">
+        {roots.length === 0 ? (
+          <EmptyState
+            icon={<HardDrive size={28} />}
+            title={t('emptyTitle')}
+            action={
+              canWrite && (
+                <Button variant="primary" size="l" icon={<Plus size={18} />} onClick={add}>
+                  {t('addSource')}
+                </Button>
+              )
+            }
+          >
+            {t('sourcesEmpty')}
+          </EmptyState>
+        ) : (
+          sorted.map(root => (
+            <SourceCard
+              key={root.id}
+              root={root}
+              jobs={jobPage.items}
+              generation={generation}
+              canWrite={canWrite}
+              lead={roots.length === 1}
+              onChanged={refresh}
+              onScanOptions={exclude => open({ kind: 'scan', root, exclude })}
+              onRelocate={() => open({ kind: 'remap', root })}
+              onUnmatched={() => {
+                setOrganizeStatus('unmatched');
+                go('organize');
+              }}
+              onActivity={() => go('tasks')}
             />
-          </div>
-        ))}
+          ))
+        )}
       </div>
     </>
   );

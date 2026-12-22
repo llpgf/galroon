@@ -39,7 +39,7 @@ pub fn create(db: &Db, spec: Spec) -> R<String> {
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = sql(c.transaction())?;
-    roots::require_idle(&tx)?;
+    roots::require_files_idle(&tx)?;
     for rid in &spec.root_ids {
         let path: String = sql(tx.query_row("SELECT path FROM roots WHERE id=?1", [rid], |r| r.get(0)))?;
         plans::validate_chain(Path::new(&path))?;

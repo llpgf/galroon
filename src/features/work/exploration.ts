@@ -153,6 +153,25 @@ export function voiceFor(data: Exploration, cid: string): Voice[] {
     return true;
   });
 }
+const STAFF_ORDER = ['scenario', 'director', 'chardesign', 'art', 'music', 'songs'];
+/** Credits grouped by role, the ones people look for first; one entry per person and alias with all their notes. */
+export function staffByRole(staff: Person[]) {
+  const roles = new Map<string, Map<string, { person: Person; notes: string[] }>>();
+  for (const person of staff) {
+    const role = person.role || '',
+      people = roles.get(role) || new Map<string, { person: Person; notes: string[] }>(),
+      key = `${person.id}:${person.aid ?? ''}`,
+      entry = people.get(key) || { person, notes: [] };
+    if (person.note && !entry.notes.includes(person.note)) entry.notes.push(person.note);
+    people.set(key, entry);
+    roles.set(role, people);
+  }
+  const rank = (role: string) =>
+    STAFF_ORDER.includes(role) ? STAFF_ORDER.indexOf(role) : role && role !== 'staff' ? 50 : 99;
+  return [...roles]
+    .map(([role, people]) => ({ role, people: [...people.values()] }))
+    .sort((a, b) => rank(a.role) - rank(b.role));
+}
 export function plainDescription(text: string, spoilers = false) {
   return text
     .replace(/\[spoiler\][\s\S]*?\[\/spoiler\]/gi, m =>

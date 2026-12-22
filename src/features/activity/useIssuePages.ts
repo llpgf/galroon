@@ -6,6 +6,8 @@ export type Issue = {
   resource_id: string | null;
   kind: string;
   category?: string;
+  root_id?: string | null;
+  job_id?: string | null;
   state: string;
   reason: string;
   revision: number;
@@ -33,7 +35,8 @@ export async function readIssueWindow(
   return pages;
 }
 
-export function useIssuePages(filter: string, generation: number) {
+/** `category` narrows to unmatched files or to everything else, so a long list of one can't bury the other. */
+export function useIssuePages(filter: string, generation: number, category?: 'matching' | 'other') {
   const saved = useRef<{ filter: string; pages: Page[] }>({ filter, pages: [] }),
     request = useRef<AbortController | null>(null);
   const [state, setState] = useState<{ filter: string; pages: Page[]; busy: boolean; error: string }>({
@@ -50,7 +53,7 @@ export function useIssuePages(filter: string, generation: number) {
     setState({ filter, pages, busy: true, error: '' });
     const read = (before: number | null) =>
       readApi<Page>(
-        `/issues?state=${filter}${before === null ? '' : '&before=' + before}`,
+        `/issues?state=${filter}${category ? '&category=' + category : ''}${before === null ? '' : '&before=' + before}`,
         controller.signal,
       );
     try {

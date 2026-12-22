@@ -64,11 +64,33 @@ pub fn page(c: &Connection, before: Option<&str>) -> std::result::Result<Value, 
         .map(|(_, mut item)| {
             item["summary"] =
                 crate::job_summary::read(c, item["id"].as_str().unwrap()).map_err(|e| e.to_string())?;
+            subject(c, &mut item).map_err(|e| e.to_string())?;
             crate::say::label(&mut item, "message");
             Ok(item)
         })
         .collect::<std::result::Result<Vec<_>, String>>()?;
     Ok(json!({"items":items,"next":next}))
+}
+
+/// What a task was about, by name: the scanned source and folder, or the copied resource.
+fn subject(c: &Connection, item: &mut Value) -> rusqlite::Result<()> {
+    let (root, source, scope, resource) = c.query_row(
+        "SELECT json_extract(j.spec,'$.root_id'),rt.label,json_extract(j.spec,'$.scope'),r.title FROM jobs j LEFT JOIN roots rt ON rt.id=json_extract(j.spec,'$.root_id') LEFT JOIN resources r ON r.id=json_extract(j.spec,'$.resource_id') WHERE j.id=?1",
+        [item["id"].as_str().unwrap_or_default()],
+        |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        },
+    )?;
+    item["root_id"] = json!(root);
+    item["source"] = json!(source);
+    item["scope"] = json!(scope);
+    item["resource"] = json!(resource);
+    Ok(())
 }
 
 pub async fn list(
@@ -98,6 +120,7 @@ pub async fn detail(
         "id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"processed":r.get::<_,i64>(3)?,"discovered":r.get::<_,i64>(4)?,"bytes":r.get::<_,i64>(5)?,"errors":r.get::<_,i64>(6)?,"current_path":r.get::<_,String>(7)?,"message":r.get::<_,String>(8)?,"created":r.get::<_,i64>(9)?,"updated":r.get::<_,i64>(10)?,"automatic":r.get::<_,bool>(11)?,"reuse_existing":r.get::<_,bool>(12)?
     })))?;
     item["summary"]=crate::job_summary::read(c,item["id"].as_str().unwrap())?;
+    subject(c,&mut item)?;
     crate::say::label(&mut item, "message");
     Ok(Json(item))
     }).await
@@ -106,6 +129,23 @@ pub async fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tasks_name_what_they_were_about_without_exposing_their_spec() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = crate::db::open(&temp.path().join("library.sqlite")).unwrap();
+        let c = db.lock().unwrap();
+        c.execute_batch(r#"INSERT INTO roots(id,path,label) VALUES('root','/private/nas','NAS'); INSERT INTO resources(id,root_id,relative_path,title,kind) VALUES('r','root','a','Alpha','archive');
+            INSERT INTO jobs(id,kind,state,spec,created,updated) VALUES('scan','scan','completed','{"root_id":"root","scope":"2026-12"}',1,1),('copy','acquire','completed','{"resource_id":"r","destination":"/private/target","password":"generated-secret"}',2,2),('old','hash','completed','{}',3,3);"#).unwrap();
+        let page = page(&c, None).unwrap();
+        let rows = page["items"].as_array().unwrap();
+        assert_eq!(rows[2]["root_id"], "root");
+        assert_eq!(rows[2]["source"], "NAS");
+        assert_eq!(rows[2]["scope"], "2026-12");
+        assert_eq!(rows[1]["resource"], "Alpha");
+        assert!(rows[0]["source"].is_null() && rows[0]["resource"].is_null());
+        assert!(!page.to_string().contains("private"));
+        assert!(!page.to_string().contains("generated-secret"));
+    }
     #[test]
     fn tied_dates_insertions_live_updates_and_restore_preserve_traversal() {
         let temp = tempfile::tempdir().unwrap();

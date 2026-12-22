@@ -14,7 +14,8 @@ import {
   type DiscoveryCharacter,
 } from './discovery';
 type Provider = { data: DiscoveryData; items: DiscoveryData['results'] };
-type Manual = { data: ManualProfilePage; partial: boolean; items: ManualProfilePage['works'] };
+type Manual = { data: ManualProfilePage; pages: number; partial: boolean; items: ManualProfilePage['works'] };
+/** Search results: VNDB's pages plus relationships saved here, kept on screen in the same way as `useProfilePages`. */
 export function useDiscoveryPages(
   query: DiscoveryQuery,
   target: 'works' | 'characters',
@@ -23,10 +24,11 @@ export function useDiscoveryPages(
   active: boolean,
 ) {
   const catalogGeneration = useContext(CatalogGenerationContext);
-  const scope = JSON.stringify([query.kind, query.value, target, spoilers, revision, catalogGeneration]);
+  const scope = JSON.stringify([query.kind, query.value, target, spoilers, revision, catalogGeneration]),
+    identity = JSON.stringify([query.kind, query.value, target, spoilers]);
   const current = useRef(scope);
   current.current = scope;
-  const [stateScope, setStateScope] = useState(scope),
+  const [shownIdentity, setShownIdentity] = useState(identity),
     [provider, setProvider] = useState<Provider | null>(null),
     [manual, setManual] = useState<Manual | null>(null);
   const p = useRef<Provider | null>(null),
@@ -34,7 +36,9 @@ export function useDiscoveryPages(
     generation = useRef(0),
     providerRequest = useRef<AbortController | null>(null),
     manualRequest = useRef<AbortController | null>(null),
-    requestedPage = useRef(1);
+    requestedPage = useRef(1),
+    shown = useRef(identity),
+    consistent = useRef<{ identity: string; items: DiscoveryData['results'] }>({ identity, items: [] });
   const [loading, setLoading] = useState(true),
     [manualLoading, setManualLoading] = useState(true),
     [error, setError] = useState(''),
@@ -46,7 +50,7 @@ export function useDiscoveryPages(
     providerRequest.current = null;
     manualRequest.current = null;
   }
-  async function providerPage(page: number) {
+  async function providerPage(page: number, fresh = false) {
     if (providerRequest.current) return;
     const token = generation.current,
       controller = new AbortController();
@@ -81,22 +85,31 @@ export function useDiscoveryPages(
         !(rows.length === 0 && data.continuation_verified)
       )
         throw new Error('listScopeIncomplete');
+      const held = p.current;
+      // Reading page 1 again under the same relationships keeps the later pages that were already loaded.
+      const later =
+        page === 1 &&
+        !fresh &&
+        !!held &&
+        held.data.page > 1 &&
+        held.data.relationship_revision === data.relationship_revision;
+      const earlier = page > 1 || later ? held?.data : undefined;
       const next = {
         data: {
           ...data,
-          stale: !!data.stale || (page > 1 && !!p.current?.data.stale),
-          partial: !!data.partial || (page > 1 && !!p.current?.data.partial),
-          warning: data.warning || (page > 1 ? p.current?.data.warning : undefined),
+          ...(later ? { page: held.data.page, more: held.data.more } : {}),
+          stale: !!data.stale || !!earlier?.stale,
+          partial: !!data.partial || !!earlier?.partial,
+          warning: data.warning || earlier?.warning,
           local_relationships_incomplete:
-            !!data.local_relationships_incomplete ||
-            (page > 1 && !!p.current?.data.local_relationships_incomplete),
+            !!data.local_relationships_incomplete || !!earlier?.local_relationships_incomplete,
         },
         items:
-          data.partial && p.current
-            ? p.current.items
-            : page === 1
+          data.partial && held
+            ? held.items
+            : page === 1 && !later
               ? rows
-              : mergeResults(p.current?.items || [], rows),
+              : mergeResults(held?.items || [], rows),
       };
       p.current = next;
       setProvider(next);
@@ -128,10 +141,13 @@ export function useDiscoveryPages(
       );
       if (controller.signal.aborted || token !== generation.current || current.current !== scope) return;
       if (after && data.next === after) throw new Error('listScopeIncomplete');
+      const held = m.current,
+        later = !after && !!held && held.pages > 1 && held.data.revision === data.revision;
       const next = {
-        data,
-        items: after ? mergeResults(m.current?.items || [], data.works) : data.works,
-        partial: data.partial || !!data.missing_work_ids.length || (after ? !!m.current?.partial : false),
+        data: later ? { ...data, next: held.data.next } : data,
+        pages: after ? (held?.pages || 1) + 1 : later ? held.pages : 1,
+        items: after || later ? mergeResults(held?.items || [], data.works) : data.works,
+        partial: data.partial || !!data.missing_work_ids.length || (after || later ? !!held?.partial : false),
       };
       m.current = next;
       setManual(next);
@@ -147,11 +163,14 @@ export function useDiscoveryPages(
   }
   useEffect(() => {
     stop();
-    setStateScope(scope);
-    p.current = null;
-    m.current = null;
-    setProvider(null);
-    setManual(null);
+    if (shown.current !== identity) {
+      shown.current = identity;
+      setShownIdentity(identity);
+      p.current = null;
+      m.current = null;
+      setProvider(null);
+      setManual(null);
+    }
     setError('');
     setManualError('');
     if (active) {
@@ -184,14 +203,18 @@ export function useDiscoveryPages(
     setManualLoading(false);
     setManualError('profileLoadCancelled');
   }
-  const same = stateScope === scope,
+  const same = shownIdentity === identity,
     source = same ? provider : null,
     saved = same ? manual : null;
-  const changed = !!source && !!saved && source.data.relationship_revision !== saved.data.revision;
+  const differ = !!source && !!saved && source.data.relationship_revision !== saved.data.revision;
+  // While either side is still being read the two may belong to different revisions; the last pair that agreed stays.
+  const changed = differ && !loading && !manualLoading;
+  if (!differ)
+    consistent.current = { identity, items: mergeDiscoveryResults(source?.items || [], saved?.items || []) };
   return {
     scope,
     data: source?.data || null,
-    items: changed ? [] : mergeDiscoveryResults(source?.items || [], saved?.items || []),
+    items: changed || consistent.current.identity !== identity ? [] : consistent.current.items,
     loading: !same || loading,
     manualLoading: !same || manualLoading,
     error: same ? error : '',
@@ -204,7 +227,7 @@ export function useDiscoveryPages(
     cancelManual,
     refresh: () => {
       stop();
-      void providerPage(1);
+      void providerPage(1, true);
       void manualPage(null);
     },
     retry: () => void providerPage(requestedPage.current),

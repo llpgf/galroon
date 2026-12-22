@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { readApi } from '../../core/api';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
 import { emptyFilters } from '../library/library';
 import { useCollectionPage } from '../../core/useCollectionPage';
 export type MembershipDelta = Record<string, { title: string; selected: boolean }>;
@@ -98,80 +101,104 @@ export function EditionWorkPicker({
     ready = !page.loading && !page.error && current && !state.error,
     error = page.error || (current ? state.error : '');
   useEffect(() => onReady(!!ready), [ready, onReady]);
+  const changes = Object.entries(delta);
+  // The previous page of works stays while the next one is read, so the list never collapses under the pointer.
+  const shown = useRef<{ works: { id: string; title: string }[]; members: Set<string> }>({
+    works: [],
+    members: new Set(),
+  });
+  if (ready && page.data) shown.current = { works: page.data.items, members: state.members };
+  const { works, members } = shown.current;
+  const undo = (id: string) => {
+    const next = { ...delta };
+    delete next[id];
+    onChange(next);
+  };
   return (
     <div className="edition-work-picker">
-      <p>{t('editionSelectedCount', { count: membershipCount(base, delta) })}</p>
-      <p>{t('editionOffPagePreserved')}</p>
-      <label>
-        {t('editionFindWorks')}
-        <input type="search" value={query} disabled={disabled} onChange={e => setQuery(e.target.value)} />
-      </label>
-      {!ready && !error && <p role="status">{t('loading')}</p>}
+      <input
+        type="search"
+        aria-label={t('editionFindWorks')}
+        placeholder={t('editionFindWorks')}
+        value={query}
+        disabled={disabled}
+        onChange={e => setQuery(e.target.value)}
+      />
       {error && (
-        <div role="alert">
-          <p>{error}</p>
-          <button
-            disabled={disabled}
-            onClick={() => {
-              setAttempt(n => n + 1);
-              page.reload();
-            }}
-          >
-            {t('retry')}
-          </button>
-        </div>
+        <Notice
+          tone="danger"
+          action={
+            <Button
+              size="s"
+              disabled={disabled}
+              onClick={() => {
+                setAttempt(n => n + 1);
+                page.reload();
+              }}
+            >
+              {t('retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
       )}
-      {ready &&
-        page.data?.items.map(w => {
-          const was = state.members.has(w.id),
+      <ul className="check-rows" aria-busy={!ready}>
+        {works.map(w => {
+          const was = members.has(w.id),
             selected = delta[w.id]?.selected ?? was;
           return (
-            <label className="checkbox-label" key={w.id}>
-              <input
-                disabled={disabled}
-                type="checkbox"
-                checked={selected}
-                onChange={e => {
-                  const next = { ...delta };
-                  if (e.target.checked === was) delete next[w.id];
-                  else next[w.id] = { title: w.title, selected: e.target.checked };
-                  onChange(next);
-                }}
-              />
-              {w.title}
-            </label>
+            <li key={w.id}>
+              <label className="checkbox-label">
+                <input
+                  disabled={disabled || !ready}
+                  type="checkbox"
+                  checked={selected}
+                  onChange={e => {
+                    if (e.target.checked === was) undo(w.id);
+                    else onChange({ ...delta, [w.id]: { title: w.title, selected: e.target.checked } });
+                  }}
+                />
+                {w.title}
+              </label>
+            </li>
           );
         })}
-      {ready && page.data?.items.length === 0 && <p>{t('noResults')}</p>}
-      <div className="inline">
-        <button disabled={disabled || page.loading || page.pageIndex === 0} onClick={page.previous}>
-          {t('editionPickerPrevious')}
-        </button>
+      </ul>
+      {ready && !works.length && <p className="hint">{t('noResults')}</p>}
+      <div className="picker-foot">
+        <span>{t('editionSelectedCount', { count: membershipCount(base, delta) })}</span>
+        <IconButton
+          label={t('editionPickerPrevious')}
+          disabled={disabled || page.loading || page.pageIndex === 0}
+          onClick={page.previous}
+        >
+          <ChevronLeft size={17} />
+        </IconButton>
         <span>{page.pageIndex + 1}</span>
-        <button disabled={disabled || !ready || !page.data?.next} onClick={page.next}>
-          {t('editionPickerNext')}
-        </button>
+        <IconButton
+          label={t('editionPickerNext')}
+          disabled={disabled || !ready || !page.data?.next}
+          onClick={page.next}
+        >
+          <ChevronRight size={17} />
+        </IconButton>
       </div>
-      {Object.keys(delta).length > 0 && (
+      {base && changes.length > 0 && (
         <section aria-label={t('editionMembershipChanges')}>
-          <h4>{t('editionMembershipChanges')}</h4>
-          {Object.entries(delta).map(([id, value]) => (
-            <div key={id}>
-              <span>
-                {t(value.selected ? 'editionMemberAdded' : 'editionMemberRemoved')}: {value.title}
-              </span>
-              <button
-                disabled={disabled}
-                onClick={() => {
-                  const next = { ...delta };
-                  delete next[id];
-                  onChange(next);
-                }}
-              >
-                {t('editionUndoChange')}
-              </button>
-            </div>
-          ))}
+          <ul className="change-rows">
+            {changes.map(([id, value]) => (
+              <li key={id}>
+                <span>
+                  <b>{t(value.selected ? 'editionMemberAdded' : 'editionMemberRemoved')}</b> {value.title}
+                </span>
+                <Button size="s" variant="quiet" disabled={disabled} onClick={() => undo(id)}>
+                  {t('editionUndoChange')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">{t('editionOffPagePreserved')}</p>
         </section>
       )}
     </div>

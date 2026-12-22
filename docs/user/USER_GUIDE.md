@@ -24,7 +24,7 @@ Keep the active catalog on a local disk. Do not share the active database betwee
 
 ## Add and browse works
 
-1. In **Sources**, add a folder. Review the scan scope and exclusions, then scan. Scanning indexes files in place. Automatic source monitoring can be enabled or disabled per source.
+1. In **Sources**, add a folder and choose how to start: scan all of it, leave some folders out, or only add it for now. Scanning indexes files in place. **Scan** checks the whole source again; its menu holds partial scans, automatic updates and changing the location.
 2. Inspect matching results in **Activity**. Uncertain or conflicting matches remain for review. Use **Organize** to search for a work or create a manual work, then confirm a binding.
 3. Browse **Collection** using title, status, tags and display preferences. Work pages show editions/resources, personal notes, characters, staff and related works. Refreshing provider metadata preserves manual overrides.
 4. Use **Lists** for manual reading order and private entry notes, or smart rules with saved result snapshots. Work-level edition preferences and list-entry preferences are distinct. Tags, list edits and browsing do not start file operations.
@@ -75,16 +75,15 @@ For a useful report, record the app version, the exact action, whether the probl
 
 Saving an edition shared by many works can take several seconds because each affected work must be updated. Wait for the save to finish before closing its editor. Once saving succeeds, the change is committed; Core may continue database housekeeping in the background and waits for that work during normal shutdown. Keep the collection's database and its companion files together; use Backup & restore to create a portable copy.
 
-### Earlier tasks
+### Activity
 
-Activity shows the latest100 tasks with live updates. Use Older records or Newer records to page through earlier tasks; each card includes its creation date and task ID. Older pages stay in place while new tasks arrive. Use their Refresh button to check current status, or Latest tasks to return to live updates. Available pause/resume/stop actions apply to the selected task.
+**Now** lists what is running, with progress, the current item, and pause and stop. Paused and interrupted tasks stay there with their reason and **Resume**, until they finish or a later task takes over.
 
-### File-operation history
+**Needs you** groups problems by cause, each with one next step: an unreachable source, a scan that couldn't read everything, missing files, a copy that stopped. Unmatched files are counted here and handled in **Organize**. **Set aside** hides something until it changes; the switch above the list shows what is set aside or resolved.
 
-In the desktop Activity timeline, file-plan, individual-move and transfer entries show recorded state changes. Open file plan reviews the retained plan and its current results. Inspect current task fetches the task now; its status can differ from the historical event. Refresh that detail when checking progress. Earlier plans remain in File plans; file events from before schema41 are not reconstructed. Catalog upgrades first preserve a credential-free migration snapshot.
+**History** lists finished tasks, matches made by hand and file moves by day, newest first. Select a line for the full numbers, messages and task ID. **View or undo** opens the reviewed plan of a file move. **File plans** lists every plan, including previews that never ran, and **Full log** keeps every recorded step. File events from before schema 41 are not reconstructed.
 
-### Task summaries
-Activity shows saved entity totals for new scan and matching tasks. These survive pause, cancellation, restart and catalog restore. Scanning and matching have separate summaries; file totals are never presented as work totals. Earlier tasks explicitly show that totals were not recorded. Encountered-error totals retain entries that failed even if retry succeeds; inspect task messages for the current result.
+Totals come from the task itself and survive pause, cancellation, restart and catalog restore. File totals are never presented as work totals, and error totals keep entries that failed even if a retry succeeded.
 
 ## Check for Galroon updates
 

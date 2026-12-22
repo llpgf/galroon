@@ -3,11 +3,19 @@ import { CatalogGenerationContext } from '../../core/useOwnedWorks';
 import { useEffect, useState } from 'react';
 import { readApi } from '../../core/api';
 import type { Exploration } from './exploration';
-/** An old spoiler scope must never remain in the DOM during the next request. */
+/**
+ * What VNDB knows around one work. A catalog change or a relationship edit reads it again behind what is on
+ * screen; an answer that includes spoilers never stays once they are hidden again.
+ */
 export function useWorkExploration(path: string, spoilers: boolean, revision: number, active = true) {
   const catalogGeneration = useContext(CatalogGenerationContext);
   const scope = JSON.stringify([path, spoilers, revision, catalogGeneration]);
-  const [response, setResponse] = useState<{ scope: string; value: Exploration } | null>(null);
+  const [response, setResponse] = useState<{
+    scope: string;
+    path: string;
+    spoilers: boolean;
+    value: Exploration;
+  } | null>(null);
   const [state, setState] = useState({ scope, loading: true, error: '' }),
     [request, setRequest] = useState({ scope, attempt: 0 });
   const refresh = request.scope === scope && request.attempt > 0;
@@ -20,7 +28,7 @@ export function useWorkExploration(path: string, spoilers: boolean, revision: nu
       controller.signal,
     )
       .then(value => {
-        if (!controller.signal.aborted) setResponse({ scope, value });
+        if (!controller.signal.aborted) setResponse({ scope, path, spoilers, value });
       })
       .catch(e => {
         if (!controller.signal.aborted)
@@ -31,8 +39,10 @@ export function useWorkExploration(path: string, spoilers: boolean, revision: nu
       });
     return () => controller.abort();
   }, [scope, request, active]);
+  const shown =
+    response && response.path === path && (spoilers || !response.spoilers) ? response.value : null;
   return {
-    data: response?.scope === scope ? response.value : null,
+    data: shown,
     loading: active && (state.scope !== scope || state.loading),
     error: state.scope === scope ? state.error : '',
     refresh: () =>

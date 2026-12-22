@@ -1,26 +1,34 @@
-import { useNames } from '../../ui/display';
-import { createOwnedResolver } from '../../core/ownedWorks';
-import { useOwnedWorks, OwnedWorksNotice } from '../../core/useOwnedWorks';
-import { useRelationshipRevision } from './relationshipChanges';
-import { AddToList, type ListMember } from '../lists/AddToList';
-import { completeProfileScope, type ManualProfilePage } from './manualProfile';
-import { useDiscoveryPages } from './useDiscoveryPages';
 import { useEffect, useRef, useState } from 'react';
+import { Check, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Search, RefreshCw } from 'lucide-react';
 import { readApi } from '../../core/api';
-import { Picture } from './ProfileVisuals';
+import { createOwnedResolver } from '../../core/ownedWorks';
+import { Button, IconButton } from '../../ui/Button';
+import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
+import { Segmented } from '../../ui/Segmented';
+import { useNames } from '../../ui/display';
 import {
   discoveryPath,
   manualDiscoveryPath,
   mergeResults,
-  type DiscoveryQuery,
-  type DiscoveryData,
-  type DiscoveryWork,
   type DiscoveryCharacter,
+  type DiscoveryData,
+  type DiscoveryQuery,
+  type DiscoveryWork,
 } from './discovery';
 import type { Character } from './exploration';
+import { completeProfileScope, type ManualProfilePage } from './manualProfile';
+import { Portrait } from './ProfileVisuals';
+import { useRelationshipRevision } from './relationshipChanges';
+import { AddScopeToList, StreamMore, StreamNotices } from './ResultStream';
+import { useDiscoveryPages } from './useDiscoveryPages';
+import { useKnownWorks } from './useKnownWorks';
+import { useListScope } from './useListScope';
+import { WorkTile } from './WorkTile';
 
+type Target = 'works' | 'characters';
+
+/** Everything on VNDB with the same trait, date, title or studio. */
 export function DiscoverySearch({
   canWrite = false,
   visible,
@@ -43,42 +51,36 @@ export function DiscoverySearch({
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  const [target, setTarget] = useState<'works' | 'characters'>(
-    query.kind === 'trait' ? 'characters' : 'works',
-  );
+  const targets: Target[] = query.kind === 'trait' ? ['characters', 'works'] : ['works'];
+  const [target, setTarget] = useState<Target>(targets[0]);
   return (
-    <section className="discovery-search">
-      <header className="discovery-heading">
-        <p className="eyebrow">{t('discoverySource')}</p>
-        <h1 ref={heading} tabIndex={-1}>
-          {t('discoveryTitle')}
-        </h1>
-        <div className="discovery-condition">
-          <Search size={16} />
-          <span>{t('discovery_' + query.kind)}</span>
-          <strong>{query.label}</strong>
+    <article className="discovery">
+      <header className="discovery-head">
+        <div>
+          <p className="profile-kind">{t('discoveryOn', { kind: t('discovery_' + query.kind) })}</p>
+          <h1 ref={heading} tabIndex={-1}>
+            {query.label}
+          </h1>
         </div>
-      </header>
-      <div className="discovery-toolbar">
-        <nav className="tabs" aria-label={t('discoveryResultType')}>
-          {(query.kind === 'trait' ? (['characters', 'works'] as const) : (['works'] as const)).map(value => (
-            <button
-              key={value}
-              aria-pressed={target === value}
-              className={target === value ? 'selected' : ''}
-              onClick={() => setTarget(value)}
-            >
-              {t('discovery_' + value)}
-            </button>
-          ))}
-        </nav>
-        {query.kind === 'trait' && (
-          <button aria-pressed={spoilers} onClick={onSpoilers}>
-            {t(spoilers ? 'showingSpoilers' : 'noSpoilers')}
-          </button>
+        {targets.length > 1 && (
+          <Segmented
+            label={t('discoveryResultType')}
+            value={target}
+            options={targets.map(value => ({ value, label: t('discovery_' + value) }))}
+            onChange={setTarget}
+          />
         )}
-      </div>
-      {(query.kind === 'trait' ? (['characters', 'works'] as const) : (['works'] as const)).map(value => (
+        {query.kind === 'trait' && (
+          <Button
+            variant="quiet"
+            icon={spoilers ? <EyeOff size={16} /> : <Eye size={16} />}
+            onClick={onSpoilers}
+          >
+            {t(spoilers ? 'noSpoilers' : 'showingSpoilers')}
+          </Button>
+        )}
+      </header>
+      {targets.map(value => (
         <div key={value} hidden={target !== value}>
           {/* Mount on first use; keep loaded pages while switching tabs. */}
           <Results
@@ -94,7 +96,7 @@ export function DiscoverySearch({
           />
         </div>
       ))}
-    </section>
+    </article>
   );
 }
 function Results({
@@ -110,7 +112,7 @@ function Results({
   canWrite: boolean;
   active: boolean;
   query: DiscoveryQuery;
-  target: 'works' | 'characters';
+  target: Target;
   safe: boolean;
   spoilers: boolean;
   onCharacter: (character: Character) => void;
@@ -119,74 +121,30 @@ function Results({
   const { t } = useTranslation();
   const names = useNames();
   const relationRevision = useRelationshipRevision();
-  const {
-    scope,
-    data,
-    items,
-    loading,
-    manualLoading,
-    error,
-    manualError,
-    incomplete,
-    changed,
-    manualMore,
-    refresh,
-    retry,
-    retryManual,
-    loadMore,
-    loadMoreManual,
-    cancelProvider,
-    cancelManual,
-  } = useDiscoveryPages(query, target, spoilers, relationRevision, active);
-  const ownership = useOwnedWorks(
-      items.flatMap(item =>
-        target === 'works'
-          ? [(item as DiscoveryWork).id]
-          : (item as DiscoveryCharacter).vns?.filter(v => spoilers || v.spoiler === 0).map(v => v.id) || [],
-      ),
-      active,
+  const pages = useDiscoveryPages(query, target, spoilers, relationRevision, active);
+  const { data, items, loading } = pages;
+  const appearances = (character: DiscoveryCharacter) =>
+    mergeResults([], character.vns?.filter(v => spoilers || v.spoiler === 0) || []);
+  const known = useKnownWorks(
+    items.flatMap(item =>
+      target === 'works' ? [item.id] : appearances(item as DiscoveryCharacter).map(v => v.id),
     ),
-    works = ownership.works;
-  const [listMembers, setListMembers] = useState<{ scope: string; members: ListMember[] } | null>(null),
-    [preparing, setPreparing] = useState(false),
-    [count, setCount] = useState(0),
-    [listError, setListError] = useState('');
-  const preparation = useRef<{ cancelled: boolean; controller: AbortController } | null>(null),
-    currentScope = useRef(scope);
-  currentScope.current = scope;
-  useEffect(() => {
-    setPreparing(false);
-    setListError('');
-    return () => {
-      if (preparation.current) {
-        preparation.current.cancelled = true;
-        preparation.current.controller.abort();
-        preparation.current = null;
-      }
-    };
-  }, [active, scope]);
-  async function prepareList() {
-    if (target !== 'works' || !canWrite || preparation.current) return;
-    const operation = { cancelled: false, controller: new AbortController() };
-    preparation.current = operation;
-    setPreparing(true);
-    setCount(0);
-    setListError('');
-    try {
-      const resolver = createOwnedResolver(operation.controller.signal);
+    active,
+  );
+  const list = useListScope(JSON.stringify([pages.scope, active]));
+  const prepareList = () =>
+    void list.prepare(async ({ signal, cancelled, progress }) => {
+      const resolver = createOwnedResolver(signal);
       const members = await completeProfileScope(
         async (page, revision) => {
           const result = await readApi<DiscoveryData>(
             discoveryPath(query, 'works', page, spoilers, revision),
-            operation.controller.signal,
+            signal,
           );
           return { ...result, works: result.results as DiscoveryWork[] };
         },
         (after, revision) =>
-          readApi<ManualProfilePage>(
-            manualDiscoveryPath(query, 'works', spoilers, after, revision),
-            operation.controller.signal,
-          ),
+          readApi<ManualProfilePage>(manualDiscoveryPath(query, 'works', spoilers, after, revision), signal),
         {
           kind: 'search',
           character: { id: '', name: '' },
@@ -194,170 +152,115 @@ function Results({
           resolveOwned: resolver.resolve,
           ownedOnly: false,
           spoilers,
-          cancelled: () => operation.cancelled || currentScope.current !== scope,
-          progress: setCount,
+          cancelled,
+          progress,
         },
       );
       await resolver.verify();
-      if (!operation.cancelled && currentScope.current === scope) {
-        if (members.length) setListMembers({ scope, members });
-        else setListError(t('listScopeEmpty'));
-      }
-    } catch (error) {
-      if (!operation.cancelled && currentScope.current === scope)
-        setListError(t(error instanceof Error ? error.message : String(error)));
-    } finally {
-      if (preparation.current === operation) {
-        preparation.current = null;
-        setPreparing(false);
-      }
-    }
-  }
+      return members;
+    });
+  const settled =
+    !loading && !pages.manualLoading && !pages.error && !pages.manualError && !pages.incomplete && !!data;
   return (
     <>
-      {canWrite && target === 'works' && (
-        <div className="entity-actions">
-          <button
-            disabled={
-              preparing || loading || manualLoading || incomplete || !!error || !!manualError || !!data?.stale
-            }
-            onClick={() => void prepareList()}
-          >
-            {t('listAddSearchScope')}
-          </button>
-          {preparing && (
-            <>
-              <span role="status">{t('listPreparingScope', { count })}</span>
-              <button
-                onClick={() => {
-                  if (preparation.current) {
-                    preparation.current.cancelled = true;
-                    preparation.current.controller.abort();
-                    preparation.current = null;
-                  }
-                  setPreparing(false);
-                }}
-              >
-                {t('cancel')}
-              </button>
-            </>
-          )}
-        </div>
-      )}
-      {listError && <p role="alert">{listError}</p>}
-      {listMembers?.scope === scope && active && (
-        <AddToList members={listMembers.members} onClose={() => setListMembers(null)} />
-      )}
-      <p className="discovery-count" role="status">
-        {t(data?.more || manualMore ? 'discoveryLoadedMore' : 'discoveryLoaded', { count: items.length })}
-      </p>
-      {(error || data?.stale) && (
-        <div role="alert" className="profile-notice">
-          <p>{t(error) || data?.warning}</p>
-          <button disabled={loading} onClick={retry}>
-            {t('retry')}
-          </button>
-        </div>
-      )}
-      <p>{t('discoveryManualOrder')}</p>
-      <button disabled={loading || manualLoading} onClick={refresh}>
-        {t('discoveryRefresh')}
-      </button>
-      {manualLoading && (
-        <div>
-          <p role="status">{t('profileManualLoading')}</p>
-          <button onClick={cancelManual}>{t('profileCancelManual')}</button>
-        </div>
-      )}
-      {manualError && (
-        <div role="alert" className="profile-notice">
-          <p>{t(manualError)}</p>
-          <button disabled={manualLoading} onClick={retryManual}>
-            {t('profileManualRetry')}
-          </button>
-        </div>
-      )}
-      {incomplete && (
-        <p role="alert">{t(changed ? 'discoveryRelationsChanged' : 'profileRelationsIncomplete')}</p>
-      )}
-      <OwnedWorksNotice state={ownership} />
-      <div className={'discovery-grid discovery-' + target}>
-        {!ownership.loading &&
-          !ownership.error &&
-          items.map(item =>
-            target === 'characters'
-              ? (() => {
-                  const character = item as DiscoveryCharacter;
-                  const appearances = character.vns?.filter(v => spoilers || v.spoiler === 0) || [];
-                  const unique = mergeResults([], appearances);
-                  const owned = unique.some(v => works.some(w => w.vndb_id === v.id));
-                  return (
-                    <article className="discovery-card" key={character.id}>
-                      <button className="discovery-card-link" onClick={() => onCharacter(character)}>
-                        <Picture name={character.name} image={character.image} hidden={safe} />
-                        <strong>{names.name(character)}</strong>
-                        {names.altName(character) && <small>{names.altName(character)}</small>}
-                      </button>
-                      {owned && <span className="discovery-owned">{t('inCollection')}</span>}
-                      <div className="discovery-appearances">
-                        {unique.slice(0, 2).map(v => (
-                          <button
-                            className="metadata-link"
-                            key={v.id}
-                            onClick={() => onWork({ id: v.id, title: v.title || v.id })}
-                          >
-                            {v.title || v.id}
-                          </button>
-                        ))}
-                        {unique.length > 2 && (
-                          <small>{t('discoveryOtherWorks', { count: unique.length - 2 })}</small>
-                        )}
-                      </div>
-                    </article>
-                  );
-                })()
-              : (() => {
-                  const work = item as DiscoveryWork;
-                  const owned = works.some(w => w.vndb_id === work.id);
-                  return (
-                    <article className="discovery-card" key={work.id}>
-                      <button className="discovery-card-link" onClick={() => onWork(work)}>
-                        <Picture name={work.title} image={work.image} hidden={safe} />
-                        <strong>{names.title(work)}</strong>
-                        {names.altTitle(work) && <small>{names.altTitle(work)}</small>}
-                      </button>
-                      <p>{work.developers?.map(d => d.name).join(', ')}</p>
-                      <p>{work.released}</p>
-                      {owned && <span className="discovery-owned">{t('inCollection')}</span>}
-                    </article>
-                  );
-                })(),
-          )}
+      <div className="discovery-bar">
+        <span role="status">
+          {data &&
+            t(data.more || pages.manualMore ? 'discoveryLoadedMore' : 'discoveryLoaded', {
+              count: items.length,
+            })}
+        </span>
+        {canWrite && target === 'works' && (
+          <AddScopeToList
+            scope={list}
+            label={t('listAddSearchScope')}
+            disabled={!settled || !!data?.stale}
+            onPrepare={prepareList}
+          />
+        )}
+        <IconButton
+          label={t('discoveryRefresh')}
+          disabled={loading || pages.manualLoading}
+          onClick={pages.refresh}
+        >
+          <RefreshCw size={16} />
+        </IconButton>
       </div>
-      {loading && (
-        <div>
-          <p className="explore-status" role="status">
-            <RefreshCw className="spin" size={16} />
-            {t('discoveryLoading')}
-          </p>
-          <button onClick={cancelProvider}>{t('discoveryCancel')}</button>
+      {list.error && <Notice tone="danger">{list.error}</Notice>}
+      <StreamNotices stream={pages} changedText="discoveryRelationsChanged" />
+      {known.error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" onClick={known.retry}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {known.error}
+        </Notice>
+      )}
+      {loading && !data ? (
+        <div className="work-tiles" aria-hidden="true">
+          <Skeleton className="skeleton-cover" count={8} />
         </div>
+      ) : target === 'works' ? (
+        <ul className="work-tiles">
+          {(items as DiscoveryWork[]).map(work => (
+            <WorkTile
+              key={work.id}
+              id={work.id}
+              title={names.title(work)}
+              studio={work.developers?.[0]?.name}
+              image={work.image}
+              owned={known.owned(work.id)}
+              hidden={safe}
+              facts={
+                <span>
+                  {[work.developers?.map(d => d.name).join(', '), work.released?.slice(0, 4)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              }
+              onOpen={() => onWork(work)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <ul className="cast">
+          {(items as DiscoveryCharacter[]).map(character => {
+            const works = appearances(character);
+            return (
+              <li key={character.id}>
+                <button type="button" className="cast-character" onClick={() => onCharacter(character)}>
+                  <Portrait image={character.image} name={character.name} hidden={safe} />
+                  <strong>{names.name(character)}</strong>
+                </button>
+                {works.slice(0, 2).map(v => (
+                  <p className="cast-voice" key={v.id}>
+                    <button type="button" onClick={() => onWork({ id: v.id, title: v.title || v.id })}>
+                      {v.title || v.id}
+                    </button>
+                  </p>
+                ))}
+                <p className="work-tile-facts">
+                  {works.some(v => known.owned(v.id)) && (
+                    <span className="work-tile-owned">
+                      <Check size={13} aria-hidden="true" />
+                      {t('tileOwned')}
+                    </span>
+                  )}
+                  {works.length > 2 && <span>{t('discoveryOtherWorks', { count: works.length - 2 })}</span>}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
       )}
-      {!loading && !manualLoading && !error && !manualError && !incomplete && data && !items.length && (
-        <p className="empty">{t(target === 'characters' ? 'noCharacters' : 'discoveryEmpty')}</p>
+      {settled && !items.length && (
+        <EmptyState compact title={t(target === 'characters' ? 'noCharacters' : 'discoveryEmpty')} />
       )}
-      {data?.more && !data.partial && !error && (
-        <button className="profile-load-more" disabled={loading} onClick={loadMore}>
-          {t('discoveryLoadMore')}
-          <ArrowRight size={16} />
-        </button>
-      )}
-      {manualMore && !manualError && (
-        <button disabled={manualLoading} className="profile-load-more" onClick={loadMoreManual}>
-          {t('profileManualMore')}
-          <ArrowRight size={16} />
-        </button>
-      )}
+      <StreamMore stream={pages} />
     </>
   );
 }

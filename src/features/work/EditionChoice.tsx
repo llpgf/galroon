@@ -49,19 +49,22 @@ export function EditionChoice({
     data = current ? state.data : null,
     error = current ? state.error : '',
     loading = !current;
+  const paged = trail.length > 1 || !!data?.next;
   return (
-    <section>
-      <label>
-        {t('editionSearch')}
-        <input
-          type="search"
-          value={query}
-          onChange={e => {
-            setQuery(e.target.value);
-            setTrail([null]);
-          }}
-        />
-      </label>
+    <section className="edition-choice">
+      {(paged || !!query) && (
+        <label>
+          {t('editionSearch')}
+          <input
+            type="search"
+            value={query}
+            onChange={e => {
+              setQuery(e.target.value);
+              setTrail([null]);
+            }}
+          />
+        </label>
+      )}
       <label>
         {t('edition')}
         <select value={value || ''} onChange={e => onChange(e.target.value || null)}>
@@ -76,7 +79,6 @@ export function EditionChoice({
           ))}
         </select>
       </label>
-      {loading && <p role="status">{t('loading')}</p>}
       {error && (
         <div role="alert">
           <p>{error}</p>
@@ -91,23 +93,25 @@ export function EditionChoice({
           </button>
         </div>
       )}
-      <div className="inline">
-        <button
-          type="button"
-          disabled={loading || trail.length === 1}
-          onClick={() => setTrail(old => old.slice(0, -1))}
-        >
-          {t('previousPage')}
-        </button>
-        <span>{trail.length}</span>
-        <button
-          type="button"
-          disabled={loading || !data?.next}
-          onClick={() => setTrail(old => [...old, data!.next])}
-        >
-          {t('nextPage')}
-        </button>
-      </div>
+      {paged && (
+        <div className="inline">
+          <button
+            type="button"
+            disabled={loading || trail.length === 1}
+            onClick={() => setTrail(old => old.slice(0, -1))}
+          >
+            {t('previousPage')}
+          </button>
+          <span>{trail.length}</span>
+          <button
+            type="button"
+            disabled={loading || !data?.next}
+            onClick={() => setTrail(old => [...old, data!.next])}
+          >
+            {t('nextPage')}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

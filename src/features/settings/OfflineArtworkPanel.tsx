@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, bytes } from '../../core/api';
+import { coreText } from '../../core/coreText';
+import { Button } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { SettingsRow, messageOf } from './parts';
+
 type Job = {
   id: string;
   state: string;
@@ -16,6 +21,8 @@ type Status = {
   job: Job | null;
   automatic?: { pending: number; errors: number; retry_at: number | null };
 };
+
+/** Every cover and portrait of the collection, kept by Core for good and included in backups. */
 export function OfflineArtworkPanel() {
   const { t } = useTranslation(),
     gate = useRef(false);
@@ -35,7 +42,7 @@ export function OfflineArtworkPanel() {
           setError('');
         }
       } catch (e) {
-        if (active) setError(String(e));
+        if (active) setError(messageOf(e));
       } finally {
         loading = false;
       }
@@ -56,7 +63,7 @@ export function OfflineArtworkPanel() {
       await api(path, {});
       setStatus(await api<Status>('/artwork/offline'));
     } catch (e) {
-      setError(String(e));
+      setError(messageOf(e));
     } finally {
       gate.current = false;
       setBusy(false);
@@ -65,59 +72,70 @@ export function OfflineArtworkPanel() {
   const job = status?.job,
     active = job && ['queued', 'running', 'pausing', 'cancelling'].includes(job.state);
   return (
-    <section className="section">
-      <h2>{t('offlineArtworkTitle')}</h2>
-      <p>{t('offlineArtworkHint')}</p>
-      {status && (
-        <p>
-          {t('offlineArtworkUsage', {
-            count: status.images,
-            used: bytes(status.bytes),
-            profiles: status.profiles,
-          })}
-        </p>
+    <SettingsRow
+      id="offline-artwork"
+      title={t('offlineArtworkTitle')}
+      hint={
+        status
+          ? t('offlineArtworkUsage', {
+              count: status.images,
+              used: bytes(status.bytes),
+              profiles: status.profiles,
+            })
+          : t('offlineArtworkHint')
+      }
+      below={
+        <>
+          {job && active && (
+            <div className="set-job" role="status">
+              {t('offlineArtworkProgress', {
+                state: t(job.state),
+                processed: job.processed,
+                total: job.discovered,
+                errors: job.errors,
+              })}
+              <progress className="set-progress" value={job.processed} max={job.discovered || 1} />
+            </div>
+          )}
+          {!active && !!(status?.automatic?.pending || status?.automatic?.errors) && (
+            <p className="hint" role="status">
+              {t('offlineArtworkAutomatic', {
+                pending: status.automatic.pending,
+                errors: status.automatic.errors,
+              })}
+            </p>
+          )}
+          {job && !active && job.errors > 0 && (
+            <Notice tone="warn">
+              {t('offlineArtworkProgress', {
+                state: t(job.state),
+                processed: job.processed,
+                total: job.discovered,
+                errors: job.errors,
+              })}
+              <div>{t('offlineArtworkRetryHint')}</div>
+            </Notice>
+          )}
+          {job?.message && <p className="hint">{coreText(t, job.message)}</p>}
+          {error && <Notice tone="danger">{error}</Notice>}
+        </>
+      }
+    >
+      {job?.state === 'running' && (
+        <Button disabled={busy} onClick={() => void act(`/jobs/${encodeURIComponent(job.id)}/pause`)}>
+          {t('pause')}
+        </Button>
       )}
-      {status?.automatic && (
-        <p role="status">
-          {t('offlineArtworkAutomatic', {
-            pending: status.automatic.pending,
-            errors: status.automatic.errors,
-          })}
-        </p>
+      {job && ['paused', 'interrupted', 'failed', 'cancelled'].includes(job.state) && (
+        <Button disabled={busy} onClick={() => void act(`/jobs/${encodeURIComponent(job.id)}/resume`)}>
+          {t('resume')}
+        </Button>
       )}
-      {job && (
-        <div role="status">
-          <p>
-            {t('offlineArtworkProgress', {
-              state: t(job.state),
-              processed: job.processed,
-              total: job.discovered,
-              errors: job.errors,
-            })}
-          </p>
-          {job.errors > 0 && <p>{t('offlineArtworkRetryHint')}</p>}
-          {job.message && <p>{job.message}</p>}
-        </div>
-      )}
-      <div className="inline">
-        <button
-          disabled={busy || !!active || job?.state === 'paused'}
-          onClick={() => void act('/artwork/offline')}
-        >
+      {!active && job?.state !== 'paused' && (
+        <Button disabled={busy} onClick={() => void act('/artwork/offline')}>
           {t('offlineArtworkDownload')}
-        </button>
-        {job?.state === 'running' && (
-          <button disabled={busy} onClick={() => void act(`/jobs/${encodeURIComponent(job.id)}/pause`)}>
-            {t('pause')}
-          </button>
-        )}
-        {job && ['paused', 'interrupted', 'failed', 'cancelled'].includes(job.state) && (
-          <button disabled={busy} onClick={() => void act(`/jobs/${encodeURIComponent(job.id)}/resume`)}>
-            {t('resume')}
-          </button>
-        )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </section>
+        </Button>
+      )}
+    </SettingsRow>
   );
 }

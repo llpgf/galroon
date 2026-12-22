@@ -518,7 +518,7 @@ export function LibraryBrowser({
         <TagDrawer
           tags={customTags}
           vndbTags={options.tag.map(option => option.label)}
-          titleMode={titleMode}
+          safe={safe}
           onClose={() => setManagingTags(false)}
           onChanged={remaining => {
             catalog.reload();

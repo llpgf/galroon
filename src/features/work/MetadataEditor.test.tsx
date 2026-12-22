@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../core/api', () => ({ api: vi.fn(() => new Promise(() => {})), artworkBlob: vi.fn() }));
 import i18n from 'i18next';
-import { MetadataEditor, draftFromSnapshot, type MetadataSnapshot } from './MetadataEditor';
+import { MetadataEditor } from './MetadataEditor';
+import { draftChanged, draftFromSnapshot, saveBody, type MetadataSnapshot } from './metadataDraft';
 import type { Work } from '../../core/api';
 const work: Work = {
   id: 'w1',
@@ -29,20 +30,36 @@ beforeEach(async () => {
   await i18n.changeLanguage('en');
 });
 afterEach(() => vi.unstubAllGlobals());
-describe('Roon-style MetadataEditor', () => {
-  it('renders the 3-tab Roon-style editor shell and localized Traditional Chinese labels', async () => {
-    const enHtml = renderToStaticMarkup(<MetadataEditor work={work} onClose={vi.fn()} onSaved={vi.fn()} />);
-    expect(enHtml).toContain('Identify &amp; sources');
-    expect(enHtml).toContain('Metadata preferences');
-    expect(enHtml).toContain('Edit work');
-    expect(enHtml).toContain('Revert edits…');
+describe('MetadataEditor', () => {
+  it('offers the fields and their sources in both languages', async () => {
+    const draw = () =>
+      renderToStaticMarkup(<MetadataEditor work={work} onClose={vi.fn()} onSaved={vi.fn()} />);
+    for (const text of ['Fields', 'Sources', 'Follow sources everywhere']) expect(draw()).toContain(text);
     await i18n.changeLanguage('zh-TW');
-    const zhHtml = renderToStaticMarkup(<MetadataEditor work={work} onClose={vi.fn()} onSaved={vi.fn()} />);
-    expect(zhHtml).toContain('辨識與來源');
-    expect(zhHtml).toContain('詮釋資料偏好設定');
-    expect(zhHtml).toContain('編輯作品');
-    expect(zhHtml).toContain('還原編輯…');
+    for (const text of ['欄位', '來源', '全部跟隨來源']) expect(draw()).toContain(text);
     await i18n.changeLanguage('en');
+  });
+  it('saves only what was written by hand as text, and knows when nothing would change', () => {
+    const snapshot: MetadataSnapshot = {
+      source: { title: 'Old' },
+      overrides: { developer: 'Studio' },
+      revision: 3,
+    };
+    const draft = draftFromSnapshot(snapshot);
+    expect(draftChanged(draft, snapshot)).toBe(false);
+    // Text kept aside while a source is followed is not a change by itself.
+    expect(draftChanged({ ...draft, manual: { ...draft.manual, title: 'Mine' } }, snapshot)).toBe(false);
+    const edited = {
+      prefs: { ...draft.prefs, tags: 'manual' as const, title: 'vndb' as const },
+      manual: { ...draft.manual, title: 'Mine', tags: ' a \n\nb' },
+    };
+    expect(draftChanged(edited, snapshot)).toBe(true);
+    expect(saveBody(edited, 3)).toMatchObject({
+      revision: 3,
+      patch: { developer: 'Studio', tags: ['a', 'b'] },
+      preferences: { title: 'vndb', tags: 'manual', developer: 'manual', cover: 'auto' },
+    });
+    expect(saveBody(edited, 3).patch).not.toHaveProperty('title');
   });
   it('keeps unsaved edits and an uploaded cover when a source fetch refreshes the snapshot', () => {
     const before: MetadataSnapshot = {

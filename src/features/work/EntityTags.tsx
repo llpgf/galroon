@@ -1,9 +1,14 @@
-import { useContext } from 'react';
-import { CatalogGenerationContext } from '../../core/useOwnedWorks';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { Plus, Tag as TagIcon, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { CatalogGenerationContext } from '../../core/useOwnedWorks';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { MenuItem, Popover } from '../../ui/Menu';
 type Tag = { id: string; name: string; revision: number };
+
+/** Your own tags on a person, character or company, beside what VNDB says about them. */
 export function EntityTags({ id, canWrite }: { id: string; canWrite: boolean }) {
   const catalogGeneration = useContext(CatalogGenerationContext);
   const { t } = useTranslation(),
@@ -11,36 +16,25 @@ export function EntityTags({ id, canWrite }: { id: string; canWrite: boolean }) 
     receipt = useRef({ key: '', id: '' });
   const [tags, setTags] = useState<Tag[]>([]),
     [options, setOptions] = useState<Tag[]>([]),
-    [selected, setSelected] = useState(''),
+    [query, setQuery] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  async function load() {
-    const [assigned, all] = await Promise.all([
+  const read = () =>
+    Promise.all([
       api<Tag[]>(`/entity-tags/${encodeURIComponent(id)}`),
       canWrite ? api<Tag[]>('/custom-tags') : Promise.resolve([]),
     ]);
+  const show = ([assigned, all]: [Tag[], Tag[]]) => {
     setTags(assigned);
     setOptions(all);
-  }
+    setError('');
+  };
   useEffect(() => {
     let live = true;
-    setTags([]);
-    setOptions([]);
-    setError('');
-    setSelected('');
-    void Promise.all([
-      api<Tag[]>(`/entity-tags/${encodeURIComponent(id)}`),
-      canWrite ? api<Tag[]>('/custom-tags') : Promise.resolve([]),
-    ])
-      .then(([assigned, all]) => {
-        if (live) {
-          setTags(assigned);
-          setOptions(all);
-        }
-      })
-      .catch(e => {
-        if (live) setError(String(e));
-      });
+    void read().then(
+      result => live && show(result),
+      e => live && setError(String(e)),
+    );
     return () => {
       live = false;
     };
@@ -56,8 +50,7 @@ export function EntityTags({ id, canWrite }: { id: string; canWrite: boolean }) 
     try {
       await api(`/entity-tags/${encodeURIComponent(id)}`, { ...body, request_id: receipt.current.id });
       receipt.current = { key: '', id: '' };
-      await load();
-      setSelected('');
+      show(await read());
     } catch (e) {
       setError(String(e));
     } finally {
@@ -65,68 +58,81 @@ export function EntityTags({ id, canWrite }: { id: string; canWrite: boolean }) 
       setBusy(false);
     }
   }
+  const free = options.filter(tag => !tags.some(assigned => assigned.id === tag.id));
+  const found = free.filter(tag => tag.name.toLowerCase().includes(query.trim().toLowerCase()));
+  if (!canWrite && !tags.length && !error) return null;
   return (
-    <section className="section entity-tags">
-      <h2>{t('entityPersonalTags')}</h2>
-      {error && (
-        <p role="alert">
-          {error}{' '}
-          <button
-            disabled={busy}
-            onClick={() =>
-              void load()
-                .then(() => setError(''))
-                .catch(e => setError(String(e)))
-            }
-          >
-            {t('retry')}
-          </button>
-        </p>
-      )}
-      <div className="tag-list">
+    <div className="entity-tags">
+      <ul aria-label={t('entityPersonalTags')}>
         {tags.map(tag => (
-          <span className="pill" key={tag.id}>
+          <li key={tag.id}>
+            <TagIcon size={13} aria-hidden="true" />
             {tag.name}
             {canWrite && (
-              <button
+              <IconButton
+                size="s"
                 disabled={busy}
-                aria-label={t('entityRemoveTag', { name: tag.name })}
+                label={t('entityRemoveTag', { name: tag.name })}
                 onClick={() => void change(tag, false)}
               >
-                ×
-              </button>
+                <X size={13} />
+              </IconButton>
             )}
-          </span>
+          </li>
         ))}
-      </div>
-      {canWrite && (
-        <div className="inline">
-          <select
-            aria-label={t('entityPersonalTags')}
-            disabled={busy}
-            value={selected}
-            onChange={e => setSelected(e.target.value)}
-          >
-            <option value="">{t('entityChooseTag')}</option>
-            {options
-              .filter(tag => !tags.some(assigned => assigned.id === tag.id))
-              .map(tag => (
-                <option key={tag.id} value={tag.id}>
-                  {tag.name}
-                </option>
-              ))}
-          </select>
-          <button
-            disabled={busy || !selected}
-            onClick={() => {
-              const tag = options.find(tag => tag.id === selected);
-              if (tag) void change(tag, true);
-            }}
-          >
-            {t('entityAssignTag')}
-          </button>
-        </div>
+        {canWrite && (
+          <li className="entity-tags-add">
+            <Popover
+              align="start"
+              label={t('entityAssignTag')}
+              icon={<Plus size={14} />}
+              text={tags.length ? '' : t('entityAssignTag')}
+            >
+              {close => (
+                <>
+                  {free.length > 8 && (
+                    <input
+                      type="search"
+                      aria-label={t('entityChooseTag')}
+                      placeholder={t('entityChooseTag')}
+                      value={query}
+                      onChange={e => setQuery(e.target.value)}
+                    />
+                  )}
+                  <div className="menu-scroll">
+                    {found.map(tag => (
+                      <MenuItem
+                        key={tag.id}
+                        disabled={busy}
+                        onSelect={() => {
+                          close();
+                          setQuery('');
+                          void change(tag, true);
+                        }}
+                      >
+                        {tag.name}
+                      </MenuItem>
+                    ))}
+                  </div>
+                  {!found.length && <p className="hint">{t('entityNoTags')}</p>}
+                </>
+              )}
+            </Popover>
+          </li>
+        )}
+      </ul>
+      {error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" disabled={busy} onClick={() => void read().then(show, e => setError(String(e)))}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
       )}
-    </section>
+    </div>
   );
 }

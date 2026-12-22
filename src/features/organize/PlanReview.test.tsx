@@ -60,13 +60,14 @@ describe('PlanReview approve and execute', () => {
           : { ...ready, state: plan === ready ? 'approved' : 'completed' },
     );
     resetHooks();
-    const render = () => rerender(() => nodes(PlanReview({ plan, canWrite: true, onChanged })));
+    const render = () =>
+      rerender(() => nodes(PlanReview({ plan, canWrite: true, onChanged, onClose: vi.fn() })));
     button(render(), 'Approve')!.props.onClick();
     await settle();
     expect(apiMock.api).toHaveBeenCalledWith('/plans/p%2F1/approve', { digest: 'd1' });
     expect(plan.state).toBe('approved');
-    const execute = () => render().find(el => el.type === 'button' && el.props.className === 'plan-execute')!;
-    expect(textOf(execute())).toBe('Execute: move 2 items');
+    const execute = () => button(render(), 'Move')!;
+    expect(textOf(execute())).toBe('Move 2 files now');
     expect(execute().props.disabled).toBe(true);
     await vi.advanceTimersByTimeAsync(EXECUTE_DELAY_MS - 1);
     expect(execute().props.disabled).toBe(true);
@@ -80,9 +81,14 @@ describe('PlanReview approve and execute', () => {
   it('offers Execute at once for a plan that was approved earlier', () => {
     resetHooks();
     const tree = nodes(
-      PlanReview({ plan: { ...ready, state: 'approved' }, canWrite: true, onChanged: vi.fn() }),
+      PlanReview({
+        plan: { ...ready, state: 'approved' },
+        canWrite: true,
+        onChanged: vi.fn(),
+        onClose: vi.fn(),
+      }),
     );
-    const execute = tree.find(el => el.type === 'button' && el.props.className === 'plan-execute')!;
+    const execute = button(tree, 'Move')!;
     expect(execute.props.disabled).toBe(false);
     expect(button(tree, 'Approve')).toBeUndefined();
   });

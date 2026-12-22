@@ -25,11 +25,7 @@ async function bindings(c: Core) {
   return (await c.api('/resources')).filter((r: any) => r.work_id).length;
 }
 /** The match task card in Activity. */
-const matchCard = (page: Page) =>
-  page
-    .locator('article.job')
-    .filter({ has: page.getByRole('heading', { name: T('job_match') }) })
-    .first();
+const matchCard = (page: Page) => page.locator('.task[data-kind="match"]').first();
 
 for (const [mode, label] of [
   ['timeout', '逾時'],
@@ -53,7 +49,7 @@ for (const [mode, label] of [
       const card = matchCard(page);
       await expect(card.getByText(T('paused'))).toBeVisible();
       await expect(
-        page.locator('.issues, section').filter({ hasText: 'No VNDB candidate found' }),
+        page.locator('.activity').getByText('No VNDB candidate found'),
         'outage must not be reported as "no candidate"',
       ).toHaveCount(0);
       await expect(card.getByText(/VNDB/).first(), 'reason visible without opening details').toBeVisible();
@@ -186,7 +182,7 @@ test('US-1.8 掃描中途 Core 被關閉 → 繼續 → 資源數與一次跑完
     await openApp(page, core);
     await nav(page, 'tasks');
     await page
-      .locator('article.job')
+      .locator('.task')
       .filter({ hasText: T('interrupted') })
       .first()
       .getByRole('button', { name: T('resume') })

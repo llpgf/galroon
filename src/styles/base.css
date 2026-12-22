@@ -168,24 +168,8 @@ button svg {
   color: var(--on-ink);
   font-weight: 600;
 }
-.plan-execute {
-  background: var(--danger);
-  color: var(--bg);
-  font-weight: 600;
-}
 .primary:hover {
   background: color-mix(in srgb, var(--ink) 86%, var(--bg));
-}
-.text-button {
-  border: 0;
-  background: none;
-  color: var(--accent);
-  padding: 0 2px;
-  min-height: 28px;
-}
-.text-button:hover {
-  background: none;
-  color: var(--accent-hover);
 }
 .icon-button {
   border: 0;
@@ -360,33 +344,9 @@ fieldset {
   background: var(--fill);
   color: var(--text);
 }
-.tag-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px 0;
-}
-.tag-list .pill,
 .entity-tags .pill {
   text-transform: none;
   font-weight: 500;
-}
-.metadata-link {
-  display: inline;
-  border: 0 !important;
-  background: none !important;
-  padding: 0 !important;
-  min-height: 0;
-  color: inherit;
-  font: inherit;
-  line-height: inherit;
-  text-align: inherit;
-  border-radius: 0;
-  font-weight: inherit;
-}
-.metadata-link:hover {
-  color: var(--accent);
-  transform: none;
 }
 .skip-link {
   position: fixed;
@@ -423,14 +383,16 @@ fieldset {
 .indeterminate span {
   animation: progress 1.6s var(--ease) infinite;
 }
+@keyframes progress {
+  0% {
+    transform: translateX(-40%) scaleX(0.35);
+  }
+  100% {
+    transform: translateX(120%) scaleX(0.35);
+  }
+}
 
 /* Tables */
-.table-wrap {
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
 table {
   border-collapse: collapse;
   width: 100%;
@@ -488,14 +450,6 @@ td button {
 td .inline {
   justify-content: flex-end;
 }
-.matched-text {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--ok);
-  max-width: 200px;
-  font-size: 13px;
-}
 
 /* Segmented tabs (used across Organize, Issues, Discovery) */
 .tabs {
@@ -533,4 +487,22 @@ td .inline {
   color: var(--text);
   font-weight: 600;
   box-shadow: 0 1px 3px #0000002e;
+}
+
+/* ───────────────────────── Dialogs, motion and narrow windows ───────────────────────── */
+dialog {
+  color: var(--text);
+}
+dialog::backdrop {
+  background: var(--scrim);
+}
+@media (max-width: 1180px) {
+  :root {
+    --content-pad: 28px;
+  }
+}
+@media (max-width: 700px) {
+  :root {
+    --content-pad: 18px;
+  }
 }

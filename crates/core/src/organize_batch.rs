@@ -53,7 +53,7 @@ fn movable_files(c: &Connection, id: &str, managed: &[String]) -> rusqlite::Resu
     Ok((files > 0).then_some((files, bytes)))
 }
 fn item(c: &Connection, id: &str, files: i64, bytes: i64) -> rusqlite::Result<Value> {
-    c.prepare_cached("SELECT r.title,r.relative_path,rt.label,w.id,w.title,w.original_title,w.vndb_id,r.release_label,b.release_id,b.role
+    c.prepare_cached("SELECT r.title,r.relative_path,rt.label,w.id,w.title,w.original_title,w.vndb_id,r.release_label,b.release_id,b.role,r.revision
   FROM resources r JOIN roots rt ON rt.id=r.root_id JOIN works w ON w.id=r.work_id
   LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id WHERE r.id=?1")?.query_row([id], |r| {
         let title: String = r.get(0)?;
@@ -71,7 +71,7 @@ fn item(c: &Connection, id: &str, files: i64, bytes: i64) -> rusqlite::Result<Va
             id,
             &title,
         );
-        Ok(json!({"resource_id":id,"title":title,"path":r.get::<_, String>(1)?,"root_label":r.get::<_, String>(2)?,"work_id":work,"work_title":r.get::<_, String>(4)?,"role":role.unwrap_or_else(||"unknown".into()),"files":files,"bytes":bytes,"target":format!("{folder}/{sub}")}))
+        Ok(json!({"resource_id":id,"revision":r.get::<_, i64>(10)?,"title":title,"path":r.get::<_, String>(1)?,"root_label":r.get::<_, String>(2)?,"work_id":work,"work_title":r.get::<_, String>(4)?,"role":role.unwrap_or_else(||"unknown".into()),"files":files,"bytes":bytes,"target":format!("{folder}/{sub}")}))
     })
 }
 pub async fn read(
@@ -114,6 +114,7 @@ mod tests {
         assert_eq!(items[0]["target"], "ゲーム [v17]/Unclassified edition [game0000]");
         assert_eq!(items[1]["target"], "ゲーム [v17]/Soundtrack/Game OST [ost00000]");
         assert_eq!(items[1]["bytes"], 5);
+        assert_eq!(items[1]["revision"], 1);
         let one = candidates(&c, 1).unwrap();
         assert_eq!(one["items"].as_array().unwrap().len(), 1);
         assert_eq!(one["more"], true);

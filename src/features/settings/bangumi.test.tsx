@@ -1,8 +1,9 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from 'i18next';
-import { BangumiRows } from './BangumiPanel';
+import { SyncRows } from './SyncReview';
 import {
+  BANGUMI_SYNC,
   bangumiStatus,
   bangumiLocalStatus,
   bangumiChoice,
@@ -22,6 +23,28 @@ const row = (kind: string): BangumiRow => ({
   candidates: [],
   fingerprint: kind,
 });
+const BangumiRows = ({
+  rows,
+  choices,
+  busy,
+}: {
+  rows: BangumiRow[];
+  choices: Record<string, string>;
+  busy: boolean;
+}) => (
+  <SyncRows
+    prefix="bgm"
+    service="Bangumi"
+    rows={rows.map(row =>
+      BANGUMI_SYNC.view(row, choices[row.fingerprint] ?? defaultBangumiAction(row), (key, values) =>
+        i18n.t(key, values),
+      ),
+    )}
+    busy={busy}
+    onChoice={() => {}}
+    onRestore={() => {}}
+  />
+);
 beforeEach(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null });
   vi.stubGlobal('navigator', { language: 'en' });
@@ -51,13 +74,7 @@ describe('Bangumi two-way review', () => {
     expect(defaultBangumiAction(item)).toBe('');
     expect(defaultBangumiAction({ ...item, suggested: 'w2' })).toBe('match:w2');
     const html = renderToStaticMarkup(
-      <BangumiRows
-        rows={[{ ...item, suggested: 'w2' }]}
-        choices={{}}
-        onChoice={() => {}}
-        onRestore={() => {}}
-        busy={false}
-      />,
+      <BangumiRows rows={[{ ...item, suggested: 'w2' }]} choices={{}} busy={false} />,
     );
     expect(html).toContain('value="match:w2" selected=""');
     expect(html).toContain('pre-selected, check before applying');
@@ -66,8 +83,6 @@ describe('Bangumi two-way review', () => {
         <BangumiRows
           rows={[{ ...item, suggested: 'w2' }]}
           choices={{ [item.fingerprint]: '' }}
-          onChoice={() => {}}
-          onRestore={() => {}}
           busy={false}
         />,
       ),
@@ -83,65 +98,39 @@ describe('Bangumi two-way review', () => {
     expect(bangumiChoice(row('push'), 'local').action).toBe('local');
   });
   it('shows both directions and escapes untrusted titles', () => {
-    const html = renderToStaticMarkup(
-      <BangumiRows
-        rows={[row('conflict')]}
-        choices={{}}
-        onChoice={() => {}}
-        onRestore={() => {}}
-        busy={false}
-      />,
-    );
-    expect(html).toContain('Galroon → Bangumi');
-    expect(html).toContain('Bangumi → Galroon');
+    const html = renderToStaticMarkup(<BangumiRows rows={[row('conflict')]} choices={{}} busy={false} />);
+    expect(html).toContain('Keep Galroon&#x27;s');
+    expect(html).toContain('Keep Bangumi&#x27;s');
     expect(html).toContain('Both sides changed');
     expect(html).toContain('A &lt;game&gt;');
     expect(html).not.toContain('<game>');
     expect(html).toContain('value="" selected=""');
   });
   it('offers a restore instead of a sync operation for hidden cards', () => {
-    const html = renderToStaticMarkup(
-      <BangumiRows
-        rows={[row('hidden')]}
-        choices={{}}
-        onChoice={() => {}}
-        onRestore={() => {}}
-        busy={false}
-      />,
-    );
+    const html = renderToStaticMarkup(<BangumiRows rows={[row('hidden')]} choices={{}} busy={false} />);
     expect(html).toContain('Show and resume sync');
     expect(html).not.toContain('<select');
   });
   it('renders Traditional Chinese and keeps unknown local works as import candidates', async () => {
     await i18n.changeLanguage('zh-TW');
     const item = { ...row('import'), work_id: null, local: null };
-    const html = renderToStaticMarkup(
-      <BangumiRows rows={[item]} choices={{}} onChoice={() => {}} onRestore={() => {}} busy={false} />,
-    );
-    expect(html).toContain('匯入為無本機資源的作品卡');
-    expect(html).not.toContain('Galroon → Bangumi');
+    const html = renderToStaticMarkup(<BangumiRows rows={[item]} choices={{}} busy={false} />);
+    expect(html).toContain('建立作品卡');
+    expect(html).not.toContain('以 Galroon 為準');
   });
 });
 
 it('shows cleared status with only remote or ignore choices', async () => {
   await i18n.changeLanguage('zh-TW');
   const cleared = { ...row('cleared'), local: 0, remote: 1, base: 1 };
-  const html = renderToStaticMarkup(
-    <BangumiRows rows={[cleared]} choices={{}} onChoice={() => {}} onRestore={() => {}} busy={false} />,
-  );
+  const html = renderToStaticMarkup(<BangumiRows rows={[cleared]} choices={{}} busy={false} />);
   expect(html).toContain('本機已清除狀態；Bangumi 無法取消收藏，遠端保留');
   expect(html).toContain('value="remote"');
   expect(html).not.toContain('value="local"');
   expect(defaultBangumiAction(cleared)).toBe('');
   expect(bangumiStatus(0)).toBe('bgmNotCollected');
   const missing = renderToStaticMarkup(
-    <BangumiRows
-      rows={[{ ...cleared, kind: 'missing', remote: null }]}
-      choices={{}}
-      onChoice={() => {}}
-      onRestore={() => {}}
-      busy={false}
-    />,
+    <BangumiRows rows={[{ ...cleared, kind: 'missing', remote: null }]} choices={{}} busy={false} />,
   );
   expect(missing).not.toContain('value="local"');
 });
@@ -149,10 +138,8 @@ it('shows cleared status with only remote or ignore choices', async () => {
 it('labels a linked work without a play status as No status, not Not collected', async () => {
   await i18n.changeLanguage('zh-TW');
   const pull = { ...row('pull'), local: 0, remote: 1, base: null };
-  const html = renderToStaticMarkup(
-    <BangumiRows rows={[pull]} choices={{}} onChoice={() => {}} onRestore={() => {}} busy={false} />,
-  );
-  expect(html).toContain('Galroon: 無狀態 · Bangumi: 想玩');
+  const html = renderToStaticMarkup(<BangumiRows rows={[pull]} choices={{}} busy={false} />);
+  expect(html).toMatch(/<small>Galroon<\/small>無狀態.*<small>Bangumi<\/small>想玩/);
   expect(bangumiLocalStatus(0)).toBe('none');
   expect(bangumiLocalStatus(null)).toBe('bgmNotCollected');
   expect(bangumiStatus(0)).toBe('bgmNotCollected');

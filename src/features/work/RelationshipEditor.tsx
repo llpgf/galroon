@@ -1,8 +1,14 @@
-import { ExactRelationshipEditor } from './ExactRelationshipEditor';
-import { relationshipsChanged } from './relationshipChanges';
 import { useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton, useToast } from '../../ui/Feedback';
+import { DecisionHistory } from './DecisionHistory';
+import { ExactRelationshipEditor } from './ExactRelationshipEditor';
+import { relationshipsChanged } from './relationshipChanges';
+import { useDiscardGuard } from './useDiscardGuard';
 export type RelationKind = 'people' | 'characters' | 'companies' | 'works';
 type Hidden = Record<RelationKind, string[]>;
 type Decision = { revision: number; hidden: Hidden; labels?: Record<string, string> };
@@ -11,7 +17,9 @@ type History = {
   next: number | null;
 };
 export type RelationChoice = { kind: RelationKind; id: string; name: string };
-const kinds: RelationKind[] = ['people', 'characters', 'companies', 'works'];
+const kinds: RelationKind[] = ['characters', 'people', 'companies', 'works'];
+
+/** Chooses which people, characters, studios and works show for this work. */
 function BroadRelationshipEditor({
   id,
   choices,
@@ -26,7 +34,7 @@ function BroadRelationshipEditor({
   onSaved: () => void;
 }) {
   const { t } = useTranslation(),
-    dialog = useRef<HTMLDialogElement>(null),
+    toast = useToast(),
     gate = useRef(false),
     receipt = useRef({ key: '', id: '' });
   const [saved, setSaved] = useState<Decision | null>(null),
@@ -62,7 +70,6 @@ function BroadRelationshipEditor({
     }
   }
   useEffect(() => {
-    dialog.current?.showModal();
     void run(load);
   }, []);
   const options = kinds.flatMap(kind => {
@@ -74,6 +81,13 @@ function BroadRelationshipEditor({
   const changes = options.filter(
     c => saved?.hidden[c.kind].includes(c.id) !== draft?.[c.kind].includes(c.id),
   );
+  const guard = useDiscardGuard(changes.length > 0, onClose);
+  const toggle = ({ kind, id }: RelationChoice) =>
+    draft &&
+    setDraft({
+      ...draft,
+      [kind]: draft[kind].includes(id) ? draft[kind].filter(v => v !== id) : [...draft[kind], id].sort(),
+    });
   async function save() {
     if (!saved || !draft) return;
     const body = { revision: saved.revision, hidden: draft },
@@ -81,129 +95,118 @@ function BroadRelationshipEditor({
     if (receipt.current.key !== key) receipt.current = { key, id: crypto.randomUUID() };
     await api(base + '/relationship-decisions', { ...body, request_id: receipt.current.id });
     relationshipsChanged();
+    toast(t('changesSaved'));
     onSaved();
     onClose();
   }
   return (
-    <dialog
-      ref={dialog}
-      className="focus-tag-dialog relationship-editor"
-      aria-labelledby="relationship-heading"
-      onCancel={e => {
-        e.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
-      <h2 id="relationship-heading">{t('relationEdit')}</h2>
-      <p>{t('relationScope')}</p>
-      <button disabled={busy} onClick={onExact}>
-        {t('exactOpen')}
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">{t('loading')}</p>}
-      {!busy && error && <button onClick={() => void run(load)}>{t('relationReload')}</button>}
-      {draft && saved && (
-        <>
-          {review ? (
-            <>
-              <h3>{t('relationReview')}</h3>
-              <ul>
-                {changes.map(c => (
-                  <li key={c.kind + c.id}>
-                    {t(draft[c.kind].includes(c.id) ? 'relationHide' : 'relationRestore')} · {c.name}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <>
-              <div className="relationship-options">
-                {kinds.map(kind => (
-                  <section key={kind}>
-                    <h3>{t('relation_' + kind)}</h3>
-                    {options
-                      .filter(c => c.kind === kind)
-                      .map(c => (
-                        <button
-                          key={c.id}
-                          disabled={busy}
-                          aria-pressed={draft[kind].includes(c.id)}
-                          onClick={() =>
-                            setDraft({
-                              ...draft,
-                              [kind]: draft[kind].includes(c.id)
-                                ? draft[kind].filter(v => v !== c.id)
-                                : [...draft[kind], c.id].sort(),
-                            })
-                          }
-                        >
-                          <span>{c.name}</span>
-                          <small>
-                            {t(draft[kind].includes(c.id) ? 'relationHidden' : 'relationVisible')}
-                          </small>
-                        </button>
-                      ))}
-                  </section>
-                ))}
-              </div>
-              <details>
-                <summary>{t('relationHistory')}</summary>
-                {history.items.map(item => (
-                  <div className="relationship-history" key={item.revision}>
-                    <span>
-                      #{item.revision} · {new Date(item.created * 1000).toLocaleString()}
-                    </span>
-                    <button
-                      disabled={busy}
-                      onClick={() => {
-                        setDraft(item.before);
-                        setReview(false);
-                      }}
-                    >
-                      {t('relationUseBefore')}
-                    </button>
-                  </div>
-                ))}
-                {history.next !== null && (
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        const page = await api<History>(
-                          base + `/relationship-history?before=${history.next}`,
-                        );
-                        setHistory({ items: [...history.items, ...page.items], next: page.next });
-                      })
-                    }
-                  >
-                    {t('historyOlder')}
-                  </button>
-                )}
-              </details>
-            </>
-          )}
-        </>
-      )}
-      <footer>
-        <button disabled={busy} onClick={onClose}>
-          {t('cancel')}
-        </button>
-        {review ? (
+    <Drawer
+      title={t(review ? 'relationReview' : 'relationEdit')}
+      subtitle={review ? undefined : t('relationScope')}
+      locked={busy && !!saved}
+      onClose={guard.close}
+      footer={guard.footer(
+        review ? (
           <>
-            <button disabled={busy} onClick={() => setReview(false)}>
+            <Button disabled={busy} onClick={() => setReview(false)}>
               {t('back')}
-            </button>
-            <button className="primary" disabled={busy || !changes.length} onClick={() => void run(save)}>
+            </Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={!changes.length}
+              onClick={() => void run(save)}
+            >
               {t('relationSave')}
-            </button>
+            </Button>
           </>
         ) : (
-          <button disabled={busy || !changes.length} onClick={() => setReview(true)}>
-            {t('relationReview')}
-          </button>
-        )}
-      </footer>
-    </dialog>
+          <>
+            <Button variant="quiet" className="footer-start" disabled={busy} onClick={onExact}>
+              {t('exactOpen')}
+            </Button>
+            <Button onClick={guard.close}>{t('cancel')}</Button>
+            <Button variant="primary" disabled={busy || !changes.length} onClick={() => setReview(true)}>
+              {changes.length ? t('reviewCount', { count: changes.length }) : t('relationReview')}
+            </Button>
+          </>
+        ),
+      )}
+    >
+      {error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" disabled={busy} onClick={() => void run(load)}>
+              {t('relationReload')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
+      )}
+      {busy && !saved && <Skeleton className="skeleton-line" count={8} />}
+      {draft &&
+        saved &&
+        (review ? (
+          <ul className="change-rows">
+            {changes.map(c => (
+              <li key={c.kind + c.id}>
+                <span>
+                  <b>{t(draft[c.kind].includes(c.id) ? 'relationHide' : 'relationRestore')}</b> {c.name}
+                </span>
+                <small>{t('relation_' + c.kind)}</small>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            {kinds.map(kind => {
+              const rows = options.filter(c => c.kind === kind);
+              return (
+                rows.length > 0 && (
+                  <section className="drawer-group" key={kind}>
+                    <h3>{t('relation_' + kind)}</h3>
+                    <ul className="visibility-rows">
+                      {rows.map(c => {
+                        const hidden = draft[kind].includes(c.id);
+                        return (
+                          <li key={c.id} data-hidden={hidden || undefined}>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-pressed={hidden}
+                              aria-label={`${t('relationHide')}: ${c.name}`}
+                              onClick={() => toggle(c)}
+                            >
+                              <span>{c.name}</span>
+                              {hidden && <small>{t('relationHidden')}</small>}
+                              {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                )
+              );
+            })}
+            {!options.length && <p className="hint">{t('relationNone')}</p>}
+            <DecisionHistory
+              items={history.items}
+              more={history.next !== null}
+              busy={busy}
+              onUse={revision => setDraft(history.items.find(item => item.revision === revision)!.before)}
+              onMore={() =>
+                void run(async () => {
+                  const page = await api<History>(base + `/relationship-history?before=${history.next}`);
+                  setHistory({ items: [...history.items, ...page.items], next: page.next });
+                })
+              }
+            />
+          </>
+        ))}
+    </Drawer>
   );
 }
 

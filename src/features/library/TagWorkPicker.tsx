@@ -1,98 +1,79 @@
-import { useTagMembership, type TagMembershipBase } from './useTagMembership';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { emptyFilters, titleFor } from './library';
-import { useCollectionPage } from '../../core/useCollectionPage';
+import type { Work } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { Segmented } from '../../ui/Segmented';
+import { WorkPicker } from '../lists/WorkPicker';
+import { emptyFilters } from './library';
+import type { OwnTag } from './TagManager';
+import { useTagMembership } from './useTagMembership';
 
+/** The works of a tag, to take it off some, or the whole collection, to put it on more. */
 export function TagWorkPicker({
+  tag,
+  safe,
+  mode,
+  onMode,
   selected,
   onChange,
-  titleMode,
   disabled,
-  tag,
 }: {
+  tag: OwnTag;
+  safe: boolean;
+  mode: 'has' | 'all';
+  onMode: (mode: 'has' | 'all') => void;
   selected: string[];
   onChange: (ids: string[]) => void;
-  titleMode: 'display' | 'original';
   disabled: boolean;
-  tag?: TagMembershipBase;
 }) {
-  const { t, i18n } = useTranslation(),
-    [query, setQuery] = useState('');
-  const page = useCollectionPage(
-    { filters: emptyFilters, query, status: 'all', sort: 'title', titleMode, locale: i18n.language },
-    0,
-  );
-  const rows = page.data?.items || [],
-    chosen = new Set(selected),
-    membership = useTagMembership(
-      tag,
-      rows.map(w => w.id),
-    ),
-    members = new Set(membership.members);
+  const { t } = useTranslation();
+  const [shown, setShown] = useState<Work[]>([]);
+  const membership = useTagMembership(tag, mode === 'all' ? shown.map(work => work.id) : []);
+  const members = new Set(membership.members);
+  const open = shown.filter(work => mode === 'has' || !members.has(work.id));
+  const all = open.length > 0 && open.every(work => selected.includes(work.id));
   return (
-    <section>
-      <label>
-        {t('findWorks')}
-        <input type="search" value={query} disabled={disabled} onChange={e => setQuery(e.target.value)} />
-      </label>
-      <p>{t('selectedTagWorks', { count: selected.length })}</p>
-      <div className="inline">
-        <button
-          type="button"
-          disabled={disabled || page.loading || !!page.error}
-          onClick={() => onChange([...new Set([...selected, ...rows.map(w => w.id)])])}
+    <>
+      <div className="tag-works-bar">
+        <Segmented
+          label={t('tagWhichWorks')}
+          value={mode}
+          onChange={onMode}
+          options={[
+            { value: 'has', label: t('tagWorksHas', { count: tag.work_count }) },
+            { value: 'all', label: t('tagWorksAll') },
+          ]}
+        />
+        <Button
+          size="s"
+          variant="quiet"
+          disabled={disabled || !open.length}
+          onClick={() => {
+            const ids = open.map(work => work.id);
+            onChange(all ? selected.filter(id => !ids.includes(id)) : [...new Set([...selected, ...ids])]);
+          }}
         >
-          {t('tagSelectPage')}
-        </button>
-        <button type="button" disabled={disabled} onClick={() => onChange([])}>
-          {t('tagSelectNone')}
-        </button>
+          {t(all ? 'tagSelectNone' : 'tagSelectShown')}
+        </Button>
       </div>
-      {membership.error && <p role="alert">{membership.error}</p>}
-      {page.loading && <p role="status">{t('loading')}</p>}
-      {page.error && (
-        <div role="alert">
-          <p>{page.error}</p>
-          <button type="button" disabled={disabled} onClick={page.reload}>
-            {t('retry')}
-          </button>
-        </div>
-      )}
-      <div className="custom-tag-works">
-        {rows.map(w => (
-          <button
-            type="button"
-            disabled={disabled}
-            key={w.id}
-            aria-pressed={chosen.has(w.id)}
-            onClick={() =>
-              onChange(chosen.has(w.id) ? selected.filter(id => id !== w.id) : [...selected, w.id])
-            }
-          >
-            {titleFor(w, titleMode)}
-            {!membership.loading && !membership.error && members.has(w.id) ? ' ✓' : ''}
-          </button>
-        ))}
-      </div>
-      {!page.loading && !page.error && rows.length === 0 && <p>{t('noResults')}</p>}
-      <nav className="inline" aria-label={t('collectionPages')}>
-        <button
-          type="button"
-          disabled={disabled || page.loading || page.pageIndex === 0}
-          onClick={page.previous}
-        >
-          {t('previousPage')}
-        </button>
-        <span>{page.pageIndex + 1}</span>
-        <button
-          type="button"
-          disabled={disabled || page.loading || !!page.error || !page.data?.next}
-          onClick={page.next}
-        >
-          {t('nextPage')}
-        </button>
-      </nav>
-    </section>
+      {membership.error && <Notice tone="danger">{membership.error}</Notice>}
+      <WorkPicker
+        key={mode}
+        safe={safe}
+        disabled={disabled}
+        generation={tag.revision}
+        filters={mode === 'has' ? { ...emptyFilters, tags: ['custom:' + tag.id] } : emptyFilters}
+        empty={mode === 'has' ? t('tagNoWorks') : undefined}
+        marks={work => (mode === 'all' && members.has(work.id) ? t('tagAlready') : undefined)}
+        picked={work => selected.includes(work.id)}
+        onPick={work =>
+          onChange(
+            selected.includes(work.id) ? selected.filter(id => id !== work.id) : [...selected, work.id],
+          )
+        }
+        onShown={setShown}
+      />
+    </>
   );
 }
