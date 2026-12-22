@@ -112,6 +112,11 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,job_id TEXT NOT NULL,code TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,role TEXT NOT NULL,created INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0);
     ")?;
+    // "Which resource has this file?" is asked for every file of a scan. An index changes no stored row and older
+    // releases keep it up to date, so it needs no schema version, which would lock them out of the catalog.
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS resource_files_file ON resource_files(file_id,resource_id);",
+    )?;
     let has_aliases: bool = tx
         .prepare("PRAGMA table_info(works)")?
         .query_map([], |r| r.get::<_, String>(1))?
@@ -245,6 +250,10 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     tx.execute("INSERT INTO settings(key,value) VALUES('schema_version',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[SCHEMA_VERSION.to_string()])?;
     tx.commit()?;
     c.pragma_update(None, "foreign_keys", true)?;
+    // The default page cache of 2 MB holds a fraction of a large catalog, and a scan or match reads all of it again
+    // and again. Preparing a statement on a table with triggers costs more than running it, so many are kept.
+    c.pragma_update(None, "cache_size", -16 * 1024)?;
+    c.set_prepared_statement_cache_capacity(128);
     c.execute("UPDATE jobs SET state='interrupted',message='Core restarted. Resume when ready.' WHERE state IN ('queued','running','pausing','cancelling')", [])?;
     c.execute("UPDATE frontier SET state='pending' WHERE state='running'", [])?;
     let db = Db::new(c, path);
@@ -293,10 +302,8 @@ pub fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 pub fn event(c: &Connection, job: &str, code: &str, payload: &serde_json::Value) -> rusqlite::Result<()> {
-    c.execute(
-        "INSERT INTO events(job_id,code,payload,created) VALUES(?1,?2,?3,?4)",
-        params![job, code, payload.to_string(), now()],
-    )?;
+    c.prepare_cached("INSERT INTO events(job_id,code,payload,created) VALUES(?1,?2,?3,?4)")?
+        .execute(params![job, code, payload.to_string(), now()])?;
     Ok(())
 }
 pub mod anyhow_result {
