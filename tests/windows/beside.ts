@@ -4,7 +4,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { chromium, expect, type Page } from '@playwright/test';
 
 const [released, trial, out] = process.argv.slice(2);
@@ -32,11 +32,12 @@ function program(folder: string) {
 }
 /** Start the app as from its shortcut, and look into its window. */
 async function start(exe: string, port: number) {
-  const app = spawn(exe, [], {
-    detached: true,
-    stdio: 'ignore',
-    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
-  });
+  // The policy, because WebView2 ignores the environment variable in an elevated session, which a runner is.
+  execFileSync('reg', [
+    ...['add', 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'],
+    ...['/v', basename(exe), '/d', `--remote-debugging-port=${port}`, '/f'],
+  ]);
+  const app = spawn(exe, [], { detached: true, stdio: 'ignore' });
   app.unref();
   for (let i = 0; ; i++) {
     try {
