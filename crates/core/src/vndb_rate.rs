@@ -2,7 +2,12 @@
 //!
 //! VNDB allows 200 requests in five minutes. Background work spreads its requests out and leaves a part of them for
 //! people: a page someone is waiting for goes ahead at once.
-use std::{collections::VecDeque, future::Future, sync::Mutex, time::Duration};
+use std::{
+    collections::VecDeque,
+    future::Future,
+    sync::{Mutex, MutexGuard},
+    time::Duration,
+};
 use tokio::time::Instant;
 
 const WINDOW: Duration = Duration::from_secs(300);
@@ -27,7 +32,21 @@ struct Budget {
     /// Requests of people that wait for their turn.
     people: usize,
 }
-static BUDGET: Mutex<Budget> = Mutex::new(Budget::new());
+struct Gate {
+    budget: Mutex<Budget>,
+    /// Background work queues here and goes in the order it came. Otherwise a long download, which asks again as soon
+    /// as it has been served, could keep matching waiting until it is done.
+    background: tokio::sync::Mutex<()>,
+}
+static GATE: Gate = Gate::new();
+impl Gate {
+    const fn new() -> Self {
+        Self { budget: Mutex::new(Budget::new()), background: tokio::sync::Mutex::const_new(()) }
+    }
+    fn budget(&self) -> MutexGuard<'_, Budget> {
+        self.budget.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 impl Budget {
     const fn new() -> Self {
         Self { sent: VecDeque::new(), people: 0 }
@@ -53,24 +72,25 @@ impl Budget {
     }
 }
 /// Counts a waiting person, also when the request is given up.
-struct Waiting<'a>(&'a Mutex<Budget>);
+struct Waiting<'a>(&'a Gate);
 impl<'a> Waiting<'a> {
-    fn new(budget: &'a Mutex<Budget>) -> Self {
-        budget.lock().unwrap_or_else(|e| e.into_inner()).people += 1;
-        Self(budget)
+    fn new(gate: &'a Gate) -> Self {
+        gate.budget().people += 1;
+        Self(gate)
     }
 }
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).people -= 1;
+        self.0.budget().people -= 1;
     }
 }
-async fn acquire(budget: &Mutex<Budget>, spacing: Duration) -> Instant {
+async fn acquire(gate: &Gate, spacing: Duration) -> Instant {
     let person = asked_for();
-    let _waiting = person.then(|| Waiting::new(budget));
+    let _waiting = person.then(|| Waiting::new(gate));
+    let _queued = if person { None } else { Some(gate.background.lock().await) };
     loop {
         let now = Instant::now();
-        let turn = budget.lock().unwrap_or_else(|e| e.into_inner()).take(now, spacing, person);
+        let turn = gate.budget().take(now, spacing, person);
         match turn {
             Ok(()) => return now,
             Err(next) => tokio::time::sleep_until(next).await,
@@ -80,28 +100,31 @@ async fn acquire(budget: &Mutex<Budget>, spacing: Duration) -> Instant {
 pub(crate) async fn wait(spacing: Duration) {
     // Provider fixtures explicitly use zero spacing; they do not consume the live budget.
     if !spacing.is_zero() {
-        acquire(&BUDGET, spacing).await;
+        acquire(&GATE, spacing).await;
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
     const SPACING: Duration = Duration::from_millis(1600);
 
     #[tokio::test(start_paused = true)]
     async fn background_requests_share_spacing_and_leave_no_trace_when_given_up() {
-        let budget = Arc::new(Mutex::new(Budget::new()));
-        let start = acquire(&budget, SPACING).await;
-        let waiting = budget.clone();
+        let gate = Arc::new(Gate::new());
+        let start = acquire(&gate, SPACING).await;
+        let waiting = gate.clone();
         let given_up = tokio::spawn(async move { for_someone(acquire(&waiting, SPACING)).await });
         given_up.abort();
         let _ = given_up.await;
-        assert_eq!(budget.lock().unwrap().people, 0);
+        assert_eq!(gate.budget().people, 0);
         let tasks: Vec<_> = (0..3)
             .map(|_| {
-                let budget = budget.clone();
-                tokio::spawn(async move { acquire(&budget, SPACING).await })
+                let gate = gate.clone();
+                tokio::spawn(async move { acquire(&gate, SPACING).await })
             })
             .collect();
         let mut starts = vec![start];
@@ -111,10 +134,36 @@ mod tests {
         starts.sort();
         assert!(starts.windows(2).all(|two| two[1] - two[0] >= SPACING));
     }
+    // On the runtime Core uses, where whoever is woken last runs first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn matching_takes_turns_with_a_long_download() {
+        const SHORT: Duration = Duration::from_millis(10);
+        let gate = Arc::new(Gate::new());
+        let served = Arc::new(AtomicUsize::new(0));
+        let (downloads, count) = (gate.clone(), served.clone());
+        let download = tokio::spawn(async move {
+            loop {
+                acquire(&downloads, SHORT).await;
+                count.fetch_add(1, Ordering::SeqCst);
+                // The answer, after which it asks for the next one.
+                tokio::time::sleep(SHORT / 5).await;
+            }
+        });
+        let mine = gate.clone();
+        let matching = tokio::spawn(async move {
+            for _ in 0..30 {
+                acquire(&mine, SHORT).await;
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(20), matching).await.expect("never got a turn").unwrap();
+        download.abort();
+        let served = served.load(Ordering::SeqCst);
+        assert!(served <= 32, "the download went {served} times in 30 turns");
+    }
     #[tokio::test(start_paused = true)]
     async fn a_page_someone_waits_for_goes_ahead_of_a_long_download() {
-        let budget = Arc::new(Mutex::new(Budget::new()));
-        let downloads = budget.clone();
+        let gate = Arc::new(Gate::new());
+        let downloads = gate.clone();
         let download = tokio::spawn(async move {
             let start = Instant::now();
             for _ in 0..400 {
@@ -127,7 +176,7 @@ mod tests {
         let start = Instant::now();
         for_someone(async {
             for _ in 0..5 {
-                acquire(&budget, SPACING).await;
+                acquire(&gate, SPACING).await;
             }
         })
         .await;
@@ -137,7 +186,7 @@ mod tests {
         let start = Instant::now();
         for_someone(async {
             for _ in 0..380 {
-                acquire(&budget, SPACING).await;
+                acquire(&gate, SPACING).await;
             }
         })
         .await;
