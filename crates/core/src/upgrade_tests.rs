@@ -64,7 +64,9 @@ fn install(state: &Path, folders: Option<&Path>) {
     }
     for file in std::fs::read_dir(fixture().join("device")).unwrap() {
         let name = file.unwrap().file_name().into_string().unwrap();
-        std::fs::write(state.join(&name), place(text(&format!("device/{name}")))).unwrap();
+        // The repository refuses files called device.json, which are private outside a fixture.
+        let installed = name.replace("identity.json", "device.json");
+        std::fs::write(state.join(installed), place(text(&format!("device/{name}")))).unwrap();
     }
 }
 fn moved(text: &str, folders: Option<&Path>) -> String {

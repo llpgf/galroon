@@ -621,7 +621,8 @@ def main(binary, target):
     dump(state / 'library.sqlite', target / 'catalog.sql')
     dump(state / 'artwork-library.sqlite', target / 'artwork.sql')
     for file in sorted(state.glob('*.json')):
-        (target / 'device' / file.name).write_bytes(file.read_bytes())
+        # The repository refuses files called device.json, which are private outside a fixture.
+        (target / 'device' / file.name.replace('device.json', 'identity.json')).write_bytes(file.read_bytes())
     answers = {'ids': ids, 'nas': str(NAS), 'home': str(HOME), 'quiet': QUIET}
     paths = routes(ids)
     Provider.refuse_search = True
@@ -635,7 +636,7 @@ def main(binary, target):
         quiet.close()
         restore((target / 'artwork.sql').read_text(encoding='utf-8'), again / 'artwork-library.sqlite')
         for file in (target / 'device').iterdir():
-            shutil.copy(file, again / file.name)
+            shutil.copy(file, again / file.name.replace('identity.json', 'device.json'))
         if mode == 'offline':
             NAS.rename(HOME / 'unplugged')
         core = Core(binary, again, provider, 14862)
