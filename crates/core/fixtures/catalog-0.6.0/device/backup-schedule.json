@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "enabled": true,
+  "destination": "/tmp/galroon-upgrade-fixture/backups",
+  "frequency": "weekly",
+  "minute_utc": 1110,
+  "weekday": 6,
+  "keep": 5,
+  "mode": "portable",
+  "artwork": true,
+  "last_started": null,
+  "last_success": null,
+  "last_error": null,
+  "last_path": null
+}

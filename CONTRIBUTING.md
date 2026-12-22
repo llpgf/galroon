@@ -18,6 +18,10 @@ Frontend code lives under `src/`, Core logic under `crates/core/src/`, and nativ
 
 `npm run format` formats everything: Rust with rustfmt (`rustfmt.toml`), TypeScript, CSS and JSON with Biome (`biome.json`). CI rejects unformatted files. The one-time reformat is listed in `.git-blame-ignore-revs`; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so blame skips it.
 
+## Upgrades from released versions
+
+`crates/core/fixtures/catalog-0.6.0` is a small fictional collection made by the released 0.6.0 Core itself, with that Core's answers on the main read routes. `upgrade_tests.rs` opens it as an old installation: every stored row must survive, every screen must answer the same, and an upgrade that fails or crashes part-way must leave the old catalog usable. A schema change needs no new test; if a start is meant to change a stored row, add that change to `INTENDED`. After a release, run `crates/core/fixtures/make_catalog.py` (its header says how) and point `fixture()` at the new folder.
+
 ## Preparing changes
 
 Run `python scripts/check_repository.py` to check the upload candidate, local document links and Tauri resource paths. Review `git status --short` and the actual staged diff before committing. The checker uses tracked and non-ignored paths; it does not stage files, publish anything or guarantee that every possible secret can be detected.

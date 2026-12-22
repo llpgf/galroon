@@ -58,6 +58,8 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
         std::fs::create_dir_all(parent)?;
     }
     let mut c = Connection::open(path)?;
+    #[cfg(test)]
+    crate::upgrade_tests::arm(&c);
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version > SCHEMA_VERSION {
         return Err(
@@ -78,10 +80,14 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
         crate::plans::validate_chain(&folder)?;
         std::fs::create_dir_all(&folder)?;
         let snapshot = folder.join(format!("schema-{version}-{}-{}.sqlite", now(), id()));
-        c.backup(rusqlite::MAIN_DB, &snapshot, None)?;
-        let saved = Connection::open(&snapshot)?;
+        // It gets its name once it is complete, so a copy cut short by a crash or a full disk never passes for one.
+        let partial = folder.join(PARTIAL_BACKUP);
+        remove_partial_backup(&partial)?;
+        c.backup(rusqlite::MAIN_DB, &partial, None)?;
+        let saved = Connection::open(&partial)?;
         crate::backup::clean_credentials(&saved)?;
-        drop(saved);
+        saved.close().map_err(|(_, e)| e)?;
+        std::fs::rename(&partial, &snapshot)?;
         prune_migration_backups(&folder, KEEP_MIGRATION_BACKUPS);
     }
     c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000;")?;
@@ -244,6 +250,18 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     let db = Db::new(c, path);
     db.collection.watch(&db.lock_or_recover())?;
     Ok(db)
+}
+const PARTIAL_BACKUP: &str = "incomplete.partial";
+fn remove_partial_backup(path: &Path) -> std::io::Result<()> {
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        match std::fs::remove_file(name) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 /// Pre-migration snapshots kept per collection. Each upgrade adds one full copy of the catalog.
 const KEEP_MIGRATION_BACKUPS: usize = 5;

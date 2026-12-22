@@ -90,6 +90,8 @@ mod timeline;
 pub mod translation;
 pub mod undo;
 pub mod updates;
+#[cfg(test)]
+mod upgrade_tests;
 mod vndb_rate;
 pub mod vndb_sync;
 pub mod watching;

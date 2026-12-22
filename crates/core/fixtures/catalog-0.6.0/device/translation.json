@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provider": "openai",
+  "base_url": "http://127.0.0.1:9/v1/",
+  "model": "fixture-model",
+  "target_language": "zh-TW",
+  "system_prompt": "",
+  "keep_original_names": true,
+  "credential_id": null
+}
