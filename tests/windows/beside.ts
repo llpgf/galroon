@@ -30,6 +30,28 @@ function program(folder: string) {
   if (!name) throw new Error(`No program in ${folder}: ${readdirSync(folder)}`);
   return join(folder, name);
 }
+/** Keep a file, or the first one in a folder, open the way a program that is using it does. */
+async function hold(path: string) {
+  const file = statSync(path).isDirectory()
+    ? join(
+        path,
+        readdirSync(path, { recursive: true, withFileTypes: true })
+          .filter(e => e.isFile())
+          .map(e => join(e.parentPath, e.name).slice(path.length + 1))
+          .sort()[0],
+      )
+    : path;
+  const script = `$f=[IO.File]::Open('${file.replace(/'/g, "''")}','Open','Read','None'); 'held'; Start-Sleep 300; $f.Close()`;
+  const holder = spawn('powershell', ['-NoProfile', '-Command', script], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise<void>((done, fail) => {
+    holder.stdout.on('data', () => done());
+    holder.on('exit', () => fail(new Error(`Could not hold ${file}`)));
+  });
+  holder.removeAllListeners('exit');
+  return holder;
+}
 /** Start the app as from its shortcut, and look into its window. */
 async function start(exe: string, port: number) {
   // The policy, because WebView2 ignores the environment variable in an elevated session, which a runner is.
@@ -269,12 +291,28 @@ await shot(page, 'windows-5-sample-work');
 await go('#/organize');
 await page.getByRole('tab', { name: /^待歸檔/ }).click();
 await page.locator('.file-group').first().waitFor();
+await expect(page.locator('.trial-files')).toHaveCount(0);
 const filed = join(sampleRoot.path, '..', 'Filed');
 mkdirSync(filed, { recursive: true });
+const waiting = page.locator('.file-row');
+const inList = await waiting.count();
 await page.getByRole('checkbox', { name: '全部選取' }).click();
 await page.locator('.file-row').first().getByRole('checkbox').check();
 await page.locator('.file-destination input').fill(filed);
+const chosen = (await waiting.first().locator('.file-name strong').getAttribute('title'))!;
+const held = await hold(join(sampleRoot.path, chosen));
 await page.locator('.file-dock .btn-primary').click();
+await expect(page.locator('.file-report')).toContainText('正被其他程式使用', { timeout: 60_000 });
+await shot(page, 'windows-5b-in-use');
+await expect(waiting).toHaveCount(inList);
+expect(
+  readdirSync(filed)
+    .flatMap(name => readdirSync(join(filed, name), { recursive: true }))
+    .filter(f => /\.\w+$/.test(String(f))),
+).toEqual([]);
+held.kill();
+await new Promise(r => setTimeout(r, 1000));
+await page.getByRole('button', { name: '再試一次' }).click();
 await expect(page.locator('.file-report')).toContainText('已歸檔 1 項', { timeout: 60_000 });
 expect(readdirSync(filed).length).toBe(1);
 await shot(page, 'windows-6-sample-filed');
@@ -305,6 +343,8 @@ await expect(page.locator('.file-report')).toContainText('測試版只會更動�
   timeout: 60_000,
 });
 await shot(page, 'windows-8-copy-refused');
+await expect(page.locator('.file-row')).toHaveCount(4);
+await expect(page.getByRole('button', { name: /復原上一批/ })).toHaveCount(0);
 expect(readdirSync(elsewhere)).toEqual([]);
 const history = await api(session, '/backups');
 for (const { id } of (history.items ?? history) as { id: string }[]) {

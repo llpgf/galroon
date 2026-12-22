@@ -25,23 +25,23 @@ pub struct Item {
     pub retained: Option<String>,
 }
 pub fn hash(p: &Path) -> R<(u64, String)> {
-    let before = fs::symlink_metadata(p).map_err(|e| e.to_string())?;
+    let before = fs::symlink_metadata(p).map_err(|e| crate::say::file_error(p, &e))?;
     if !before.is_file() || scan::link(&before) {
         return Err("Not a regular file".into());
     }
-    let mut f = fs::File::open(p).map_err(|e| e.to_string())?;
+    let mut f = fs::File::open(p).map_err(|e| crate::say::file_error(p, &e))?;
     let mut h = Sha256::new();
     let mut buf = vec![0; 1024 * 1024];
     let mut bytes = 0;
     loop {
-        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        let n = f.read(&mut buf).map_err(|e| crate::say::file_error(p, &e))?;
         if n == 0 {
             break;
         }
         h.update(&buf[..n]);
         bytes += n as u64;
     }
-    let after = f.metadata().map_err(|e| e.to_string())?;
+    let after = f.metadata().map_err(|e| crate::say::file_error(p, &e))?;
     if before.len() != after.len() || bytes != before.len() || before.modified().ok() != after.modified().ok()
     {
         return Err(crate::say::SOURCE_CHANGED.into());
@@ -119,6 +119,11 @@ pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
     crate::trial::files([a, b])?;
     publish(a, b)
 }
+fn move_error(a: &Path, b: &Path, error: &std::io::Error) -> String {
+    crate::say::file_reason(a, error).unwrap_or_else(|| {
+        crate::say::MOVE_FAILED.with(&[("from", &a.display()), ("to", &b.display()), ("reason", error)])
+    })
+}
 /// The move itself. For files Galroon has just written, wherever the person asked for them.
 pub(crate) fn publish(a: &Path, b: &Path) -> R<()> {
     validate_chain(a)?;
@@ -151,11 +156,7 @@ pub(crate) fn publish(a: &Path, b: &Path) -> R<()> {
             }
             let error = std::io::Error::last_os_error();
             if attempt == 5 || !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
-                return Err(crate::say::MOVE_FAILED.with(&[
-                    ("from", &a.display()),
-                    ("to", &b.display()),
-                    ("reason", &error),
-                ]));
+                return Err(move_error(a, b, &error));
             }
             std::thread::sleep(std::time::Duration::from_millis(100 * (attempt + 1)));
         }
@@ -179,11 +180,7 @@ pub(crate) fn publish(a: &Path, b: &Path) -> R<()> {
             if error.kind() == std::io::ErrorKind::AlreadyExists {
                 return Err(crate::say::DESTINATION_EXISTS.into());
             }
-            return Err(crate::say::MOVE_FAILED.with(&[
-                ("from", &a.display()),
-                ("to", &b.display()),
-                ("reason", &error),
-            ]));
+            return Err(move_error(a, b, &error));
         }
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]

@@ -80,6 +80,8 @@ art.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 art.close();
 
 core = await DemoCore.start(state, env);
+const { library: named } = await core.api<{ library: { revision: number } }>('/context');
+await core.api('/context', { name: '示範收藏', revision: named.revision });
 const { path } = await core.api<{ path: string }>('/backups', { destination: work, mode: 'portable' });
 await core.stop();
 await vndb.stop();

@@ -19,7 +19,8 @@ artifact `galroon-test-windows`. It is not signed, so Windows asks before runnin
 A test build is one compiled with `GALROON_TRIAL` set, so no missing setting can turn its limits off
 (`crates/core/src/trial.rs`). It:
 
-- moves, copies and removes files only inside its sample collection;
+- moves and removes files only inside its sample collection. Copying writes new files where someone chooses, and never
+  replaces one;
 - does not change lists on VNDB or Bangumi;
 - makes no scheduled backups, whose clean-up would remove older backups of the same collection, because a copied
   collection has the identity of the original;

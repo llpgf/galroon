@@ -11,7 +11,9 @@ pub fn candidates(c: &Connection, limit: usize) -> R<Value> {
         .map_err(|e| e.to_string())?;
     let (items, more) =
         page(c, managed.as_deref().unwrap_or(""), limit).map_err(|e: rusqlite::Error| e.to_string())?;
-    Ok(json!({"managed_root":managed,"items":items,"more":more,"unfinished":unfinished(c).map_err(|e| e.to_string())?}))
+    Ok(
+        json!({"managed_root":managed,"items":items,"more":more,"unfinished":unfinished(c).map_err(|e| e.to_string())?}),
+    )
 }
 /// Moves that were cut short with some files already in the new place. Each has to be finished before its
 /// resource can be filed again.

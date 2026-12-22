@@ -98,7 +98,6 @@ async fn a_test_build_changes_its_sample_and_nothing_else() {
     let state: String = one(&db, "SELECT state FROM plans WHERE kind=?1", "quarantine");
     assert_eq!(state, "approved", "A refused plan has not started");
     let resource = one(&db, "SELECT id FROM resources WHERE root_id=?1", "nas");
-    assert_eq!(acquire::create(&db, &resource, aside.to_str().unwrap(), false).unwrap_err(), refused);
     assert_eq!(
         plans::no_replace_move(&nas.join("Game/data.zip"), &sample.join("library/taken.zip")).unwrap_err(),
         refused
@@ -114,13 +113,26 @@ async fn a_test_build_changes_its_sample_and_nothing_else() {
     assert_eq!((picture(&nas), picture(&backups)), before);
     assert_eq!(fs::read_dir(&aside).unwrap().count(), 0);
 
+    // Copying only adds files where the person asks for them.
+    let job = acquire::create(&db, &resource, aside.to_str().unwrap(), false).unwrap();
+    acquire::run(db.clone(), job.clone(), None);
+    assert_eq!(one(&db, "SELECT state FROM jobs WHERE id=?1", &job), "completed");
+    assert_eq!(
+        fs::read_dir(&aside)
+            .unwrap()
+            .filter(|e| !e.as_ref().unwrap().file_name().to_string_lossy().starts_with('.'))
+            .count(),
+        1
+    );
+    assert_eq!((picture(&nas), picture(&backups)), before);
+
     // The sample is there to be changed.
     set_aside(&db, "sample", &sample.join("aside")).unwrap();
     assert!(!sample.join("library/Game/copy.zip").exists());
     assert_eq!((picture(&nas), picture(&backups)), before);
 
     let (_, context) = ask(&app, "GET", "/context", json!({})).await;
-    assert_eq!(context["trial"]["sample"], json!(sample));
+    assert_eq!(context["trial"]["sample"], json!(sample.canonicalize().unwrap()));
     assert!(trial::account().is_err());
     assert_eq!(trial::name("Galroon.VNDB"), "Galroon.VNDB.Test");
 }

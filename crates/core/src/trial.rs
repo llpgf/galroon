@@ -3,7 +3,8 @@
 //!
 //! It is chosen when the program is built (`GALROON_TRIAL=<label>`), so a missing setting cannot turn the protection
 //! off. In a test build:
-//! - files and folders may be moved, copied or removed inside the sample collection only;
+//! - files and folders may be moved or removed inside the sample collection only. Copying to a folder the person
+//!   chooses writes new files and never replaces one, so that works everywhere;
 //! - lists on VNDB and Bangumi are read, never changed;
 //! - scheduled backups are off, because their clean-up removes older backups of the same collection, and a copied
 //!   collection is the same collection;
