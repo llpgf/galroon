@@ -250,7 +250,8 @@ async fn real_tls_permissions_and_both_listeners_drain() {
         .no_proxy()
         .tls_built_in_root_certs(false)
         .add_root_certificate(reqwest::Certificate::from_der(&tls.cert_der).unwrap())
-        .timeout(Duration::from_secs(3))
+        // Not a measure of speed: an unoptimised Core beside every other test can be slow to answer.
+        .timeout(Duration::from_secs(20))
         .build()
         .unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel();
