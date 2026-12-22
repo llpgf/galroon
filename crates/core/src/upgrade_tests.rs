@@ -71,7 +71,10 @@ fn install(state: &Path, folders: Option<&Path>) {
 }
 fn moved(text: &str, folders: Option<&Path>) -> String {
     let home = answers()["home"].as_str().unwrap().to_owned();
+    // A device identity belongs to one operating system, and Core refuses one from another.
+    let here = format!("\"platform\":\"{}\"", std::env::consts::OS);
     text.replace(&home, folders.map_or("/absent-galroon-fixture", |f| f.to_str().unwrap()))
+        .replace("\"platform\":\"linux\"", &here)
 }
 fn version(file: &Path) -> i64 {
     Connection::open(file).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
