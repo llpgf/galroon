@@ -473,6 +473,8 @@ async fn ask(app: &App, name: &str, path: &str) -> Value {
 /// Values that say when or where an answer was made, not what the collection holds.
 /// Each is a route (or the start of its name) and a field.
 const MOMENTARY: &[(&str, &str)] = &[
+    // The release number itself.
+    ("context[0].core", "version"),
     ("context", "instance_id"),
     ("devices", "last_used"),
     ("backup schedule", "next_run"),
