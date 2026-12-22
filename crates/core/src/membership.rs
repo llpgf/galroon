@@ -425,7 +425,7 @@ pub(crate) fn preview_page(c: &Connection, rid: &str, q: &PreviewPageRequest) ->
     if q.digest.as_ref().is_some_and(|d| Some(d.as_str()) != full["digest"].as_str()) {
         return Err(crate::say::GROUPING_PREVIEW_CHANGED.into());
     }
-    if q.offset >= total || q.offset % 60 != 0 {
+    if q.offset >= total || !q.offset.is_multiple_of(60) {
         return Err("Invalid preview page offset".into());
     }
     let locale: icu_locale_core::Locale = "en".parse().unwrap();

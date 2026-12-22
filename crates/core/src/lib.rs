@@ -1,3 +1,13 @@
+/// A pattern compiled once, however often the line runs.
+macro_rules! re {
+    ($pattern:literal) => {{
+        static PATTERN: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new($pattern).unwrap());
+        &*PATTERN
+    }};
+}
+pub(crate) use re;
+
 pub mod access;
 pub mod acquire;
 mod acquire_issues;
@@ -256,6 +266,7 @@ pub fn initialize_with_device(
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(dir.join("core.lock"))
@@ -520,6 +531,9 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         ))
         .layer(axum::middleware::from_fn_with_state(app.clone(), access::guard))
         .layer(axum::middleware::from_fn(diagnostics::requests))
+        .layer(axum::middleware::from_fn(|request, next: axum::middleware::Next| {
+            vndb_rate::for_someone(next.run(request))
+        }))
         .layer(
             CorsLayer::new()
                 .allow_credentials(true)
@@ -760,7 +774,7 @@ async fn control_job(
 }
 async fn resources(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;
-    read_blocking(&a, move |c| Ok(Json(json!(resource_catalog::rows(&c, None)?)))).await
+    read_blocking(&a, move |c| Ok(Json(json!(resource_catalog::rows(c, None)?)))).await
 }
 async fn create_work(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     auth(&a, &h)?;
@@ -1099,7 +1113,7 @@ async fn split_preview(State(a): State<App>, h: HeaderMap, Path(id): Path<String
     if access::authenticate(&a, &h)?.role == "web" {
         return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
-    read_blocking(&a, move |c| Ok(Json(split_private::preview(&c, &id)?))).await
+    read_blocking(&a, move |c| Ok(Json(split_private::preview(c, &id)?))).await
 }
 async fn split_work(
     State(a): State<App>,
@@ -1346,7 +1360,7 @@ async fn archive_capabilities(State(a): State<App>, h: HeaderMap) -> Result<Valu
 
 async fn watch_status(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Value> {
     auth(&a, &h)?;
-    read_blocking(&a, move |c| Ok(Json(watching::status(&c, &id)?))).await
+    read_blocking(&a, move |c| Ok(Json(watching::status(c, &id)?))).await
 }
 async fn configure_watch(
     State(a): State<App>,

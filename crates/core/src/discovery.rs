@@ -46,7 +46,7 @@ fn date_filter(value: &str) -> Result<Value, String> {
         let day = parts[2].parse::<u32>().unwrap_or(0);
         let days = match month.unwrap() {
             2 => {
-                if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
+                if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) {
                     29
                 } else {
                     28
@@ -356,7 +356,7 @@ pub async fn search(
         }
     }
     for batch in membership_batches(pending) {
-        let mut gate = exploration::PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+        let _turn = exploration::turn().await;
         let mut missing = Vec::new();
         for item in batch {
             let keep = exploration::cached(&a, &item.1)?
@@ -373,7 +373,7 @@ pub async fn search(
         if missing.is_empty() {
             continue;
         }
-        let response = exploration::query("vn", batch_request(&missing), &mut gate).await?;
+        let response = exploration::query("vn", batch_request(&missing)).await?;
         let found = batch_verdicts(&missing, &response)?;
         for (id, key, _) in missing {
             let keep = found.contains(&id);
@@ -445,11 +445,11 @@ async fn raw_search(
     if let Some(v) = previous.as_ref().filter(|v| fresh(v)) {
         return effective(&a, &input.target, v.clone(), input.spoilers);
     }
-    let mut gate = exploration::PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+    let _turn = exploration::turn().await;
     if let Some(v) = exploration::cached(&a, &key)?.filter(fresh) {
         return effective(&a, &input.target, v, input.spoilers);
     }
-    match exploration::query(endpoint, body, &mut gate).await {
+    match exploration::query(endpoint, body).await {
         Ok(mut result) => {
             if !result["results"].is_array() {
                 return Err(ApiError("Invalid VNDB search response".into()));

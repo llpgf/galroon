@@ -1,5 +1,4 @@
 //! Bounded candidate retrieval and explainable ranking. Never binds a resource.
-use regex::Regex;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -9,8 +8,8 @@ use std::{
 use unicode_normalization::UnicodeNormalization;
 pub const ALGORITHM_VERSION: i64 = 16;
 
-fn replace(text: &str, pattern: &str, with: &str) -> String {
-    Regex::new(pattern).unwrap().replace_all(text, with).into_owned()
+fn replace(text: &str, pattern: &regex::Regex, with: &str) -> String {
+    pattern.replace_all(text, with).into_owned()
 }
 pub fn normalized(text: &str) -> String {
     text.nfkc()
@@ -31,8 +30,8 @@ fn useful(text: &str) -> bool {
     let n = normalized(text);
     !n.is_empty()
         && !n.chars().all(|c| c.is_ascii_digit())
-        && !Regex::new(r"(?i)^(?:rj|vj|dmm)\d+$").unwrap().is_match(&n)
-        && !Regex::new(r"^[A-Z]{2,5}[0-9]{3,6}$").unwrap().is_match(text)
+        && !crate::re!(r"(?i)^(?:rj|vj|dmm)\d+$").is_match(&n)
+        && !crate::re!(r"^[A-Z]{2,5}[0-9]{3,6}$").is_match(text)
         && ![
             "files",
             "game",
@@ -80,9 +79,7 @@ fn useful(text: &str) -> bool {
             "バイノーラルドラマ",
         ]
         .contains(&n.as_str())
-        && !Regex::new(r"^(?:\d+[. _-]*)?(?:(?:バイノーラル|ボイス|音声)ドラマ|主題歌音源)$")
-            .unwrap()
-            .is_match(text)
+        && !crate::re!(r"^(?:\d+[. _-]*)?(?:(?:バイノーラル|ボイス|音声)ドラマ|主題歌音源)$").is_match(text)
 }
 fn technical_directory(text: &str) -> bool {
     [
@@ -104,11 +101,10 @@ fn runtime_boundary(parts: &[&str]) -> Option<usize> {
         let parent = names[i - 1].as_str();
         let name = names[i].as_str();
         let next = names[i + 1].as_str();
-        if parent == "data"
-            && ((name == "lib" && file.ends_with(".dll")) || (name == "pac" && file.ends_with(".ypf")))
+        if (parent == "data"
+            && ((name == "lib" && file.ends_with(".dll")) || (name == "pac" && file.ends_with(".ypf"))))
+            || (parent == "setup" && name == "appdata" && runtime_file)
         {
-            Some(i)
-        } else if parent == "setup" && name == "appdata" && runtime_file {
             Some(i)
         } else if parent.ends_with("_data")
             && matches!(name, "monobleedingedge" | "mono" | "managed")
@@ -124,8 +120,9 @@ fn runtime_boundary(parts: &[&str]) -> Option<usize> {
 }
 /// One " + …" part of a release name that lists bundled extras ("Drama CD", "OST", "Update 1.01", "Tokuten x6", "予約特典").
 fn extras_segment(part: &str) -> bool {
-    static WORDS: OnceLock<Regex> = OnceLock::new();
-    let words = WORDS.get_or_init(|| Regex::new(r"(?i)\b(?:op|ed|opening|ending|theme|songs?|voice|vocals?|drama|audio|cd|dvd|disks?|discs?|soundtracks?|ost|original|sound|album|collection|maxi|single|mini|character|special|contents?|bonus|manual|wallpapers?|tokuten|update|patch(?:es)?|fix|crack(?:ed)?|omake|extra|cover|visual|fan|book|artbook|label|transparent|clothes|custom|invisible|harem|amazon|sofmap|getchu|gamers|toranoana|melonbooks|and|ver)\b|特典|予約|初回|同梱|店舗|修正|パッチ|マニュアル|オリジサントラ|サントラ|サウンドトラック|ハーレム|ドラマ|ボイス|壁紙|レーベル|解放|期間限定|DLC|ソフマップ|ボーカル|ヴォーカル|アルバム|主題歌|音声|設定資料|原画集|画集|ビジュアル|ファンブック|マキシ|シングル|おまけ").unwrap());
+    let words = crate::re!(
+        r"(?i)\b(?:op|ed|opening|ending|theme|songs?|voice|vocals?|drama|audio|cd|dvd|disks?|discs?|soundtracks?|ost|original|sound|album|collection|maxi|single|mini|character|special|contents?|bonus|manual|wallpapers?|tokuten|update|patch(?:es)?|fix|crack(?:ed)?|omake|extra|cover|visual|fan|book|artbook|label|transparent|clothes|custom|invisible|harem|amazon|sofmap|getchu|gamers|toranoana|melonbooks|and|ver)\b|特典|予約|初回|同梱|店舗|修正|パッチ|マニュアル|オリジサントラ|サントラ|サウンドトラック|ハーレム|ドラマ|ボイス|壁紙|レーベル|解放|期間限定|DLC|ソフマップ|ボーカル|ヴォーカル|アルバム|主題歌|音声|設定資料|原画集|画集|ビジュアル|ファンブック|マキシ|シングル|おまけ"
+    );
     let rest = words.replace_all(part, "");
     words.is_match(part)
         && rest
@@ -134,7 +131,7 @@ fn extras_segment(part: &str) -> bool {
 }
 /// Drop a trailing run of " + extras" parts; a " + " joining two real titles stays.
 fn strip_plus_extras(s: &str) -> String {
-    let sep = Regex::new(r"\s+\+\s*").unwrap();
+    let sep = crate::re!(r"\s+\+\s*");
     let cuts: Vec<(usize, usize)> = sep.find_iter(s).map(|m| (m.start(), m.end())).collect();
     for (i, &(start, _)) in cuts.iter().enumerate() {
         let tail_ok = cuts[i..].iter().enumerate().all(|(j, &(_, end))| {
@@ -151,48 +148,62 @@ fn strip_plus_extras(s: &str) -> String {
 /// Strip distribution labels, not arbitrary title brackets or sequel subtitles.
 pub fn clean_name(input: &str) -> String {
     let mut s: String = input.nfkc().collect();
-    s = replace(&s, r"(?i)(?:\.part\d+)?\.(?:rar|zip|7z|iso|mdf|mds|bin|cue)(?:\.\d+)?$", "");
-    s = replace(&s, r"(?i)^(?:\((?:18禁ゲーム|18禁|一般ゲーム|一般コミック|同人ゲーム|FN輸入)\)\s*)+", "");
+    s = replace(&s, crate::re!(r"(?i)(?:\.part\d+)?\.(?:rar|zip|7z|iso|mdf|mds|bin|cue)(?:\.\d+)?$"), "");
+    s = replace(
+        &s,
+        crate::re!(r"(?i)^(?:\((?:18禁ゲーム|18禁|一般ゲーム|一般コミック|同人ゲーム|FN輸入)\)\s*)+"),
+        "",
+    );
     // Uploader tags such as "『girlcelly』" or "│2D.G.F.│"; a Japanese 『title』 survives.
-    s = replace(&s, r"^\s*(?:『[\x20-\x7e]+』|│[^│]+│)\s*", "");
+    s = replace(&s, crate::re!(r"^\s*(?:『[\x20-\x7e]+』|│[^│]+│)\s*"), "");
     // A run of distribution brackets is metadata. A single meaningful [title] survives.
-    let prefix = Regex::new(r"^((?:\[[^\]]+\]\s*)+)").unwrap();
+    let prefix = crate::re!(r"^((?:\[[^\]]+\]\s*)+)");
     if let Some(caps) = prefix.captures(&s) {
         let labels = caps[1].matches('[').count();
-        let numeric = Regex::new(r"^\[(?:\d{6,8}|(?i:rj|vj)\d+)\]").unwrap().is_match(&caps[1]);
+        let numeric = crate::re!(r"^\[(?:\d{6,8}|(?i:rj|vj)\d+)\]").is_match(&caps[1]);
         if labels >= 2 || numeric {
             s = s[caps[0].len()..].to_string();
         }
     }
     // "アマカノ2 ＋ + Tokuten Voice": a doubled "+" means the first one belongs to the title (アマカノ2＋).
-    s = replace(&s, r"(\S)\s+\+(\s+\+)", "$1+$2");
+    s = replace(&s, crate::re!(r"(\S)\s+\+(\s+\+)"), "$1+$2");
     s = strip_plus_extras(&s);
     s = replace(
         &s,
-        r"(?i)\s+(?:(?:豪華|予約|初回|特典付き|特装|通常|限定|パッケージ|ダウンロード|DL|多国語)+版|(?:FANZA|Sofmap|ソフマップ|予約|初回|限定)?特典|追加コンテンツ|壁紙セット|Crack(?:\s|$)).*$",
+        crate::re!(
+            r"(?i)\s+(?:(?:豪華|予約|初回|特典付き|特装|通常|限定|パッケージ|ダウンロード|DL|多国語)+版|(?:FANZA|Sofmap|ソフマップ|予約|初回|限定)?特典|追加コンテンツ|壁紙セット|Crack(?:\s|$)).*$"
+        ),
         "",
     );
     s = replace(
         &s,
-        r"(?i)\s*\((?:files|mdf|mds|iso|bin|cue|wav|mp3|pdf|jpg|rr\d+)(?:\+(?:files|mdf|mds|iso|bin|cue|wav|mp3|pdf|jpg|rr\d+))*\)\s*$",
+        crate::re!(
+            r"(?i)\s*\((?:files|mdf|mds|iso|bin|cue|wav|mp3|pdf|jpg|rr\d+)(?:\+(?:files|mdf|mds|iso|bin|cue|wav|mp3|pdf|jpg|rr\d+))*\)\s*$"
+        ),
         "",
     );
     s = replace(
         &s,
-        r"(?i)[\s_]+(?:修正パッチ|修正ファイル|アップデート|patch|update)(?:[\s_]|ver|v?\d|$).*$",
+        crate::re!(r"(?i)[\s_]+(?:修正パッチ|修正ファイル|アップデート|patch|update)(?:[\s_]|ver|v?\d|$).*$"),
         "",
     );
     s = replace(
         &s,
-        r"[\s_]+(?:特典(?:ボイスドラマ|ASMR|音声)|限定版音声特典|主題歌(?:マキシ)?音源|パッケージ\s*&\s*リーフレット).*$",
+        crate::re!(
+            r"[\s_]+(?:特典(?:ボイスドラマ|ASMR|音声)|限定版音声特典|主題歌(?:マキシ)?音源|パッケージ\s*&\s*リーフレット).*$"
+        ),
         "",
     );
     // Bonus and re-release descriptors: "Webアンケート特典", "エッチな音声データ", "フルHDリマスター版", "アニメ追加版".
-    s = replace(&s, r"\s+\S*(?:特典|アンケート|音声データ|ボイスデータ)(?:[\s「(]|$).*$", "");
-    s = replace(&s, r"\s+\S*(?:リマスター|リニューアル|アニメ追加|新装|廉価|普及)版(?:\s|$).*$", "");
+    s = replace(&s, crate::re!(r"\s+\S*(?:特典|アンケート|音声データ|ボイスデータ)(?:[\s「(]|$).*$"), "");
+    s = replace(
+        &s,
+        crate::re!(r"\s+\S*(?:リマスター|リニューアル|アニメ追加|新装|廉価|普及)版(?:\s|$).*$"),
+        "",
+    );
     // A " +" left dangling after its extras were removed is a separator, not part of the title.
-    s = replace(&s, r"\s+\+$", "");
-    s = replace(&s, r"\s+", " ").trim().to_string();
+    s = replace(&s, crate::re!(r"\s+\+$"), "");
+    s = replace(&s, crate::re!(r"\s+"), " ").trim().to_string();
     // Some release names accidentally repeat the whole title twice.
     for (i, _) in s.match_indices(' ') {
         if normalized(&s[..i]) == normalized(&s[i + 1..]) {
@@ -219,11 +230,9 @@ pub struct Input {
 }
 /// Brand and date labels such as `[251219] [しばそふと]`. Store codes and numeric IDs are ignored.
 fn labels(raw: &str, brands: &mut Vec<String>, dates: &mut Vec<String>) {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    static CODE: OnceLock<Regex> = OnceLock::new();
-    let code = CODE.get_or_init(|| Regex::new(r"(?i)^(?:rj|vj|dmm)\d+$").unwrap());
+    let code = crate::re!(r"(?i)^(?:rj|vj|dmm)\d+$");
     let s: String = raw.nfkc().collect();
-    for c in RE.get_or_init(|| Regex::new(r"\[([^\]/\\]+)\]").unwrap()).captures_iter(&s) {
+    for c in crate::re!(r"\[([^\]/\\]+)\]").captures_iter(&s) {
         let label = c[1].trim();
         let date = |y: &str, m: &str, d: &str| format!("{y}-{m}-{d}");
         let digits = label.chars().all(|c| c.is_ascii_digit());
@@ -252,14 +261,16 @@ fn extras_split(name: &str) -> (String, String) {
     let s: String = name.nfkc().collect();
     let s = replace(
         &replace(
-            &replace(&strip_plus_extras(&s), r"^(?:\s*(?:\([^)]*\)|\[[^\]]*\]))+\s*", ""),
-            r"\([^)]*\)",
+            &replace(&strip_plus_extras(&s), crate::re!(r"^(?:\s*(?:\([^)]*\)|\[[^\]]*\]))+\s*"), ""),
+            crate::re!(r"\([^)]*\)"),
             " ",
         ),
-        r"※.*$",
+        crate::re!(r"※.*$"),
         "",
     );
-    let words = Regex::new(r"(?i)特典|同梱|予約|初回|限定|豪華|通常版|パッケージ版|pkg|dl版|ダウンロード|アップデート|update|patch|パッチ|修正|プログラム|crack|crak|クラック|認証回避|ヘッダー|アイコン|イラスト|壁紙|wallpaper|サウンドトラック|soundtrack|\bost\b|サントラ|original|オリジナル|ボーカル|vocal|song|album|ドラマ|ボイス|voice|drama|音声|データ|manual|マニュアル|bonus|omake|tokuten|dlc|4コマ|チラシ|ビジュアル|visual ?book|ガイドブック|artbook|メロンブックス|ソフマップ|sofmap|amazon|fanza|\bver\.?\s*\d[\d.]*|\bx\d+\b").unwrap();
+    let words = crate::re!(
+        r"(?i)特典|同梱|予約|初回|限定|豪華|通常版|パッケージ版|pkg|dl版|ダウンロード|アップデート|update|patch|パッチ|修正|プログラム|crack|crak|クラック|認証回避|ヘッダー|アイコン|イラスト|壁紙|wallpaper|サウンドトラック|soundtrack|\bost\b|サントラ|original|オリジナル|ボーカル|vocal|song|album|ドラマ|ボイス|voice|drama|音声|データ|manual|マニュアル|bonus|omake|tokuten|dlc|4コマ|チラシ|ビジュアル|visual ?book|ガイドブック|artbook|メロンブックス|ソフマップ|sofmap|amazon|fanza|\bver\.?\s*\d[\d.]*|\bx\d+\b"
+    );
     let head = words.find(&s).map_or(s.clone(), |m| s[..m.start()].to_string());
     let rest = words.replace_all(&s, "").into_owned();
     (head, rest)
@@ -271,16 +282,13 @@ fn ascii_code(text: &str) -> bool {
 // Match the title before interpreting its tail: bonus words can also occur inside a real title.
 // Do not normalize the tail away; numbers, product suffixes and unlicensed quotations are evidence.
 fn member_tail(name: &str, names: &[&str], brands: &[&str]) -> Option<(String, bool)> {
-    static WRAPPERS: OnceLock<(Regex, Regex, Regex, Regex, Regex)> = OnceLock::new();
-    let (uploader, distribution, brackets, quoted, reading) = WRAPPERS.get_or_init(|| {
-        (
-            Regex::new(r"^\s*\S+@\d+-\s*(\[\d{6}\])").unwrap(),
-            Regex::new(r"^\s*(?:\(?(?:PD輸入|FN輸入|18禁ゲーム|18禁|一般ゲーム|同人ゲーム)\)\s*)+").unwrap(),
-            Regex::new(r"^(?:\s*\[[^\]]+\])+\s*").unwrap(),
-            Regex::new(r"^([^\s「『」』]*)[「『]([^「『」』]+)[」』](.*)$").unwrap(),
-            Regex::new(r"\([^)]*\)").unwrap(),
-        )
-    });
+    let (uploader, distribution, brackets, quoted, reading) = (
+        crate::re!(r"^\s*\S+@\d+-\s*(\[\d{6}\])"),
+        crate::re!(r"^\s*(?:\(?(?:PD輸入|FN輸入|18禁ゲーム|18禁|一般ゲーム|同人ゲーム)\)\s*)+"),
+        crate::re!(r"^(?:\s*\[[^\]]+\])+\s*"),
+        crate::re!(r"^([^\s「『」』]*)[「『]([^「『」』]+)[」』](.*)$"),
+        crate::re!(r"\([^)]*\)"),
+    );
     let s: String = name.nfkc().collect();
     let s = uploader.replace(&s, "$1");
     let s = distribution.replace(&s, "");
@@ -337,10 +345,12 @@ fn quoted_end(s: &str) -> Option<usize> {
     None
 }
 fn media_tail(tail: &str) -> bool {
-    static TOKEN: OnceLock<Regex> = OnceLock::new();
-    static NOTE: OnceLock<Regex> = OnceLock::new();
-    let token=TOKEN.get_or_init(||Regex::new(r"(?i)^(?:オープニング|エンディング|キャラクター|コンプリート|ミニ|サウンドトラック|サウンド|特別限定版|全店舗|げっちゅ屋|とらのあな|メロンブックス|ソフマップ|演出強化|演出調整|R18版|PlayDRM|認証回避|免认证补丁|特典版|(?:[\p{Han}]{1,4})?(?:システムボイス|テーマファイル)|凹んだときに聴きたい励ましCD|\d+週年スペシャルコンテンツ|ゲーム作中歌全\d+曲のFull_ver_音源|OP/ED|主題歌|ソング|ドラマ|ボイス|マキシ|シングル|サントラ|サウンドトラック|アルバム|ボーカル|ヴォーカル|パッチ|オリジナル|予約|同梱|店舗|特典|限定|壁紙|ヘッダー|アイコン|音声|データ|DLC|(?:special|complete|original|mini|character|soundtrack|sound|track|album|collection|vocal|song|drama|voice|cd|dvd|bonus|manual|wallpaper|patch|update|tokuten|amazon|sofmap|getchu|gamers|toranoana|melonbooks)(?-u:\b)|(?:ver\.?\s*|v)\d[\d.]*|vol\.\s*\d+)").unwrap());
-    let note=NOTE.get_or_init(||Regex::new(r"(?i)^\((?:flac|tak|wav|mp3|ogg|cue|log|rr\d+|mdf|mds|iso|files)(?:\+(?:flac|tak|wav|mp3|ogg|cue|log|rr\d+|mdf|mds|iso|files))*\)").unwrap());
+    let token = crate::re!(
+        r"(?i)^(?:オープニング|エンディング|キャラクター|コンプリート|ミニ|サウンドトラック|サウンド|特別限定版|全店舗|げっちゅ屋|とらのあな|メロンブックス|ソフマップ|演出強化|演出調整|R18版|PlayDRM|認証回避|免认证补丁|特典版|(?:[\p{Han}]{1,4})?(?:システムボイス|テーマファイル)|凹んだときに聴きたい励ましCD|\d+週年スペシャルコンテンツ|ゲーム作中歌全\d+曲のFull_ver_音源|OP/ED|主題歌|ソング|ドラマ|ボイス|マキシ|シングル|サントラ|サウンドトラック|アルバム|ボーカル|ヴォーカル|パッチ|オリジナル|予約|同梱|店舗|特典|限定|壁紙|ヘッダー|アイコン|音声|データ|DLC|(?:special|complete|original|mini|character|soundtrack|sound|track|album|collection|vocal|song|drama|voice|cd|dvd|bonus|manual|wallpaper|patch|update|tokuten|amazon|sofmap|getchu|gamers|toranoana|melonbooks)(?-u:\b)|(?:ver\.?\s*|v)\d[\d.]*|vol\.\s*\d+)"
+    );
+    let note = crate::re!(
+        r"(?i)^\((?:flac|tak|wav|mp3|ogg|cue|log|rr\d+|mdf|mds|iso|files)(?:\+(?:flac|tak|wav|mp3|ogg|cue|log|rr\d+|mdf|mds|iso|files))*\)"
+    );
     let mut s = tail.trim();
     let mut audio = false;
     let mut any = false;
@@ -425,9 +435,12 @@ fn media_tail(tail: &str) -> bool {
 }
 // Exclusions for the new fallback only; do not apply them to legacy bonus/code support.
 fn competing_tail(tail: &str) -> bool {
-    static RE: OnceLock<(Regex, Regex)> = OnceLock::new();
-    let (audio,product)=RE.get_or_init(||(Regex::new(r"(?i)(?:ソング|主題歌|ドラマ|\bsong\b|\bdrama\b|cd)(?:DLC)?\s*(?:vol\.\s*\d+\s*)?[「『]").unwrap(),
-        Regex::new(r"(?i)[「『」』]|ファンディスク|ふぁんでぃすく|アペンド|スピンオフ|外伝|リメイク|ミニゲーム|(?:^|[^a-z])(?:fd|after|remake|append|spin[ -]?off)(?:$|[^a-z])").unwrap()));
+    let (audio, product) = (
+        crate::re!(r"(?i)(?:ソング|主題歌|ドラマ|\bsong\b|\bdrama\b|cd)(?:DLC)?\s*(?:vol\.\s*\d+\s*)?[「『]"),
+        crate::re!(
+            r"(?i)[「『」』]|ファンディスク|ふぁんでぃすく|アペンド|スピンオフ|外伝|リメイク|ミニゲーム|(?:^|[^a-z])(?:fd|after|remake|append|spin[ -]?off)(?:$|[^a-z])"
+        ),
+    );
     let mut plain = String::new();
     let mut copied = 0;
     for m in audio.find_iter(tail) {
@@ -453,20 +466,25 @@ fn competing_tail(tail: &str) -> bool {
 // Edition and descriptive bonus labels are parsed only after a complete title anchor.
 // Keep the rule-1 parser intact: these additions can never veto an earlier admission.
 fn edition_bonus_tail(tail: &str) -> bool {
-    static RE: OnceLock<(Regex, Regex, Regex, Regex)> = OnceLock::new();
-    let (edition,note,head,rest)=RE.get_or_init(||(
-        Regex::new(r"(?i)^(?:[ei]初回版|プレミアム(?:エディション|版)|パッケージ販売限定版|特別限定版|特版|ultra\s+edition|R18(?:版)?)(?:$|[\s+(])").unwrap(),
-        Regex::new(r"(?i)^\((?:SF認証\s+)?(?:\d*(?:flac|tak|wav|mp3|ogg|cue|log|mdf|mds|iso|files)|rr\d+|マニュアル)(?:\+(?:\d*(?:flac|tak|wav|mp3|ogg|cue|log|mdf|mds|iso|files)|rr\d+|マニュアル))*\)").unwrap(),
-        Regex::new(r"(?i)^[^「『」』()\[\]+]*?(?:ドラマCD|ボーカルソングCD|マキシシングルCD|CD|ROM|パッチ|DLC|ボイス集|特典(?:ヂスク|ディスク|disk|disc))").unwrap(),
-        Regex::new(r"(?i)^(?:その\d+|スティックポスターデータ|メッセージペーパー|マスターアップ・発売記念イラスト|digital\s+art\s+works|artwork|カウントダウン漫画|ボイス|miniSoundtrack|Soundtrack)").unwrap()));
-    static GUARDS: OnceLock<(Regex, Regex, Regex)> = OnceLock::new();
-    let (identity, disc, code) = GUARDS.get_or_init(|| {
-        (
-            Regex::new(r"(?i)^(?:\d|if(?:\s|$)|AP\d)").unwrap(),
-            Regex::new(r"(?i)disk|disc|ディスク|ヂスク").unwrap(),
-            Regex::new(r"^\[D_\d+\]$").unwrap(),
-        )
-    });
+    let (edition, note, head, rest) = (
+        crate::re!(
+            r"(?i)^(?:[ei]初回版|プレミアム(?:エディション|版)|パッケージ販売限定版|特別限定版|特版|ultra\s+edition|R18(?:版)?)(?:$|[\s+(])"
+        ),
+        crate::re!(
+            r"(?i)^\((?:SF認証\s+)?(?:\d*(?:flac|tak|wav|mp3|ogg|cue|log|mdf|mds|iso|files)|rr\d+|マニュアル)(?:\+(?:\d*(?:flac|tak|wav|mp3|ogg|cue|log|mdf|mds|iso|files)|rr\d+|マニュアル))*\)"
+        ),
+        crate::re!(
+            r"(?i)^[^「『」』()\[\]+]*?(?:ドラマCD|ボーカルソングCD|マキシシングルCD|CD|ROM|パッチ|DLC|ボイス集|特典(?:ヂスク|ディスク|disk|disc))"
+        ),
+        crate::re!(
+            r"(?i)^(?:その\d+|スティックポスターデータ|メッセージペーパー|マスターアップ・発売記念イラスト|digital\s+art\s+works|artwork|カウントダウン漫画|ボイス|miniSoundtrack|Soundtrack)"
+        ),
+    );
+    let (identity, disc, code) = (
+        crate::re!(r"(?i)^(?:\d|if(?:\s|$)|AP\d)"),
+        crate::re!(r"(?i)disk|disc|ディスク|ヂスク"),
+        crate::re!(r"^\[D_\d+\]$"),
+    );
     let mut s = tail.trim();
     let mut any = false;
     let mut payload = false;
@@ -477,8 +495,8 @@ fn edition_bonus_tail(tail: &str) -> bool {
         if s.is_empty() {
             return any;
         }
-        if s.starts_with("※自炊") {
-            return any && s["※自炊".len()..].trim().is_empty();
+        if let Some(rest) = s.strip_prefix("※自炊") {
+            return any && rest.trim().is_empty();
         }
         if !competing_tail(s) && media_tail(s) {
             return true;
@@ -510,8 +528,8 @@ fn edition_bonus_tail(tail: &str) -> bool {
                 return false;
             };
             let after = s[end..].trim_start();
-            if after.starts_with("エッチ解放パッチ") {
-                s = &after["エッチ解放パッチ".len()..];
+            if let Some(rest) = after.strip_prefix("エッチ解放パッチ") {
+                s = rest;
                 any = true;
                 continue;
             }
@@ -524,7 +542,7 @@ fn edition_bonus_tail(tail: &str) -> bool {
                 let episode = after[end..].trim();
                 return after[..end].contains("ラジオ")
                     && (episode.is_empty()
-                        || Regex::new(r"^[\p{Han}\p{Hiragana}\p{Katakana}]+編$").unwrap().is_match(episode));
+                        || crate::re!(r"^[\p{Han}\p{Hiragana}\p{Katakana}]+編$").is_match(episode));
             }
             return false;
         }
@@ -588,7 +606,7 @@ pub fn title_anchored_member(member: &str, names: &[&str], brands: &[&str]) -> b
     let variants: Vec<String> = names.iter().map(|n| spelling(n)).collect();
     let refs: Vec<&str> = variants.iter().map(String::as_str).collect();
     let member: String = spelling(member).nfkc().collect();
-    let member = replace(&member, r"([\p{Han}])\([ァ-ヶー]+\)([\p{Hiragana}\p{Han}])", "$1$2");
+    let member = replace(&member, crate::re!(r"([\p{Han}])\([ァ-ヶー]+\)([\p{Hiragana}\p{Han}])"), "$1$2");
     let Some((tail, title_plus)) = member_tail(&member, &refs, brands) else {
         return false;
     };
@@ -607,8 +625,7 @@ pub fn title_anchored_member(member: &str, names: &[&str], brands: &[&str]) -> b
     }
     // A named remaster bundle retains the leading work's identity. Its other members still
     // undergo review independently; this never admits the bundled game's own name.
-    let bundle =
-        Regex::new(r"^&(.+)フルHDリマスター同梱限定セット版 \(OST & Maxi & スケパッチ付\)$").unwrap();
+    let bundle = crate::re!(r"^&(.+)フルHDリマスター同梱限定セット版 \(OST & Maxi & スケパッチ付\)$");
     if let Some(c) = bundle.captures(tail.trim()) {
         if names.iter().any(|n| normalized(n).ends_with(&normalized(&c[1]))) {
             return true;
@@ -619,7 +636,7 @@ pub fn title_anchored_member(member: &str, names: &[&str], brands: &[&str]) -> b
     if !tail.is_ascii() {
         return false;
     }
-    let digits = Regex::new(r"\d+$").unwrap();
+    let digits = crate::re!(r"\d+$");
     let tail_key = normalized(&tail);
     names.iter().any(|name| {
         let key = normalized(name);
@@ -644,7 +661,7 @@ pub(crate) fn compilation_member(member: &str, releases: &[&str], works: &[&str]
         tail.is_empty()
             || tail.eq_ignore_ascii_case("OST")
             || edition_bonus_tail(tail)
-            || Regex::new(r"(?i)^(?:同梱\s*)?(?:disc|disk|ディスク)(?:[ -]*\d+)?$").unwrap().is_match(tail)
+            || crate::re!(r"(?i)^(?:同梱\s*)?(?:disc|disk|ディスク)(?:[ -]*\d+)?$").is_match(tail)
     };
     let member: String = member.nfkc().collect();
     if let Some((prefix, rest)) = member.split_once('「') {
@@ -707,11 +724,15 @@ pub fn fan_release_member(member: &str, candidate: &Value) -> bool {
                 && normalized(body) == normalized(s)
         })
     };
-    static RE: OnceLock<(Regex, Regex, Regex)> = OnceLock::new();
-    let (prefix,label,suffix)=RE.get_or_init(||(
-        Regex::new(r"(?i)^(?:【[^【】]+[组組社]】|\(C\d{2,3}\)|\(同人ゲーム\)|(?:PSP|PSV|NS|Switch|Android|KRKR版|吉里吉里版)\s+)").unwrap(),
-        Regex::new(r"(?i)^(?:ADV|AVG|RPG|SLG|STG|ACT|\d{6}|\d{8}|(?:RJ|VJ|DMM)\d+)$").unwrap(),
-        Regex::new(r"(?i)(?:汉化(?:补丁|版)?|漢化(?:補丁|版)?|KRKR版|吉里吉里版|\s+(?:PSP|PSV|NS|Switch|Android)|\[(?:RJ|VJ|DMM)\d+\]|(?:v(?:er\.?)?\s*)\d+(?:\.\d+)*|\s+\d+(?:\.\d+)+)$").unwrap()));
+    let (prefix, label, suffix) = (
+        crate::re!(
+            r"(?i)^(?:【[^【】]+[组組社]】|\(C\d{2,3}\)|\(同人ゲーム\)|(?:PSP|PSV|NS|Switch|Android|KRKR版|吉里吉里版)\s+)"
+        ),
+        crate::re!(r"(?i)^(?:ADV|AVG|RPG|SLG|STG|ACT|\d{6}|\d{8}|(?:RJ|VJ|DMM)\d+)$"),
+        crate::re!(
+            r"(?i)(?:汉化(?:补丁|版)?|漢化(?:補丁|版)?|KRKR版|吉里吉里版|\s+(?:PSP|PSV|NS|Switch|Android)|\[(?:RJ|VJ|DMM)\d+\]|(?:v(?:er\.?)?\s*)\d+(?:\.\d+)*|\s+\d+(?:\.\d+)+)$"
+        ),
+    );
     let member = spelling(member);
     let mut s = member.trim();
     loop {
@@ -752,15 +773,10 @@ pub fn corroborated_member(member: &str, candidate: &Value, others: &[Value]) ->
         return true;
     }
     if member.is_ascii() {
-        static SUFFIX: OnceLock<Regex> = OnceLock::new();
-        let suffix = SUFFIX.get_or_init(|| {
-            Regex::new(
-                r"(?i)^(?:crack|crk|crak|patch|new|stage\d+|v?\d+(?:\.\d+)*|win|wp|4koma|cg|save|dlc)$",
-            )
-            .unwrap()
-        });
-        let mut tokens: Vec<&str> =
-            member.split(|c: char| matches!(c, '_' | '-' | '&' | ' ')).filter(|s| !s.is_empty()).collect();
+        let suffix = crate::re!(
+            r"(?i)^(?:crack|crk|crak|patch|new|stage\d+|v?\d+(?:\.\d+)*|win|wp|4koma|cg|save|dlc)$"
+        );
+        let mut tokens: Vec<&str> = member.split(['_', '-', '&', ' ']).filter(|s| !s.is_empty()).collect();
         let count = tokens.len();
         // A bare sequel number (Clannad 2) is not a code/release suffix by itself.
         let labelled = tokens
@@ -822,13 +838,10 @@ pub fn corroborated_member(member: &str, candidate: &Value, others: &[Value]) ->
 }
 // Consume generic words only at the edges, leaving unknown Chinese titles and group labels intact.
 fn generic_member(member: &str, names: &[&str], candidate: &Value) -> bool {
-    static WORDS: OnceLock<(Regex, Regex)> = OnceLock::new();
-    let (prefix, suffix) = WORDS.get_or_init(|| {
-        (
-            Regex::new(r"(?i)^(?:全CG存档|存档|存檔|中文版|中文|汉化|漢化|补丁|補丁|CG\b)").unwrap(),
-            Regex::new(r"(?i)(?:全CG存档|存档|存檔|中文版|中文|汉化|漢化|补丁|補丁|\bCG)$").unwrap(),
-        )
-    });
+    let (prefix, suffix) = (
+        crate::re!(r"(?i)^(?:全CG存档|存档|存檔|中文版|中文|汉化|漢化|补丁|補丁|CG\b)"),
+        crate::re!(r"(?i)(?:全CG存档|存档|存檔|中文版|中文|汉化|漢化|补丁|補丁|\bCG)$"),
+    );
     let s: String = member.nfkc().collect();
     let mut s = s.trim();
     let mut any = false;
@@ -880,7 +893,7 @@ pub fn names_with_extras(name: &str, names: &[&str]) -> bool {
     !key.is_empty()
         && names.iter().any(|n| {
             let n: String = n.nfkc().collect();
-            normalized(&n) == key || normalized(&replace(&n, r"\([^)]*\)", "")) == key
+            normalized(&n) == key || normalized(&replace(&n, crate::re!(r"\([^)]*\)"), "")) == key
         })
 }
 /// A member name (file or subfolder inside a resource) that adds nothing against the matched work:
@@ -903,13 +916,12 @@ pub fn candidate_names(candidate: &Value) -> Vec<&str> {
 }
 pub fn bonus_name(name: &str) -> bool {
     let s: String = name.nfkc().collect();
-    Regex::new(r"特典|アンケート|音声データ|ボイスデータ|ドラマCD|サウンドトラック|設定資料|壁紙")
-        .unwrap()
+    crate::re!(r"特典|アンケート|音声データ|ボイスデータ|ドラマCD|サウンドトラック|設定資料|壁紙")
         .is_match(&s)
 }
 /// Paths are relative to the resource folder, so its edition labels cannot imply bonus content.
 pub fn bonus_only_files(files: &[(String, String)]) -> bool {
-    let audio_rip = Regex::new(r"(?i)\((?:wav|flac|mp3|ogg|ape|tak)\b|(?:wav|flac)\+cue").unwrap();
+    let audio_rip = crate::re!(r"(?i)\((?:wav|flac|mp3|ogg|ape|tak)\b|(?:wav|flac)\+cue");
     let mut found = false;
     for (path, ext) in files {
         if matches!(
@@ -1008,7 +1020,7 @@ pub fn release_card(work: &Value, release: &Value) -> Value {
 }
 /// The part of a provider title before its ～subtitle～ or -subtitle-.
 pub fn main_title(name: &str) -> &str {
-    Regex::new(r"\s*[～~〜]|\s+[-－]").unwrap().split(name).next().unwrap_or(name).trim()
+    crate::re!(r"\s*[～~〜]|\s+[-－]").split(name).next().unwrap_or(name).trim()
 }
 /// A brand or release date from the local names agrees with this candidate.
 pub(crate) fn corroborated(input: &Input, candidate: &Value) -> bool {
@@ -1043,14 +1055,18 @@ fn contradicted(input: &Input, candidate: &Value) -> bool {
 // Only readings and distribution suffixes leave a work's name. Patch/bonus extraction and
 // numbered packs remain search hints; retain the originals for member review in every case.
 fn title_variants(title: &str) -> Vec<(String, bool)> {
-    static RE: OnceLock<(Regex, Regex, Regex, Regex, Regex, Regex)> = OnceLock::new();
-    let (suffix,reading,quoted,bonus,patch,excluded)=RE.get_or_init(||(
-        Regex::new(r"(?i)(?:\s*\[(?:汉化|漢化|简中|簡中|官中)(?:硬盘|硬盤)?版\]|\s*win(?:7|8|10|11)|-PC(?:简中|簡中)(?:\.part\d+)?|\s+Steam(?:官中|简中|簡中)(?:步兵)?版|\s+if\s*エロパッチ対応(?:豪華)?版|[+&]DLC(?:x\d+)?|\s+追加シナリオ(?:DLC)?|特典付き限定版|\s+(?:初回生産限定|特別限定版)|\s+1[+&]2(?:パック)?)$").unwrap(),
-        Regex::new(r"\([\p{Hiragana}\p{Katakana}\p{Han}ー・\s]+\)").unwrap(),
-        Regex::new(r"^([^「『」』]*)[「『]([^「『」』]+)[」』](.*)$").unwrap(),
-        Regex::new(r"(?i)(?:[\s_]+(?:Amazon|トレーダー|ソフマップ)?特典|[\s_]+Amazon特典|[\s_]+立ち絵パッチ|[~〜][^「『」』]*パッチ$|patch$|_tsuika(?:_patch)?$)").unwrap(),
-        Regex::new(r"(?i)^(?:追加パッチ|(?:Amazon|トレーダー|ソフマップ)?特典(?:DLC|ドラマ|ボイス)|パッチ)").unwrap(),
-        Regex::new(r"(?i)BOX|^新增資料夾|^新建文件夹").unwrap()));
+    let (suffix, reading, quoted, bonus, patch, excluded) = (
+        crate::re!(
+            r"(?i)(?:\s*\[(?:汉化|漢化|简中|簡中|官中)(?:硬盘|硬盤)?版\]|\s*win(?:7|8|10|11)|-PC(?:简中|簡中)(?:\.part\d+)?|\s+Steam(?:官中|简中|簡中)(?:步兵)?版|\s+if\s*エロパッチ対応(?:豪華)?版|[+&]DLC(?:x\d+)?|\s+追加シナリオ(?:DLC)?|特典付き限定版|\s+(?:初回生産限定|特別限定版)|\s+1[+&]2(?:パック)?)$"
+        ),
+        crate::re!(r"\([\p{Hiragana}\p{Katakana}\p{Han}ー・\s]+\)"),
+        crate::re!(r"^([^「『」』]*)[「『]([^「『」』]+)[」』](.*)$"),
+        crate::re!(
+            r"(?i)(?:[\s_]+(?:Amazon|トレーダー|ソフマップ)?特典|[\s_]+Amazon特典|[\s_]+立ち絵パッチ|[~〜][^「『」』]*パッチ$|patch$|_tsuika(?:_patch)?$)"
+        ),
+        crate::re!(r"(?i)^(?:追加パッチ|(?:Amazon|トレーダー|ソフマップ)?特典(?:DLC|ドラマ|ボイス)|パッチ)"),
+        crate::re!(r"(?i)BOX|^新增資料夾|^新建文件夹"),
+    );
     if excluded.is_match(title)
         || (!title
             .chars()
@@ -1130,7 +1146,7 @@ pub fn prepare(query: &str, hints: &[String]) -> Result<Input, String> {
     if query.len() > 4096 || query.trim().is_empty() {
         return Err(crate::say::SEARCH_TITLE_OR_ID.into());
     }
-    let direct = Regex::new(r"(?i)^(?:https://vndb\.org/)?(v[0-9]+)/*$").unwrap();
+    let direct = crate::re!(r"(?i)^(?:https://vndb\.org/)?(v[0-9]+)/*$");
     if let Some(c) = direct.captures(query.trim()) {
         return Ok(Input {
             titles: vec![query.into()],
@@ -1155,7 +1171,7 @@ pub fn prepare(query: &str, hints: &[String]) -> Result<Input, String> {
             && hints.is_empty()
             && !raw.contains('\\')
             && !raw.starts_with('/')
-            && !Regex::new(r"^\d{6,}/|(?i)\.(?:rar|zip|7z|iso)(?:\.\d+)?$").unwrap().is_match(raw);
+            && !crate::re!(r"^\d{6,}/|(?i)\.(?:rar|zip|7z|iso)(?:\.\d+)?$").is_match(raw);
         let parts = if manual_title {
             vec![raw]
         } else {
@@ -1182,7 +1198,7 @@ pub fn prepare(query: &str, hints: &[String]) -> Result<Input, String> {
                 }
             }
             // Runtime files and media tracks are not competing work identities.
-            if Regex::new(r"(?i)\.(?:txt|json|torrent|exe|dll|xp3|dat|ini|arc|ws2|png|jpg|jpeg|gif|bmp|webp|wav|mp3|ogg|flac|m4a|mp4|avi|log|ybn|ypf|pck|ks|tjs|html?|css|js|pdf)$").unwrap().is_match(part) { continue; }
+            if crate::re!(r"(?i)\.(?:txt|json|torrent|exe|dll|xp3|dat|ini|arc|ws2|png|jpg|jpeg|gif|bmp|webp|wav|mp3|ogg|flac|m4a|mp4|avi|log|ybn|ypf|pck|ks|tjs|html?|css|js|pdf)$").is_match(part) { continue; }
             let title = clean_name(part);
             if useful(&title) && seen.insert(normalized(&title)) {
                 titles.push(title);
@@ -1216,7 +1232,7 @@ pub fn prepare(query: &str, hints: &[String]) -> Result<Input, String> {
     }
     // A base-title fallback retrieves candidates; ranking always uses the full title.
     if let Some(first) = titles.first() {
-        let base = Regex::new(r"\s+[～~〜-]").unwrap().split(first).next().unwrap().trim();
+        let base = crate::re!(r"\s+[～~〜-]").split(first).next().unwrap().trim();
         if normalized(base).chars().count() >= 4 && !queries.iter().any(|q| normalized(q) == normalized(base))
         {
             queries.push(base.into());
@@ -1270,9 +1286,7 @@ fn shiina_rio_members_are_technical_and_do_not_trip_the_short_guard() {
 }
 fn numbers(text: &str) -> Vec<String> {
     let s: String = text.nfkc().collect();
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let mut values = RE
-        .get_or_init(|| Regex::new(r"\d+|\b(?:II|III|IV|VI|VII|VIII|IX)\b|[弐参]").unwrap())
+    let mut values = crate::re!(r"\d+|\b(?:II|III|IV|VI|VII|VIII|IX)\b|[弐参]")
         .find_iter(&s)
         .map(|m| match m.as_str() {
             "II" | "弐" => "2".into(),
@@ -1296,7 +1310,7 @@ pub fn corroborates_filename(query: &str, candidate: &Value) -> bool {
         return false;
     }
     fn roman(s: &str) -> String {
-        let s = replace(s, r"(?i)\[Ni\]|\(Ni\)", "2");
+        let s = replace(s, crate::re!(r"(?i)\[Ni\]|\(Ni\)"), "2");
         normalized(&s)
             .replace("syou", "shou")
             .replace("syo", "sho")
@@ -1309,7 +1323,7 @@ pub fn corroborates_filename(query: &str, candidate: &Value) -> bool {
     }
     // An update archive such as "mamakano_ex_2" or "mamakanoex101" names the work plus a version.
     // Sequel digits stay ("haisonsyoujo2"); only a separated or 3+ digit version is dropped.
-    let versionless = roman(&replace(query, r"(?i)(?:[_-](?:ver)?\d+|\d{3,})$", ""));
+    let versionless = roman(&replace(query, crate::re!(r"(?i)(?:[_-](?:ver)?\d+|\d{3,})$"), ""));
     let nq = roman(query);
     let mut names = vec![];
     for key in ["title", "alttitle"] {
@@ -1325,9 +1339,9 @@ pub fn corroborates_filename(query: &str, candidate: &Value) -> bool {
         }
     }
     names.into_iter().filter(|s| s.is_ascii()).any(|name| {
-        let base = Regex::new(r"\s+[~～〜-]").unwrap().split(name).next().unwrap().trim();
+        let base = crate::re!(r"\s+[~～〜-]").split(name).next().unwrap().trim();
         // "Mama x Kano EX" is written "mamakano" in filenames: a standalone x is a separator.
-        let unseparated = |s: &str| roman(&replace(s, r"(?i)\s+x\s+", " "));
+        let unseparated = |s: &str| roman(&replace(s, crate::re!(r"(?i)\s+x\s+"), " "));
         [&nq, &versionless].into_iter().any(|q| {
             *q == roman(name) || *q == roman(base) || *q == unseparated(name) || *q == unseparated(base)
         })
@@ -1345,7 +1359,7 @@ fn similarity(a: &str, b: &str) -> f64 {
     2.0 * aa.intersection(&bb).count() as f64 / (aa.len() + bb.len()) as f64
 }
 fn branded(query: &str) -> Option<(String, String)> {
-    let re = Regex::new(r"^\[([^\]]+)\]\s+(.+)$").unwrap();
+    let re = crate::re!(r"^\[([^\]]+)\]\s+(.+)$");
     let caps = re.captures(query)?;
     Some((caps[1].to_owned(), caps[2].to_owned()))
 }
@@ -1396,7 +1410,7 @@ fn compilation(input: &Input, ranked: &[Value]) -> Option<Value> {
     }
     // An uploader account is distribution metadata, not a brand claim.
     let mut labels = input.clone();
-    let uploader = Regex::new(r"(?i)^sd\d+@\d+$").unwrap();
+    let uploader = crate::re!(r"(?i)^sd\d+@\d+$");
     labels.brands.retain(|b| !uploader.is_match(b));
     let mut release_id = None;
     let ids: HashSet<_> = tied.iter().filter_map(|c| c["id"].as_str()).collect();
@@ -1546,7 +1560,7 @@ pub fn rank(input: &Input, candidates: Vec<Value>) -> Vec<Value> {
                         // The rest of the name must not start with a number ("Foo 2 Box" is not an edition of "Foo"),
                         // except an anniversary ("10th Anniversary edition", "15周年").
                         let nr = normalized(&clean_name(title));
-                        let anniversary = Regex::new(r"^\d+(?:st|nd|rd|th|周年)").unwrap();
+                        let anniversary = crate::re!(r"^\d+(?:st|nd|rd|th|周年)");
                         let lead =
                             names.iter().filter(|(_, alias)| !alias).map(|(n, _)| normalized(n)).any(|nn| {
                                 nn.chars().count() >= 4

@@ -157,9 +157,6 @@ fn parse_app(v: &Value, id: u64) -> Option<App> {
 /// `YYYY-MM-DD` from Steam's localized release text ("2019年3月29日", "21 Aug, 2012", "Aug 21, 2012").
 /// A month-only date keeps `YYYY-MM`; anything else is dropped rather than guessed.
 pub fn parse_date(raw: &str) -> Option<String> {
-    static JA: OnceLock<regex::Regex> = OnceLock::new();
-    static DMY: OnceLock<regex::Regex> = OnceLock::new();
-    static MDY: OnceLock<regex::Regex> = OnceLock::new();
     let raw = raw.trim();
     let month = |m: &str| {
         ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -178,22 +175,13 @@ pub fn parse_date(raw: &str) -> Option<String> {
             None => Some(format!("{y:04}-{m:02}")),
         }
     };
-    if let Some(c) = JA
-        .get_or_init(|| regex::Regex::new(r"^(\d{4})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*日)?$").unwrap())
-        .captures(raw)
-    {
+    if let Some(c) = crate::re!(r"^(\d{4})\s*年\s*(\d{1,2})\s*月(?:\s*(\d{1,2})\s*日)?$").captures(raw) {
         return out(&c[1], c[2].parse().ok()?, c.get(3).and_then(|d| d.as_str().parse().ok()));
     }
-    if let Some(c) = DMY
-        .get_or_init(|| regex::Regex::new(r"^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$").unwrap())
-        .captures(raw)
-    {
+    if let Some(c) = crate::re!(r"^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$").captures(raw) {
         return out(&c[3], month(&c[2])?, c[1].parse().ok());
     }
-    if let Some(c) = MDY
-        .get_or_init(|| regex::Regex::new(r"^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$").unwrap())
-        .captures(raw)
-    {
+    if let Some(c) = crate::re!(r"^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$").captures(raw) {
         return out(&c[3], month(&c[1])?, c[2].parse().ok());
     }
     None

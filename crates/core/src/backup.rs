@@ -13,25 +13,19 @@ use std::{
 type R<T> = Result<T, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Mode {
+    #[default]
     Portable,
     Full,
 }
-impl Default for Mode {
-    fn default() -> Self {
-        Self::Portable
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Origin {
+    #[default]
     Manual,
     Scheduled,
-}
-impl Default for Origin {
-    fn default() -> Self {
-        Self::Manual
-    }
 }
 pub struct Options {
     pub mode: Mode,
@@ -617,7 +611,7 @@ fn restore_into(folder: &Path, destination: &Path, manifest: &Manifest, full: bo
         std::io::copy(&mut source, &mut dest).map_err(|e| e.to_string())?;
         dest.sync_all().map_err(|e| e.to_string())?;
     }
-    verify_content(destination, &file, &manifest)?;
+    verify_content(destination, &file, manifest)?;
     let c = Connection::open(&file).map_err(|e| e.to_string())?;
     check(&c)?;
     if full {

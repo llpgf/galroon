@@ -1,92 +1,63 @@
-## Regroup resource files
+# Using Galroon
 
-In Organize, choose **Group files**. Browse or search the files, select members, then review the proposed group. Both file browsing and preview show 60 files per page; the selected count includes other pages. Review every page you need before confirming. Cancel stops waiting in the window and preserves the selection; a Core query may still finish in the background. If the catalog changes, review again before confirming. Regrouping changes catalog membership; it does not move the physical files.
+[繁體中文](USER_GUIDE.zh-TW.md)
 
-## Work details and shared editions
+Galroon looks after the visual novels on your NAS or disk. It works out which title each folder belongs to, keeps the game, bonuses, soundtrack, saves and patches together, and finds them the moment you want to play. It does not launch games.
 
-Related works and exploration results check whether each work is in your collection. If that check fails, use Retry; an unavailable check does not mean a work is absent. Preparing a full profile or search result for a List includes later pages. If the collection changes during preparation, retry to review current results.
+## A month with Galroon
 
-Edition comparison shows how many works share an edition. Editing an edition shows60 works per page. Search covers the collection; existing works on other pages stay associated. The selected count includes them, and Membership changes lists only your additions/removals. Undo change restores that item to its saved state. Retry a failed membership check; unknown membership is never shown as unchecked. If the collection changes, your draft remains visible: close and reopen the editor to load current data before reapplying it. Saving an edition shared by many works can take several seconds. Unsaved work notes stay in place during background refreshes; a conflicting revision is rejected instead of silently replacing newer data.
+1. **Put them on the NAS.** Drop the new titles into a source folder the way you always have.
+2. **Let Galroon find them.** With **Look for new files automatically** on it scans by itself; **Sources → Scan** does it now.
+3. **To match.** Most folders are matched to a VNDB entry on their own. The rest wait under **Organize → To match**: pick a candidate or search yourself.
+4. **To file.** Matched files are listed under **Organize → To file** with the folder each will move to. Untick what should stay, then press **File**.
+5. **When you want to play.** Press `Ctrl K`, type the title, open its page, and choose **Open folder** or **Copy to this PC**.
 
-## Browsing a large collection
+The home page shows which of these steps has something waiting.
 
-Collection displays 60 works per page. Search, filters, tag counts and sorting cover the entire collection. Selections survive page changes; adding filtered results to a List reviews all matches, not only the visible page. A single selection is limited to 10,000 works and larger requests show an error. If the collection or source availability changes while paging, use Retry to return to the first page with current results. Update Core if the connection screen reports that collection paging is unsupported.
+## Getting started
 
-# Galroon 0.1.0 — Windows quick guide
+On first launch, start a new collection or restore a backup. Then choose the folder with your games under **Sources → Add a source**. Galroon only reads it: nothing is moved, renamed or deleted without your say.
 
-Installation, first launch, adding a source, automatic matching and folder watching pass the automated installer acceptance (US-4.1) on the Windows test laptop. A clean, never-used Windows machine and the minimum supported system have not been tested yet.
+The first time you file something you choose the folder everything is filed into. It has to be on the same disk or share as the source, because filing moves files instead of copying them.
 
-## Open your collection
+## Finding a title
 
-Install with the supplied x64 setup program, then open Galroon. Keep its installed Core, runtime, Web and notice folders together. The desktop connects to an independent Core running as your Windows user. Closing the window leaves the Core and tasks running. Use **Settings → Stop Core and close** when you want to stop both.
+- **Search:** `Ctrl K` on any page. Part of a title, the original or romanized one, a studio or a tag all work.
+- **Collection:** filter by status, tag, studio, year, language and whether the files are there, and switch between layouts.
+- **Lists:** order a manual list yourself, or let a smart list follow its rules.
+- **Home:** what arrived last, your play board, and each month's releases.
 
-Keep the active catalog on a local disk. Do not share the active database between two Core processes or place it on an SMB share. Catalog backups and game files are separate.
+## A work's page
 
-## Add and browse works
+Status, rating and files come first; below are the description, characters and voices, staff and related titles. Fields you changed are marked as yours and survive every refresh.
 
-1. In **Sources**, add a folder and choose how to start: scan all of it, leave some folders out, or only add it for now. Scanning indexes files in place. **Scan** checks the whole source again; its menu holds partial scans, automatic updates and changing the location.
-2. Inspect matching results in **Activity**. Uncertain or conflicting matches remain for review. Use **Organize** to search for a work or create a manual work, then confirm a binding.
-3. Browse **Collection** using title, status, tags and display preferences. Work pages show editions/resources, personal notes, characters, staff and related works. Refreshing provider metadata preserves manual overrides.
-4. Use **Lists** for manual reading order and private entry notes, or smart rules with saved result snapshots. Work-level edition preferences and list-entry preferences are distinct. Tags, list edits and browsing do not start file operations.
+If a title has two cards, open one and choose **Merge into another work** from its menu.
 
-Unknown language, availability or relationship information remains unknown. External references are not automatically added to your collection. Spoiler and image privacy controls affect exploration; do not interpret hidden data as confirmed absent.
+## Moving files, and taking it back
 
-Once connected, the first Tab stop offers **Skip to content**. Press Enter to bypass the persistent navigation; the next Tab reaches search. Settings categories support arrow keys, Home and End.
+Every move first shows where from and where to. Contents are checked before moving, and a file that is already at the destination is never replaced.
 
-## Work with files
+- **A file is open in another program**, a disk is offline or the name is taken: that item stays where it is, with the reason. Sort it out and press **Try these again**.
+- **A move was cut short**, for example because the NAS dropped off: **Finish them** appears above the list.
+- **Undo last batch** moves the files you filed last back. Older moves can be undone one at a time from **Activity → History**.
+- **Quarantine** holds duplicates you set aside, and gives them back at any time.
 
-For organization, preview the destination paths, approve that exact plan, then execute it. Only one managed organization root is active for a collection. Choosing an acquisition destination does not change that root. Existing destination files are not overwritten.
+## Backups
 
-**Get files** copies selected resources to a separate local destination. **Use existing files** records reuse at the source and copies zero bytes; it does not extract or launch a game. Extraction requires a separate destination. Review file selection, archive volume groups and available space before starting.
+Under **Settings → Backup & restore**, back up to a folder or turn on scheduled backups. A backup holds the catalog, your edits, lists, ratings and artwork, but no game files.
 
-Activity shows running, paused, interrupted and failed tasks. A retry rechecks recorded source/staging evidence. Copying can resume a validated prefix; extraction restarts the current archive inside staging. Re-enter an archive password when needed after a restart. A failed task is not a completed publication.
+Restoring shows what is in the backup first and keeps a copy of the collection you have now. If your folders are somewhere else afterwards, point each source at its new place with **Change location** under **Sources**.
 
-Completed file plans have a **Preview undo** action in Activity. Inspect and approve the reverse plan separately. Duplicate isolation and restore also use reviewed plans. Restoring a catalog backup does not reverse filesystem operations.
+## On other devices
 
-## Back up and recover
+Galroon's Core can run on a Windows PC or on a NAS. Open the same collection from Galroon on another PC, or in a browser. Pairing codes are under **Settings → Devices & access**. The [NAS guide](../development/NAS.md) covers installing Core there.
 
-Works added to the collection are automatically queued on Core, including works created by scanning, matching, lists or manual entry. Core permanently saves each collected work page and one basic profile for every directly linked character/person/studio, including manually added relationships. Basic profiles contain biographies, aliases, traits and the entity’s own image; character appearances are restricted to collected works. Background downloads never fetch these entities’ complete works lists or follow external works into more profiles or images. Covers and character images are downloaded for collected works only. Core and clients accept individual images up to 16 MiB, preserving their original bytes; larger images remain incomplete rather than being silently skipped. Missing basic profiles are fetched in batches of up to 20 explicit IDs of the same type, reusing saved profiles across works. Requests keep the existing VNDB spacing and cooldown; missing batch entries remain pending for retry. Incomplete downloads retain saved content and retry after five minutes; the queue survives restarts. Manual titles, notes, tags and other overrides remain authoritative.
+Closing the window leaves Core and its tasks running. To stop it entirely use **Settings → Core → Stop Core**.
 
-In **Settings → Collection & Core → Offline artwork library**, local owners and paired desktops can inspect pending/retrying works and start a full completion task. Pause/continue applies to the current download task; saved data is reused. Saved work pages and basic profiles survive provider expiration and backups. When online, opening an entity page can load its full works list into the disposable provider cache; that list is never promoted into permanent storage. When VNDB is unavailable, the saved biography and credits derived from saved collection pages remain browsable with a notice that only collection credits are shown. Explicit refresh updates a saved basic profile and queues any new artwork. Upgrading removes legacy permanent works-list pages and their cached copies, keeps direct biographies and images, and reclaims their database space. Read-only web sessions cannot manage Core downloads. Only the Core data directory is written, never game folders.
+## When something is wrong
 
-In **Settings → Collection & Core → Cache on this device**, clear the current client’s disposable image cache. It holds up to 64 MiB / 600 images in memory, is discarded when closing the app or changing sessions, and is refilled from Core as needed. It is not backed up and clearing it never sends a deletion request to Core. Other screen data is held only in the client’s current UI state. The separate Core artwork cache supports browsing outside the collection; clearing it does not remove the permanent collection library.
+- **A source is offline:** check that the NAS is connected, then scan again. Works and their files stay on record meanwhile.
+- **A folder has the wrong title:** change it from the file's menu on the work's page, or under **Organize → All files**.
+- **Reporting a problem:** view and download the error log under **Settings → About**. It stays on your computer. Read it before you share it, since it can contain folder names.
 
-In **Settings → Backup & restore → Catalog backup**, choose an existing destination and export. Keep the entire backup folder together: `manifest.json`, `collection.sqlite`, and `artwork-library.sqlite` when present. The backup includes catalog metadata, personal tags/lists/preferences, corrections, history and the permanent offline artwork library. It excludes games, saves, temporary artwork cache, credentials and device-local transfer state. Clearing the artwork cache does not remove the offline library.
-
-To restore, choose a backup, inspect it and confirm the reviewed snapshot. The app protects the current catalog before switching into a newly restored directory. **Previous collections** lists recovery snapshots: select one, inspect and confirm to return through another protected restore. Old catalog files are retained.
-
-After restoring, review source locations and scan state. Source watching and automatic matching remain disabled until deliberately enabled. If a source moved, use its location-change preview; relinking is a catalog change, not a content-hash proof. A scan rechecks observations. Old unfinished file operations are not replayed automatically.
-
-Do not open a newer catalog with an older Core. Use its pre-upgrade backup if you need to inspect the older format.
-
-## Browser and connection access
-
-Set up owner access in **Settings → Account & devices**. The displayed local Core address provides a read-only browser login. Pairing, device revocation and connection repair are separate controls. Pairing in this build is limited to loopback on the same computer; LAN/NAS/TLS deployment is outside the validated scope.
-
-When a connection fails, wait for reconnection or review its saved address and identity. Do not repeatedly submit a result-unknown write: inspect Activity and the affected record first. Connection failures do not silently select another collection.
-
-## Get useful diagnostics
-
-Open **Settings → Backup & restore → Diagnostics**, review logs, then download them if needed. The desktop can also review its own logs while disconnected. Browser diagnostics contain only that tab's client log. Nothing uploads automatically. Review an export before sharing because local paths may remain in error text.
-
-For a useful report, record the app version, the exact action, whether the problem followed a restart/restore, and the visible request or job ID. See [SUPPORT.md](SUPPORT.md) for tested formats and limits, [API_CONTRACT.md](../development/API_CONTRACT.md) for the local client protocol, and `../third-party/README.md` in the installation for notices and source archives.
-
-### Saving widely shared editions
-
-Saving an edition shared by many works can take several seconds because each affected work must be updated. Wait for the save to finish before closing its editor. Once saving succeeds, the change is committed; Core may continue database housekeeping in the background and waits for that work during normal shutdown. Keep the collection's database and its companion files together; use Backup & restore to create a portable copy.
-
-### Activity
-
-**Now** lists what is running, with progress, the current item, and pause and stop. Paused and interrupted tasks stay there with their reason and **Resume**, until they finish or a later task takes over.
-
-**Needs you** groups problems by cause, each with one next step: an unreachable source, a scan that couldn't read everything, missing files, a copy that stopped. Unmatched files are counted here and handled in **Organize**. **Set aside** hides something until it changes; the switch above the list shows what is set aside or resolved.
-
-**History** lists finished tasks, matches made by hand and file moves by day, newest first. Select a line for the full numbers, messages and task ID. **View or undo** opens the reviewed plan of a file move. **File plans** lists every plan, including previews that never ran, and **Full log** keeps every recorded step. File events from before schema 41 are not reconstructed.
-
-Totals come from the task itself and survive pause, cancellation, restart and catalog restore. File totals are never presented as work totals, and error totals keep entries that failed even if a retry succeeded.
-
-## Check for Galroon updates
-
-Open **Settings → About** to see Core and client versions, the last check and any available full release. Automatic checks are on by default; the owner or a paired desktop can turn off **Automatically check for updates** or use **Check now**. Browser sessions can view the result. Core contacts GitHub daily while enabled; GitHub sees its IP address and Galroon version, but no collection data is sent.
-
-Use **Open download page** in the notice to install a release yourself, or **Skip this version** to hide it on this client. Docker users should update the Core container image. If the app and Core versions differ, update both. Galroon does not automatically download or install updates. See [Release update notices](../features/UPDATES.md) for details.
+See [Platform support and limits](SUPPORT.md) for systems and formats.

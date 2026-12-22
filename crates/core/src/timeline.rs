@@ -103,7 +103,7 @@ pub async fn list(State(a): State<crate::App>, h: HeaderMap, Query(p): Query<Pag
     if crate::access::authenticate(&a, &h)?.role == "web" {
         return Err(crate::ApiError(crate::say::DESKTOP_ONLY.into()));
     }
-    crate::read_blocking(&a, move |c| Ok(Json(page(&c, p.before, p.decisions)?))).await
+    crate::read_blocking(&a, move |c| Ok(Json(page(c, p.before, p.decisions)?))).await
 }
 pub fn manual(c: &Connection, rid: &str, code: &str) -> Result<(), String> {
     let(before,after):(String,String)=c.query_row("SELECT before_json,after_json FROM resource_history WHERE resource_id=?1 ORDER BY rowid DESC LIMIT 1",[rid],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|e|e.to_string())?;

@@ -2,48 +2,32 @@
 
 ## Using Galroon
 
-- [User guide](user/USER_GUIDE.md)
+- User guide: [繁體中文](user/USER_GUIDE.zh-TW.md) · [English](user/USER_GUIDE.md)
 - [Platform support and limits](user/SUPPORT.md)
+- [Core on a NAS](development/NAS.md)
 
-## Development
+## Working on Galroon
 
+- [Contributing](../CONTRIBUTING.md) and [what is in this repository](development/REPOSITORY.md)
 - [Architecture](development/ARCHITECTURE.md)
-- [Local API contract](development/API_CONTRACT.md)
-- [Repository organization and GitHub preparation](development/REPOSITORY.md)
+- [Interface design](development/DESIGN.md)
+- [API contract](development/API_CONTRACT.md)
 - [The Windows test version](development/TEST_VERSION.md)
-- [Contribution notes](../CONTRIBUTING.md)
+- [Plan for one Core and several clients](development/LAN_CORE_PLAN.md)
 
-## Feature notes
+## How each part works
 
-- [Access](features/ACCESS.md)
-- [Acquisition](features/ACQUISITION.md)
-- [Automatic Intake](features/AUTOMATIC_INTAKE.md)
-- [Backup History](features/BACKUP_HISTORY.md)
-- [Collection Context](features/COLLECTION_CONTEXT.md)
-- [Connection](features/CONNECTION.md)
-- [Diagnostics](features/DIAGNOSTICS.md)
-- [Issues](features/ISSUES.md)
-- [Glass UI](features/GLASS_UI.md)
-- [Lantern UI](features/LANTERN_UI.md)
-- [Library](features/LIBRARY.md)
-- [Lists](features/LISTS.md)
-- [Matching](features/MATCHING.md)
-- [Matching History](features/MATCHING_HISTORY.md)
-- [MCP server (AI assistants)](features/MCP.md)
-- [Membership](features/MEMBERSHIP.md)
-- [Midnight Ui](features/MIDNIGHT_UI.md)
-- [Pairing](features/PAIRING.md)
-- [Preferences](features/PREFERENCES.md)
-- [Relationship Corrections](features/RELATIONSHIP_CORRECTIONS.md)
-- [Relationship Overrides](features/RELATIONSHIP_OVERRIDES.md)
-- [Tag Management](features/TAG_MANAGEMENT.md)
-- [Timeline](features/TIMELINE.md)
-- [Undo](features/UNDO.md)
-- [Watching](features/WATCHING.md)
+Written while the part was built, with the reasons and the evidence of that time.
 
-Feature notes include dated implementation evidence. They are not blanket release certification. Local test-output references require the original developer workspace and are not shipped as repository data.
-
-`local-history/` holds original planning, acceptance and handoff records in this workspace. Git ignores it; the public documentation above is the fresh-clone entry point.
-
-- [Bangumi 雙向遊玩狀態同步](features/BANGUMI.md)
-- [VNDB 雙向遊玩狀態與評分同步](features/VNDB_SYNC.md)
+- **Arriving and matching:** [intake](features/AUTOMATIC_INTAKE.md), [watching folders](features/WATCHING.md),
+  [matching](features/MATCHING.md), [match history](features/MATCHING_HISTORY.md),
+  [assistant suggestions](features/AI_SUGGESTIONS.md), [grouping files](features/MEMBERSHIP.md)
+- **Files:** [getting files](features/ACQUISITION.md), [undo](features/UNDO.md), [activity](features/TIMELINE.md),
+  [problems](features/ISSUES.md)
+- **Collection:** [library](features/LIBRARY.md), [lists](features/LISTS.md), [tags](features/TAG_MANAGEMENT.md),
+  [preferences](features/PREFERENCES.md), [corrections](features/RELATIONSHIP_CORRECTIONS.md) and
+  [overrides](features/RELATIONSHIP_OVERRIDES.md)
+- **Accounts:** [VNDB](features/VNDB_SYNC.md), [Bangumi](features/BANGUMI.md)
+- **Core:** [collections](features/COLLECTION_CONTEXT.md), [connection](features/CONNECTION.md),
+  [access](features/ACCESS.md), [pairing](features/PAIRING.md), [backups](features/BACKUP_HISTORY.md),
+  [updates](features/UPDATES.md), [logs](features/DIAGNOSTICS.md), [assistant server](features/MCP.md)

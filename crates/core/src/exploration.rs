@@ -7,10 +7,18 @@ use axum::{
 };
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 const TTL: i64 = 86400;
-pub(crate) static PROVIDER: OnceLock<tokio::sync::Mutex<i64>> = OnceLock::new();
+/// VNDB said no, and is left alone until then.
+static COOLDOWN: AtomicI64 = AtomicI64::new(0);
+/// One page at a time asks VNDB, so two requests for the same page make one download. What someone is waiting for
+/// has a line of its own and never stands behind the collection being downloaded.
+pub(crate) async fn turn() -> tokio::sync::MutexGuard<'static, ()> {
+    static LINES: [tokio::sync::Mutex<()>; 2] =
+        [tokio::sync::Mutex::const_new(()), tokio::sync::Mutex::const_new(())];
+    LINES[usize::from(crate::vndb_rate::asked_for())].lock().await
+}
 const WORK_FIELDS: &str = "title,alttitle,aliases,description,released,image.url,image.sexual,image.violence,developers.id,developers.name,developers.original,tags.id,tags.name,tags.spoiler,tags.lie,staff.id,staff.aid,staff.name,staff.original,staff.role,staff.eid,staff.note,va.staff.id,va.staff.aid,va.staff.name,va.staff.original,va.character.id,va.note,relations.id,relations.title,relations.relation,relations.image.url,relations.image.sexual,relations.image.violence";
 const CHARACTER_DETAIL_FIELDS: &str = "name,original,description,aliases,image.url,image.sexual,image.violence,birthday,age,height,blood_type,traits.id,traits.name,traits.group_name,traits.spoiler,traits.lie,traits.sexual,vns.id,vns.role,vns.spoiler";
 const PROFILE_WORK_FIELDS: &str = "title,alttitle,released,image.url,image.sexual,image.violence,staff.id,staff.aid,staff.name,staff.original,staff.role,staff.note,staff.eid,va.staff.id,va.staff.aid,va.staff.name,va.staff.original,va.note,va.character.id,va.character.name,va.character.original,va.character.image.url,va.character.image.sexual,va.character.image.violence,va.character.vns.id,va.character.vns.spoiler";
@@ -145,7 +153,7 @@ pub(crate) async fn load_entities(
     if missing.is_empty() {
         return Ok((values, None));
     }
-    let mut gate = PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+    let _turn = turn().await;
     // A foreground request may have filled a biography while we waited for the provider.
     let mut wanted = vec![];
     for id in missing {
@@ -161,7 +169,6 @@ pub(crate) async fn load_entities(
     let result = query(
         endpoint,
         json!({"filters":entity_filter(kind,&wanted),"fields":fields,"results":wanted.len()}),
-        &mut gate,
     )
     .await
     .and_then(|response| batch_profiles(&response, &wanted));
@@ -181,7 +188,7 @@ pub(crate) async fn load_entities(
     }
     Ok((values, error))
 }
-async fn entity(a: &App, kind: &str, id: &str, refresh: bool, gate: &mut i64) -> Result<Value, String> {
+async fn entity(a: &App, kind: &str, id: &str, refresh: bool) -> Result<Value, String> {
     let profile_key = format!("exploration.v3.profile.{kind}.{id}");
     if !refresh {
         if let Some(value) = cached(a, &profile_key)? {
@@ -191,12 +198,9 @@ async fn entity(a: &App, kind: &str, id: &str, refresh: bool, gate: &mut i64) ->
         }
     }
     let (endpoint, fields) = entity_fields(kind);
-    let response = query(
-        endpoint,
-        json!({"filters":entity_filter(kind,&[id.to_owned()]),"fields":fields,"results":1}),
-        gate,
-    )
-    .await?;
+    let response =
+        query(endpoint, json!({"filters":entity_filter(kind,&[id.to_owned()]),"fields":fields,"results":1}))
+            .await?;
     let profile = response["results"]
         .as_array()
         .and_then(|v| v.first())
@@ -205,8 +209,8 @@ async fn entity(a: &App, kind: &str, id: &str, refresh: bool, gate: &mut i64) ->
     save(a, &profile_key, &json!({"profile":profile,"fetched_at":crate::db::now()}))?;
     Ok(profile)
 }
-pub(crate) async fn query(endpoint: &str, body: Value, cooldown: &mut i64) -> Result<Value, String> {
-    if *cooldown > crate::db::now() {
+pub(crate) async fn query(endpoint: &str, body: Value) -> Result<Value, String> {
+    if COOLDOWN.load(Ordering::Relaxed) > crate::db::now() {
         return Err(crate::say::VNDB_COOLING_DOWN.into());
     }
     crate::vndb_rate::wait(std::time::Duration::from_millis(1600)).await;
@@ -218,7 +222,8 @@ pub(crate) async fn query(endpoint: &str, body: Value, cooldown: &mut i64) -> Re
         .await
         .map_err(|e| e.to_string())?;
     if !response.status().is_success() {
-        *cooldown = crate::db::now() + if response.status().as_u16() == 429 { 300 } else { 30 };
+        let pause = if response.status().as_u16() == 429 { 300 } else { 30 };
+        COOLDOWN.store(crate::db::now() + pause, Ordering::Relaxed);
         return Err(crate::say::VNDB_REFUSED.with(&[("status", &response.status())]));
     }
     response.json().await.map_err(|e| e.to_string())
@@ -256,7 +261,7 @@ pub(crate) async fn load(a: &App, kind: &str, id: &str, page: u32, refresh: bool
         }
     }
     // Bound demand and deduplicate concurrent cache misses across clients.
-    let mut gate = PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+    let line = turn().await;
     if let Some(v) = cached(a, &key)? {
         if !refresh && crate::db::now() - v["fetched_at"].as_i64().unwrap_or(0) < TTL {
             return Ok(v);
@@ -264,21 +269,21 @@ pub(crate) async fn load(a: &App, kind: &str, id: &str, page: u32, refresh: bool
     }
     let result=async {
         let mut value=if kind=="work" {
-            let vn=query("vn",json!({"filters":["id","=",id],"fields":WORK_FIELDS,"results":1}),&mut gate).await?;
+            let vn=query("vn",json!({"filters":["id","=",id],"fields":WORK_FIELDS,"results":1})).await?;
             let vn=vn["results"].as_array().and_then(|v|v.first()).ok_or(crate::say::VNDB_WORK_NOT_FOUND)?.clone();
             let mut characters=Vec::new();let mut more=false;let mut warning=None;
             for p in 1..=10 {
-                let response=match query("character",json!({"filters":["vn","=",["id","=",id]],"fields":CHARACTER_FIELDS,"results":100,"page":p}),&mut gate).await {Ok(value)=>value,Err(error)=>{warning=Some(error);break;}};
+                let response=match query("character",json!({"filters":["vn","=",["id","=",id]],"fields":CHARACTER_FIELDS,"results":100,"page":p})).await {Ok(value)=>value,Err(error)=>{warning=Some(error);break;}};
                 characters.extend(response["results"].as_array().ok_or("Invalid VNDB character response")?.iter().cloned());
                 more=response["more"].as_bool().unwrap_or(false);if !more {break;}
             }
             json!({"vn":vn,"characters":characters,"more":more,"partial":warning.is_some(),"warning":warning})
         } else {
-            let profile=entity(a,kind,id,refresh,&mut gate).await?;
+            let profile=entity(a,kind,id,refresh).await?;
             let filter=match kind {"character"=>json!(["character","=",["id","=",id]]),"company"=>json!(["developer","=",["id","=",id]]),_=>json!(["staff","=",["id","=",id]])};
             let fields=if kind=="company"{"title,alttitle,released,image.url,image.sexual,image.violence"}else{PROFILE_WORK_FIELDS};
             // Keep the profile visible if its separately loaded work list fails.
-            match query("vn",json!({"filters":filter,"fields":fields,"sort":"released","reverse":true,"results":20,"page":page}),&mut gate).await {
+            match query("vn",json!({"filters":filter,"fields":fields,"sort":"released","reverse":true,"results":20,"page":page})).await {
                 Ok(works)=>json!({(kind):profile,"works":works["results"],"more":works["more"],"page":page}),
                 Err(error)=>json!({(kind):profile,"works":[],"more":false,"page":page,"partial":true,"warning":error}),
             }
@@ -286,7 +291,7 @@ pub(crate) async fn load(a: &App, kind: &str, id: &str, page: u32, refresh: bool
         };
         value["fetched_at"]=json!(crate::db::now());value["stale"]=json!(false);if value["partial"]!=true {save(a,&key,&value)?;}Ok::<Value,String>(value)
     }.await;
-    drop(gate);
+    drop(line);
     if result.as_ref().is_ok_and(|v| v["partial"] != true) {
         return result;
     }

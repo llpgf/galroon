@@ -272,7 +272,7 @@ fn page_from(
         {
             return Err(ApiError(crate::say::VIEW_CHANGED.into()));
         }
-        if cursor.offset == 0 || cursor.offset % page_size != 0 {
+        if cursor.offset == 0 || !cursor.offset.is_multiple_of(page_size) {
             return Err(ApiError("Invalid collection cursor".into()));
         }
         cursor.offset

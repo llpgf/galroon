@@ -289,10 +289,7 @@ fn save_settings(device_dir: &Path, settings: &StoredSettings) -> R<()> {
     }
     let result = (|| {
         let mut f = options.open(&tmp)?;
-        f.write_all(
-            &serde_json::to_vec_pretty(settings)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?,
-        )?;
+        f.write_all(&serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?)?;
         f.sync_all()?;
         drop(f);
         fs::rename(&tmp, &path)

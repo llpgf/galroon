@@ -128,7 +128,7 @@ pub async fn history(
 ) -> crate::Result<Value> {
     authorize(&a, &h)?;
     revealed(page.spoilers)?;
-    crate::read_blocking(&a, move |c| Ok(Json(store::history(&c, &id, page.before)?))).await
+    crate::read_blocking(&a, move |c| Ok(Json(store::history(c, &id, page.before)?))).await
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -364,18 +364,14 @@ pub async fn candidate(
     {
         return Ok(Json(previous.unwrap()));
     }
-    let mut gate = crate::exploration::PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+    let _turn = crate::exploration::turn().await;
     let filters = if kind == "person" {
         json!(["and", ["id", "=", id], ["ismain", "=", 1]])
     } else {
         json!(["id", "=", id])
     };
-    let response = crate::exploration::query(
-        endpoint,
-        json!({"filters":filters,"fields":fields,"results":1}),
-        &mut gate,
-    )
-    .await;
+    let response =
+        crate::exploration::query(endpoint, json!({"filters":filters,"fields":fields,"results":1})).await;
     let profile = response.and_then(|r| {
         r["results"]
             .as_array()

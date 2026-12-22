@@ -1,6 +1,6 @@
 //! Collection filtering shared by bounded catalog reads. Keep parity with src/library.ts.
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, sync::OnceLock};
+use std::collections::BTreeSet;
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -129,20 +129,13 @@ fn common_letter(c: char) -> bool {
     matches!(c, 'a'..='z' | 'A'..='Z' | 'ぁ'..='ゖ' | 'ァ'..='ヺ' | '\u{4e00}'..='\u{9fff}')
 }
 fn is_mark(c: char) -> bool {
-    static MARK: OnceLock<regex::Regex> = OnceLock::new();
-    c >= '\u{300}'
-        && !common_letter(c)
-        && MARK.get_or_init(|| regex::Regex::new(r"\p{M}").unwrap()).is_match(c.encode_utf8(&mut [0; 4]))
+    c >= '\u{300}' && !common_letter(c) && crate::re!(r"\p{M}").is_match(c.encode_utf8(&mut [0; 4]))
 }
 fn is_word(c: char) -> bool {
-    static WORD: OnceLock<regex::Regex> = OnceLock::new();
     if c.is_ascii() {
         return c.is_ascii_alphanumeric();
     }
-    common_letter(c)
-        || WORD
-            .get_or_init(|| regex::Regex::new(r"[\p{L}\p{N}]").unwrap())
-            .is_match(c.encode_utf8(&mut [0; 4]))
+    common_letter(c) || crate::re!(r"[\p{L}\p{N}]").is_match(c.encode_utf8(&mut [0; 4]))
 }
 /// Katakana folds to hiragana so 「まがるみな」 finds 「マガルミナ」. Keep parity with src/search.ts.
 fn hiragana(c: char) -> char {
@@ -281,8 +274,8 @@ mod tests {
     use super::*;
     /// The definition `fold` must keep matching, as src/search.ts writes it.
     fn fold_with_regexes(s: &str) -> String {
-        let marks = regex::Regex::new(r"\p{M}").unwrap();
-        let other = regex::Regex::new(r"[^\p{L}\p{N}]+").unwrap();
+        let marks = crate::re!(r"\p{M}");
+        let other = crate::re!(r"[^\p{L}\p{N}]+");
         let decomposed = s.nfkd().collect::<String>();
         let lower =
             marks.replace_all(&decomposed, "").to_lowercase().chars().map(hiragana).collect::<String>();

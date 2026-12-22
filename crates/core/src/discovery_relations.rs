@@ -87,7 +87,7 @@ async fn evidence(a: &App, endpoint: &str, body: Value) -> Result<Value, ApiErro
     if let Some(v) = old.as_ref().filter(|v| fresh(v)) {
         return Ok(v.clone());
     }
-    let mut gate = exploration::PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+    let _turn = exploration::turn().await;
     if let Some(v) = exploration::cached(a, &key)?.filter(fresh) {
         return Ok(v);
     }
@@ -98,7 +98,7 @@ async fn evidence(a: &App, endpoint: &str, body: Value) -> Result<Value, ApiErro
         for page in 1..=10 {
             let mut request = body.clone();
             request["page"] = json!(page);
-            let response = exploration::query(endpoint, request, &mut gate).await?;
+            let response = exploration::query(endpoint, request).await?;
             let items = response["results"].as_array().ok_or("Invalid relationship search evidence")?;
             more = response["more"].as_bool().ok_or("Invalid relationship search continuation")?;
             for row in items {

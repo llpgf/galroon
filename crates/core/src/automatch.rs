@@ -531,11 +531,11 @@ pub fn review_reason(response: &Value) -> Option<String> {
 fn brand(path: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     let s: String = path.nfkc().collect();
-    let prefix = regex::Regex::new(r"^(?:\([^)]*\)\s*)?((?:\[[^\]]+\]\s*)+)").unwrap();
+    let prefix = crate::re!(r"^(?:\([^)]*\)\s*)?((?:\[[^\]]+\]\s*)+)");
     let Some(c) = prefix.captures(&s) else {
         return String::new();
     };
-    let labels = regex::Regex::new(r"\[([^\]]+)\]").unwrap();
+    let labels = crate::re!(r"\[([^\]]+)\]");
     labels
         .captures_iter(&c[1])
         .map(|v| v[1].to_string())

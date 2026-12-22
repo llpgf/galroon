@@ -26,9 +26,7 @@ pub async fn handle(tools: &Tools, message: Value) -> Option<Value> {
     let method = message["method"].as_str().unwrap_or("");
     // Notifications (no id) and responses to our own requests never get a reply.
     let id = id?;
-    if message.get("method").is_none() {
-        return None;
-    }
+    message.get("method")?;
     let params = &message["params"];
     Some(match method {
         "initialize" => {

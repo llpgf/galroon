@@ -135,7 +135,7 @@ fn condense(results: &[Value]) -> Value {
     }
     let mut rows: Vec<Value> = by_vn.into_values().collect();
     // Month-only dates ("2026-10") have no day yet; list them after the dated releases.
-    let undated = |v: &Value| v["released"].as_str().map_or(true, |d| d.len() < 10);
+    let undated = |v: &Value| v["released"].as_str().is_none_or(|d| d.len() < 10);
     rows.sort_by(|a, b| {
         undated(a)
             .cmp(&undated(b))

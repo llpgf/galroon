@@ -92,6 +92,7 @@ pub fn capability() -> Value {
     json!({"available":helper().is_some(),"formats":["zip","7z","rar","iso"],"password_transport":"stdin only","extraction_resume":"Restart the current archive in its staging folder; file copy resumes by offset"})
 }
 pub(crate) fn hidden_command(p: &Path) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut c = Command::new(p);
     #[cfg(windows)]
     {

@@ -1,6 +1,5 @@
 //! Bounded DLsite product-code (VJ/RJ) title lookup for bare store-ID folders.
 //! Never guesses or fabricates titles; any network, HTTP or parse failure falls back to review.
-use regex::Regex;
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -26,15 +25,12 @@ pub struct Product {
 
 /// Canonical uppercase DLsite product code (`VJ` or `RJ` + 6-8 digits).
 pub fn valid_code(code: &str) -> bool {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^(?:VJ|RJ)\d{6,8}$").unwrap()).is_match(code)
+    crate::re!(r"^(?:VJ|RJ)\d{6,8}$").is_match(code)
 }
 
 /// Extract distinct DLsite product codes (`VJ`/`RJ` + 6-8 digits) from text in uppercase.
 pub fn extract_codes(text: &str) -> Vec<String> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re =
-        RE.get_or_init(|| Regex::new(r"(?i)(?:^|[^A-Za-z0-9])((?:VJ|RJ)\d{6,8})(?:$|[^A-Za-z0-9])").unwrap());
+    let re = crate::re!(r"(?i)(?:^|[^A-Za-z0-9])((?:VJ|RJ)\d{6,8})(?:$|[^A-Za-z0-9])");
     let mut out = Vec::new();
     for caps in re.captures_iter(text) {
         let code = caps[1].to_ascii_uppercase();

@@ -66,6 +66,7 @@ pub fn device(dir: &Path) -> R<Device> {
     crate::plans::validate_chain(&lock_path)?;
     let lock = fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&lock_path)

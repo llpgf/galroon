@@ -117,14 +117,9 @@ pub fn denied() -> Response {
 // Unknown absolute paths (including Windows paths on a Unix Core) fail closed. Redacting the
 // entire string avoids leaking the tail of a filename containing spaces through an error message.
 fn absolute(value: &str) -> bool {
-    static PATH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     value.starts_with('/')
         || value.to_ascii_lowercase().contains("file://")
-        || PATH
-            .get_or_init(|| {
-                regex::Regex::new(r#"(?:(?:^|[^A-Za-z0-9])[A-Za-z]:[\\/]|\\\\|(?:^|[\s\"'(:=])/(?:[^/]|$))"#)
-                    .unwrap()
-            })
+        || crate::re!(r#"(?:(?:^|[^A-Za-z0-9])[A-Za-z]:[\\/]|\\\\|(?:^|[\s\"'(:=])/(?:[^/]|$))"#)
             .is_match(value)
 }
 const REDACTED: &str = "[redacted path]";

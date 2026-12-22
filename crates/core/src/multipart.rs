@@ -1,7 +1,6 @@
 //! Filename evidence identifies candidate volume groups; only an archive test proves readability.
-use regex::Regex;
 use serde::Serialize;
-use std::{collections::BTreeMap, path::Path, sync::OnceLock};
+use std::{collections::BTreeMap, path::Path};
 #[derive(Clone, Debug)]
 pub struct Part {
     pub key: String,
@@ -10,13 +9,8 @@ pub struct Part {
     pub numbered: bool,
 }
 pub fn part(name: &str) -> Option<Part> {
-    static SPLIT: OnceLock<Regex> = OnceLock::new();
-    static RAR: OnceLock<Regex> = OnceLock::new();
-    static OLD: OnceLock<Regex> = OnceLock::new();
     let lower = name.to_lowercase();
-    if let Some(c) =
-        SPLIT.get_or_init(|| Regex::new(r"(?i)^(.*\.(?:7z|zip))\.(\d{3,6})$").unwrap()).captures(name)
-    {
+    if let Some(c) = crate::re!(r"(?i)^(.*\.(?:7z|zip))\.(\d{3,6})$").captures(name) {
         let base = c.get(1)?.as_str();
         let n = c.get(2)?.as_str();
         return Some(Part {
@@ -26,8 +20,7 @@ pub fn part(name: &str) -> Option<Part> {
             numbered: true,
         });
     }
-    if let Some(c) = RAR.get_or_init(|| Regex::new(r"(?i)^(.*)\.part(\d{1,6})\.rar$").unwrap()).captures(name)
-    {
+    if let Some(c) = crate::re!(r"(?i)^(.*)\.part(\d{1,6})\.rar$").captures(name) {
         let base = c.get(1)?.as_str();
         let n = c.get(2)?.as_str();
         return Some(Part {
@@ -37,7 +30,7 @@ pub fn part(name: &str) -> Option<Part> {
             numbered: true,
         });
     }
-    if let Some(c) = OLD.get_or_init(|| Regex::new(r"(?i)^(.*)\.r(\d{2})$").unwrap()).captures(name) {
+    if let Some(c) = crate::re!(r"(?i)^(.*)\.r(\d{2})$").captures(name) {
         let base = c.get(1)?.as_str();
         return Some(Part {
             key: format!("oldrar:{}", base.to_lowercase()),

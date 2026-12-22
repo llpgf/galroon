@@ -313,7 +313,7 @@ mod tests {
     async fn stopping_during_provider_wait_releases_job_and_preserves_pending_work() {
         let t = tempfile::tempdir().unwrap();
         let a = crate::initialize(t.path().join("data")).unwrap();
-        let provider = crate::exploration::PROVIDER.get_or_init(|| tokio::sync::Mutex::new(0)).lock().await;
+        let provider = crate::exploration::turn().await;
         a.db.lock()
             .unwrap()
             .execute("INSERT INTO works(id,title,original_title,vndb_id) VALUES('w','Work','Work','v1')", [])

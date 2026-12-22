@@ -21,13 +21,9 @@ struct Log {
     last_error: Option<String>,
 }
 fn scrub(message: &str) -> String {
-    let urls =
-        regex::Regex::new(r"https?://[^\s]+").unwrap().replace_all(message, "[URL omitted]").into_owned();
-    let bearer = regex::Regex::new(r"(?i)bearer\s+[^\s,;]+")
-        .unwrap()
-        .replace_all(&urls, "Bearer [redacted]")
-        .into_owned();
-    regex::Regex::new(r#"(?i)["']?\b(password|token|secret|authorization|cookie|pairing_code|access_token|refresh_token|api_key)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)"#).unwrap().replace_all(&bearer,"$1=[redacted]").chars().take(1500).collect()
+    let urls = crate::re!(r"https?://[^\s]+").replace_all(message, "[URL omitted]").into_owned();
+    let bearer = crate::re!(r"(?i)bearer\s+[^\s,;]+").replace_all(&urls, "Bearer [redacted]").into_owned();
+    crate::re!(r#"(?i)["']?\b(password|token|secret|authorization|cookie|pairing_code|access_token|refresh_token|api_key)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;]+)"#).replace_all(&bearer,"$1=[redacted]").chars().take(1500).collect()
 }
 impl Log {
     fn new(dir: PathBuf) -> std::io::Result<Self> {

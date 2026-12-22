@@ -97,7 +97,7 @@ pub(crate) fn load_needed_at(
     now: i64,
     needs: Option<&Needs>,
 ) -> R<WorkFacts> {
-    let wants = |field| needs.map_or(true, |n| n.fields.contains(&field));
+    let wants = |field| needs.is_none_or(|n| n.fields.contains(&field));
     let (status, released, vndb, favorite): (String, String, Option<String>, i64) = c
         .prepare_cached(
             "SELECT status,released,vndb_id,favorite FROM works WHERE id=?1 AND merged_into IS NULL",

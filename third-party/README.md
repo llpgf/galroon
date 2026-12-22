@@ -1,6 +1,6 @@
 # Third-party components
 
-`THIRD_PARTY_NOTICES.txt` contains the preserved license and notice texts for the locked Windows Cargo dependency graph, npm packages not marked development-only, the bundled fonts, and 7-Zip. Build dependencies and optional nested source notices are included conservatively. Their inclusion does not mean every listed implementation is linked into the executable.
+`THIRD_PARTY_NOTICES.txt` contains the preserved license and notice texts for the locked Windows Cargo dependency graph, npm packages not marked development-only and 7-Zip. Build dependencies and optional nested source notices are included conservatively. Their inclusion does not mean every listed implementation is linked into the executable.
 
 `inventory.json` records versions, declared licenses, source locations and notice hashes. Files missing from published crate archives are recovered at the upstream commit recorded by that crate; `upstream/` retains those texts and their provenance. The selectors crate declares MPL-2.0 in its source header but omits the full text; its entry preserves the header and the standard MPL text supplied by the locked cssparser crate.
 

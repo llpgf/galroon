@@ -15,16 +15,11 @@ pub struct Request {
 }
 pub(crate) fn allowed(value: &str) -> bool {
     // Only immutable raster paths on trusted provider hosts, or permanent local uploaded covers. Never follow redirects.
-    static BGM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static VNDB: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static DLSITE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static LOCAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static STEAM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    BGM.get_or_init(||regex::Regex::new(r"^https://lain\.bgm\.tv/(?:pic/cover/(?:l|c|m|s|g)/[0-9a-f/]+(?:_[A-Za-z0-9]+)?|img/no_icon_subject)\.(?:jpg|png|webp)$").unwrap()).is_match(value)
-  || VNDB.get_or_init(||regex::Regex::new(r"^https://t\.vndb\.org/(cv|ch|sf)(\.t)?/[0-9]{2}/[0-9]+\.(jpg|png|webp)$").unwrap()).is_match(value)
-  || DLSITE.get_or_init(||regex::Regex::new(r"^https://img\.dlsite\.jp/modpub/images2/work/(?:doujin|professional)/[A-Z]{2}\d+/[A-Z]{2}\d+_img_main\.(?:jpg|png|webp)$").unwrap()).is_match(value)
-  || STEAM.get_or_init(||regex::Regex::new(r"^https://shared\.akamai\.steamstatic\.com/store_item_assets/steam/apps/[0-9]{1,10}/(?:[0-9a-f]{40}/)?(?:header|library_600x900(?:_2x)?)\.jpg$").unwrap()).is_match(value)
-  || LOCAL.get_or_init(||regex::Regex::new(r"^local://artwork/[0-9a-f]{64}\.(?:jpg|png|webp)$").unwrap()).is_match(value)
+    crate::re!(r"^https://lain\.bgm\.tv/(?:pic/cover/(?:l|c|m|s|g)/[0-9a-f/]+(?:_[A-Za-z0-9]+)?|img/no_icon_subject)\.(?:jpg|png|webp)$").is_match(value)
+  || crate::re!(r"^https://t\.vndb\.org/(cv|ch|sf)(\.t)?/[0-9]{2}/[0-9]+\.(jpg|png|webp)$").is_match(value)
+  || crate::re!(r"^https://img\.dlsite\.jp/modpub/images2/work/(?:doujin|professional)/[A-Z]{2}\d+/[A-Z]{2}\d+_img_main\.(?:jpg|png|webp)$").is_match(value)
+  || crate::re!(r"^https://shared\.akamai\.steamstatic\.com/store_item_assets/steam/apps/[0-9]{1,10}/(?:[0-9a-f]{40}/)?(?:header|library_600x900(?:_2x)?)\.jpg$").is_match(value)
+  || crate::re!(r"^local://artwork/[0-9a-f]{64}\.(?:jpg|png|webp)$").is_match(value)
 }
 pub(crate) fn referenced(value: &serde_json::Value, url: &str) -> bool {
     fn walk(value: &serde_json::Value, url: &str, depth: usize) -> bool {

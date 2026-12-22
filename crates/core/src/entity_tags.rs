@@ -149,7 +149,7 @@ pub async fn work_reasons(
     Path(id): Path<String>,
 ) -> crate::Result<Value> {
     crate::access::authenticate(&a, &h)?;
-    crate::read_blocking(&a, move |c| Ok(Json(explain(&c, &id, crate::db::now())?))).await
+    crate::read_blocking(&a, move |c| Ok(Json(explain(c, &id, crate::db::now())?))).await
 }
 pub async fn reference_reasons(
     State(a): State<crate::App>,
@@ -160,7 +160,7 @@ pub async fn reference_reasons(
     if !crate::exploration::valid_id(&id, 'v') {
         return Err(ApiError("Invalid work identity".into()));
     }
-    crate::read_blocking(&a, move |c| Ok(Json(explain_provider(&c, Some(&id), crate::db::now())?))).await
+    crate::read_blocking(&a, move |c| Ok(Json(explain_provider(c, Some(&id), crate::db::now())?))).await
 }
 // Only the already spoiler-filtered, direct work relations may contribute.
 pub(crate) fn related(c: &Connection, fields: &std::collections::BTreeMap<Field, KnownSet>) -> R<KnownSet> {

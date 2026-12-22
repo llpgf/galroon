@@ -129,7 +129,7 @@ pub(crate) fn enqueue(
         return Err(crate::say::SCAN_BACKUP_FOLDER.into());
     }
     crate::plans::validate_chain(&root.join(&spec.scope))?;
-    crate::roots::require_files_idle(&c)?;
+    crate::roots::require_files_idle(c)?;
     crate::automatch::step_aside(c)?;
     let start = utf8_path(&start)?;
     let jid = id();
@@ -670,8 +670,7 @@ fn below(dir: &str) -> (String, String) {
 /// each direct child becomes its own resource so each can be matched to its own work.
 /// A folder named as a release itself, or whose labelled children are all one work, is never a bundle.
 pub fn bundle(folder: &str, children: &[String]) -> bool {
-    static LABEL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let label = LABEL.get_or_init(|| regex::Regex::new(r"^(?:\([^)]*\)\s*)?\[\d{6,8}\]").unwrap());
+    let label = crate::re!(r"^(?:\([^)]*\)\s*)?\[\d{6,8}\]");
     if label.is_match(folder) {
         return false;
     }

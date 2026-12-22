@@ -57,7 +57,7 @@ pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<ListQuery>
         return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     crate::auth(&a, &h)?;
-    crate::read_blocking(&a, move |c| Ok(Json(list_data(&c, q.include_deleted, q.summary)?))).await
+    crate::read_blocking(&a, move |c| Ok(Json(list_data(c, q.include_deleted, q.summary)?))).await
 }
 fn list_data(
     c: &rusqlite::Connection,

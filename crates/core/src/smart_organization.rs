@@ -38,9 +38,7 @@ pub fn load(c: &Connection, work: &str) -> R<KnownSet> {
             Some("partial")
         } else if pending {
             Some("pending")
-        } else if count == 0 {
-            None
-        } else if active.is_none() && legacy_managed > 0 {
+        } else if count == 0 || (active.is_none() && legacy_managed > 0) {
             None
         } else if inside == count {
             Some("organized")

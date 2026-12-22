@@ -131,7 +131,7 @@ pub(crate) fn steam_app_id(raw: &str) -> Option<u64> {
     if let Ok(id) = raw.parse::<u64>() {
         return (id > 0).then_some(id);
     }
-    let re = regex::Regex::new(r"(?i)^https://store\.steampowered\.com/app/(\d{1,10})(?:[/?#]|$)").unwrap();
+    let re = crate::re!(r"(?i)^https://store\.steampowered\.com/app/(\d{1,10})(?:[/?#]|$)");
     re.captures(raw).and_then(|c| c[1].parse().ok()).filter(|id| *id > 0)
 }
 fn synthesize_providers(
@@ -403,12 +403,6 @@ pub async fn fetch_source(
     match source_kind {
         "vndb" => {
             let fetched = fetch(raw_id, None).await?;
-            if let Some(cover) = fetched["cover"].as_str().filter(|u| crate::artwork::allowed(u)) {
-                let _ = app.db.lock().unwrap().execute(
-                    "INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",
-                    params![cover, crate::db::now()],
-                );
-            }
             {
                 let c = app.db.lock().map_err(|e| e.to_string())?;
                 c.execute(
@@ -433,12 +427,6 @@ pub async fn fetch_source(
             let subject = crate::bangumi::fetch_subject_for_app(app, raw_id).await.map_err(|e| e.0)?;
             let subj_val = serde_json::to_value(&subject).map_err(|e| e.to_string())?;
             let pdata = subject_to_provider(&subj_val);
-            if let Some(cover) = pdata["cover"].as_str().filter(|u| crate::artwork::allowed(u)) {
-                let _ = app.db.lock().unwrap().execute(
-                    "INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",
-                    params![cover, crate::db::now()],
-                );
-            }
             {
                 let mut c = app.db.lock().map_err(|e| e.to_string())?;
                 let tx = c.transaction().map_err(|e| e.to_string())?;
@@ -476,12 +464,6 @@ pub async fn fetch_source(
                 .unwrap_or_else(|| raw_id.to_ascii_uppercase());
             let product = crate::dlsite::lookup(&code).await?;
             let pdata = dlsite_to_provider(&product);
-            if let Some(cover) = pdata["cover"].as_str().filter(|u| crate::artwork::allowed(u)) {
-                let _ = app.db.lock().unwrap().execute(
-                    "INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",
-                    params![cover, crate::db::now()],
-                );
-            }
             apply_with_preferences(
                 &app.db,
                 id,
@@ -501,12 +483,6 @@ pub async fn fetch_source(
             let portrait =
                 if crate::steam::is_default(&base) { crate::steam::portrait(app_id).await } else { None };
             let pdata = steam_to_provider(&game, portrait.as_deref());
-            if let Some(cover) = pdata["cover"].as_str().filter(|u| crate::artwork::allowed(u)) {
-                let _ = app.db.lock().unwrap().execute(
-                    "INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",
-                    params![cover, crate::db::now()],
-                );
-            }
             apply_with_preferences(
                 &app.db,
                 id,

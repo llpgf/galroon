@@ -1,7 +1,7 @@
 {
   "target": "x86_64-pc-windows-msvc",
-  "cargo_lock_sha256": "b14407b1a0cacd7d164ca71040638b22388f7d2bc4599abeb1ebd499ef30da28",
-  "npm_lock_sha256": "4d117d4178c789a23c741bdfe17d55dcfb49f1c1168ac1de7c2e7f50a9b1857c",
+  "cargo_lock_sha256": "7974e3da2b706860434337cb5127b7df577c70f252fcfd9b34a7e8bceef26661",
+  "npm_lock_sha256": "e3b60662ae7424eb225a5dbfc4f178fcc02836a4689b59510462a00f7f417595",
   "packages": [
     {
       "ecosystem": "Cargo",
@@ -6607,45 +6607,6 @@
         {
           "source": "npm:@babel/runtime@7.29.7/LICENSE",
           "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76"
-        }
-      ]
-    },
-    {
-      "ecosystem": "npm",
-      "name": "@fontsource-variable/hanken-grotesk",
-      "version": "5.3.0",
-      "declared_license": "OFL-1.1",
-      "repository": "git+https://github.com/fontsource/font-files.git",
-      "notices": [
-        {
-          "source": "npm:@fontsource-variable/hanken-grotesk@5.3.0/LICENSE",
-          "sha256": "f45f60ca871850c58d8dc9c973bd6fcad40c137e9d037172b961e8ca68c87ef7"
-        }
-      ]
-    },
-    {
-      "ecosystem": "npm",
-      "name": "@fontsource/instrument-serif",
-      "version": "5.3.0",
-      "declared_license": "OFL-1.1",
-      "repository": "git+https://github.com/fontsource/font-files.git",
-      "notices": [
-        {
-          "source": "npm:@fontsource/instrument-serif@5.3.0/LICENSE",
-          "sha256": "b6106a757902d2d412e09d94dc4a226fe3da80485208a98003969f1b8b6b1d74"
-        }
-      ]
-    },
-    {
-      "ecosystem": "npm",
-      "name": "@fontsource/jetbrains-mono",
-      "version": "5.3.0",
-      "declared_license": "OFL-1.1",
-      "repository": "git+https://github.com/fontsource/font-files.git",
-      "notices": [
-        {
-          "source": "npm:@fontsource/jetbrains-mono@5.3.0/LICENSE",
-          "sha256": "403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b"
         }
       ]
     },

@@ -128,8 +128,9 @@ struct Local {
     compact: Vec<String>,
 }
 pub(crate) fn compact(title: &str) -> String {
-    static READING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let reading=READING.get_or_init(||regex::Regex::new(r"[（(][\p{Hiragana}\p{Katakana}\p{Han}ー・\s]+[)）]|\s[-－][\p{Hiragana}\p{Katakana}ー・]+[-－](\s|$)").unwrap());
+    let reading = crate::re!(
+        r"[（(][\p{Hiragana}\p{Katakana}\p{Han}ー・\s]+[)）]|\s[-－][\p{Hiragana}\p{Katakana}ー・]+[-－](\s|$)"
+    );
     crate::collection_query::fold(&reading.replace_all(title, " ")).replace(' ', "")
 }
 fn locals(c: &Connection) -> Result<Vec<Local>> {

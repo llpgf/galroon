@@ -198,7 +198,7 @@ fn classification_covers_the_actual_router() {
     let source = include_str!("../lib.rs");
     let mut actual = std::collections::BTreeSet::new();
     let mut registered = std::collections::BTreeSet::new();
-    let readable = regex::Regex::new(r"\b(get|head)\s*\(").unwrap();
+    let readable = crate::re!(r"\b(get|head)\s*\(");
     for registration in source.split(".route(").skip(1) {
         let path = registration.split('"').nth(1).unwrap();
         let handler =

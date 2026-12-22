@@ -54,13 +54,12 @@ struct Candidate {
 /// A placeholder introduction that only names the product code counts as empty.
 fn placeholder(description: &str) -> bool {
     let d = description.trim();
-    d.is_empty() || regex::Regex::new(r"^(?i:dlsite)?\s*[:：]?\s*(?:RJ|VJ)\d{6,8}$").unwrap().is_match(d)
+    d.is_empty() || crate::re!(r"^(?i:dlsite)?\s*[:：]?\s*(?:RJ|VJ)\d{6,8}$").is_match(d)
 }
 /// Titles compare without bracketed labels such as 【PC版】 or [Steam].
 fn same_name(a: &str, b: &str) -> bool {
     let strip = |s: &str| {
-        regex::Regex::new(r"^(?:\s*[【\[][^】\]]*[】\]])+|(?:[【\[][^】\]]*[】\]]\s*)+$")
-            .unwrap()
+        crate::re!(r"^(?:\s*[【\[][^】\]]*[】\]])+|(?:[【\[][^】\]]*[】\]]\s*)+$")
             .replace_all(s.trim(), "")
             .to_string()
     };
@@ -74,7 +73,7 @@ fn maker_ok(developer: &str, makers: &[String]) -> bool {
     if mine.is_empty() {
         return true;
     }
-    makers.iter().map(|m| normalized(m)).any(|m| mine.iter().any(|d| *d == m))
+    makers.iter().map(|m| normalized(m)).any(|m| mine.contains(&m))
 }
 
 fn candidates(db: &Db, now: i64, limit: usize) -> R<Vec<Candidate>> {
@@ -245,13 +244,6 @@ pub async fn pass(db: &Db, src: &Sources, now: i64, limit: usize) -> R<Stats> {
         match find(src, &work).await {
             Found::Source(provider, full) => {
                 let data = only_empty(provider, &full, &work.empty);
-                if let Some(cover) = data["cover"].as_str() {
-                    let c = db.lock().map_err(|e| e.to_string())?;
-                    let _ = c.execute(
-                        "INSERT OR IGNORE INTO artwork_references(url,seen) VALUES(?1,?2)",
-                        params![cover, now],
-                    );
-                }
                 let (db2, id, revision) = (db.clone(), work.id.clone(), work.revision);
                 let applied = tokio::task::spawn_blocking(move || {
                     crate::metadata::apply_with_preferences(

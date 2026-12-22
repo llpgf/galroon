@@ -195,12 +195,12 @@ pub(crate) fn save_in(
         return Err("Invalid edition languages".into());
     }
     if !input.released_date.is_empty()
-        && !regex::Regex::new(r"^\d{4}(-\d{2}(-\d{2})?)?$").unwrap().is_match(&input.released_date)
+        && !crate::re!(r"^\d{4}(-\d{2}(-\d{2})?)?$").is_match(&input.released_date)
     {
         return Err(crate::say::EDITION_DATE_INVALID.into());
     }
     let external = input.vndb_id.filter(|s| !s.is_empty());
-    if external.as_ref().is_some_and(|s| !regex::Regex::new(r"^r[1-9][0-9]*$").unwrap().is_match(s)) {
+    if external.as_ref().is_some_and(|s| !crate::re!(r"^r[1-9][0-9]*$").is_match(s)) {
         return Err(crate::say::EDITION_VNDB_ID_INVALID.into());
     }
     let unique: std::collections::BTreeSet<_> = input.work_ids.iter().collect();

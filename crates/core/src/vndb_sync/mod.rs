@@ -473,7 +473,7 @@ async fn sync_client(a: &App, client: &remote::Client) -> Result<()> {
     let mut account = connected(a)?;
     fetch(a, &mut account, client).await?;
     let rows = store::rows(&a.db.lock_or_recover(), &account.mode)?;
-    apply_choices(a, &mut account, &client, &automatic_choices(rows)).await?;
+    apply_choices(a, &mut account, client, &automatic_choices(rows)).await?;
     Ok(())
 }
 pub fn start(a: App) -> Worker {

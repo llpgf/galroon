@@ -29,7 +29,7 @@ fn project(c: &Connection, work_id: Option<&str>, ids: Option<&str>) -> Result<V
     let mut rows=s.query_map(rusqlite::params_from_iter(values),|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"path":r.get::<_,String>(2)?,"kind":r.get::<_,String>(3)?,"work_id":r.get::<_,Option<String>>(4)?,"release":r.get::<_,String>(5)?,"files":r.get::<_,i64>(6)?,"bytes":r.get::<_,i64>(7)?,"root_path":r.get::<_,String>(8)?,"revision":r.get::<_,i64>(9)?,"root_id":r.get::<_,String>(10)?,"missing":r.get::<_,i64>(11)?,"unverified":r.get::<_,i64>(12)?,"unknown":r.get::<_,i64>(13)?,"primary_work_title":r.get::<_,Option<String>>(14)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
     for row in &mut rows {
         row["suggestion"] = crate::suggestions::open(c, row["id"].as_str().unwrap())?;
-        row["bindings"] = json!(editions::bindings(&c, row["id"].as_str().unwrap())?);
+        row["bindings"] = json!(editions::bindings(c, row["id"].as_str().unwrap())?);
         if row["work_id"].is_null() {
             let reason:Option<Option<String>>=c.query_row("SELECT review_reason FROM match_items WHERE resource_id=?1 AND state='review' ORDER BY rowid DESC LIMIT 1",[row["id"].as_str().unwrap()],|r|r.get(0)).optional()?;
             if let Some(reason) = reason {

@@ -350,7 +350,7 @@ pub fn read_page(c: &Connection, id: &str, q: &Page) -> R<Value> {
             .map(|s| serde_json::from_str::<Value>(s).unwrap_or(Value::Null))
             .collect::<Vec<_>>());
         let key = entry["work_key"].as_str().unwrap();
-        let local = if let Some(wid) = key.strip_prefix("local:") { Some(wid.to_owned()) } else { None };
+        let local = key.strip_prefix("local:").map(|wid| wid.to_owned());
         let resolved = if let Some(wid) = local {
             c.query_row("SELECT id,title,merged_into FROM works WHERE id=?1", [wid], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
