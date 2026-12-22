@@ -842,7 +842,8 @@ mod tests {
         let worker_db = db.clone();
         let worker_id = j.clone();
         let worker = std::thread::spawn(move || run(worker_db, worker_id));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        // Only a guard against hanging: a busy CI machine can take seconds to start.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
             let c = db.lock().unwrap();
             let n: i64 = c.query_row("SELECT processed FROM jobs WHERE id=?1", [&j], |r| r.get(0)).unwrap();
