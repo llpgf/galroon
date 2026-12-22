@@ -22,11 +22,12 @@ pub fn reconcile(c: &Connection) -> rusqlite::Result<()> {
 }
 pub async fn task(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<i64>) -> crate::Result<Value> {
     if crate::access::authenticate(&a, &h)?.role == "web" {
-        return Err(crate::ApiError("Desktop access required".into()));
+        return Err(crate::ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     crate::read_blocking(&a, move |c| {
         // Explicit projection: never return the full job spec or archive password.
-        let result=c.query_row("SELECT j.id,j.state,j.message,json_extract(j.spec,'$.destination'),json_extract(j.spec,'$.final_folder'),coalesce(json_extract(j.spec,'$.extract'),0),coalesce(json_extract(j.spec,'$.reuse_existing'),0),coalesce(json_array_length(j.spec,'$.files'),0) FROM issues i JOIN jobs j ON j.id=i.job_id WHERE i.seq=?1 AND i.category='acquire' AND j.kind='acquire'",[id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"state":r.get::<_,String>(1)?,"message":r.get::<_,String>(2)?,"destination":r.get::<_,Option<String>>(3)?,"final_folder":r.get::<_,Option<String>>(4)?,"extract":r.get::<_,bool>(5)?,"reuse_existing":r.get::<_,bool>(6)?,"files":r.get::<_,i64>(7)?})))?;
+        let mut result=c.query_row("SELECT j.id,j.state,j.message,json_extract(j.spec,'$.destination'),json_extract(j.spec,'$.final_folder'),coalesce(json_extract(j.spec,'$.extract'),0),coalesce(json_extract(j.spec,'$.reuse_existing'),0),coalesce(json_array_length(j.spec,'$.files'),0) FROM issues i JOIN jobs j ON j.id=i.job_id WHERE i.seq=?1 AND i.category='acquire' AND j.kind='acquire'",[id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"state":r.get::<_,String>(1)?,"message":r.get::<_,String>(2)?,"destination":r.get::<_,Option<String>>(3)?,"final_folder":r.get::<_,Option<String>>(4)?,"extract":r.get::<_,bool>(5)?,"reuse_existing":r.get::<_,bool>(6)?,"files":r.get::<_,i64>(7)?})))?;
+        crate::say::label(&mut result, "message");
         Ok(Json(result))
     })
     .await

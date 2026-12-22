@@ -81,7 +81,7 @@ pub fn change(c: &mut Connection, id: &str, input: &Edit) -> R<Value> {
     }
     let (revision, before) = read(&tx, id)?;
     if revision != input.revision {
-        return Err(ApiError("Relationship corrections changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::CORRECTIONS_CHANGED.into()));
     }
     let next = revision.checked_add(1).ok_or_else(|| ApiError("Revision exhausted".into()))?;
     let before = serde_json::to_string(&before).map_err(|e| ApiError(e.to_string()))?;

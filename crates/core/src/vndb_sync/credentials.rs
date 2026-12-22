@@ -4,7 +4,7 @@ use std::path::Path;
 #[cfg(any(windows, target_os = "macos"))]
 fn entry(id: &str) -> Result<keyring::Entry> {
     keyring::Entry::new("Galroon.VNDB", id)
-        .map_err(|_| Error("System credential storage is unavailable".into()))
+        .map_err(|_| Error(crate::say::CREDENTIAL_STORAGE_UNAVAILABLE.into()))
 }
 #[cfg(any(windows, target_os = "macos"))]
 pub fn write(_: &Path, id: &str, token: &str) -> Result<()> {
@@ -14,7 +14,7 @@ pub fn write(_: &Path, id: &str, token: &str) -> Result<()> {
 }
 #[cfg(any(windows, target_os = "macos"))]
 pub fn read(_: &Path, id: &str) -> Result<String> {
-    entry(id)?.get_password().map_err(|_| Error("VNDB token is unavailable. Reconnect your account.".into()))
+    entry(id)?.get_password().map_err(|_| Error(crate::say::VNDB_TOKEN_GONE.into()))
 }
 #[cfg(any(windows, target_os = "macos"))]
 pub fn delete(_: &Path, id: &str) -> Result<()> {
@@ -31,8 +31,7 @@ pub fn write(dir: &Path, id: &str, token: &str) -> Result<()> {
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn read(dir: &Path, id: &str) -> Result<String> {
-    crate::secret_files::read(dir, "vndb", id)
-        .map_err(|_| Error("VNDB token is unavailable. Reconnect your account.".into()))
+    crate::secret_files::read(dir, "vndb", id).map_err(|_| Error(crate::say::VNDB_TOKEN_GONE.into()))
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn delete(dir: &Path, id: &str) -> Result<()> {

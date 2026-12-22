@@ -9,6 +9,7 @@
       "*.json",
       "!package-lock.json",
       "!tests/e2e/golden",
+      "!src/core/coreMessages.json",
       "!apps/desktop/src-tauri/gen"
     ]
   },

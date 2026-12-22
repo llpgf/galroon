@@ -52,7 +52,7 @@ fn change(c: &Connection, entity: &str, input: &Edit) -> R<Value> {
             Ok((r.get(0)?, r.get(1)?))
         })?;
     if revision != input.revision || deleted {
-        return Err(ApiError("Tag changed or deleted. Reload before editing.".into()));
+        return Err(ApiError(crate::say::TAG_CHANGED_OR_DELETED.into()));
     }
     if input.assigned {
         c.execute(

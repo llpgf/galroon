@@ -7,11 +7,11 @@ pub fn safe_path(path: &str) -> R<()> {
         || path.starts_with(['\\', '/'])
         || path.contains([':', '<', '>', '"', '|', '?', '*'])
     {
-        return Err("Archive has an unsafe path".into());
+        return Err(crate::say::ARCHIVE_UNSAFE_PATH.into());
     }
     for part in path.split(['\\', '/']) {
         if part.is_empty() || matches!(part, "." | "..") || part.trim_end_matches(['.', ' ']) != part {
-            return Err("Archive has an unsafe path".into());
+            return Err(crate::say::ARCHIVE_UNSAFE_PATH.into());
         }
         let stem = part.split('.').next().unwrap_or("").to_uppercase();
         let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
@@ -21,7 +21,7 @@ pub fn safe_path(path: &str) -> R<()> {
                 })
             });
         if device {
-            return Err("Archive uses a reserved Windows filename".into());
+            return Err(crate::say::ARCHIVE_RESERVED_NAME.into());
         }
     }
     Ok(())
@@ -33,9 +33,7 @@ pub fn total_bytes(values: impl IntoIterator<Item = u64>) -> R<u64> {
 }
 pub fn require_space(needed: u64, available: u64) -> R<()> {
     if needed > available {
-        return Err(format!(
-            "Insufficient destination space: need {needed} more bytes; {available} bytes are available."
-        ));
+        return Err(crate::say::ARCHIVE_NO_SPACE.with(&[("needed", &needed), ("available", &available)]));
     }
     Ok(())
 }
@@ -69,7 +67,7 @@ pub fn parse(text: &str) -> R<Vec<(String, u64)>> {
                     .strip_prefix("Attributes = ")
                     .is_some_and(|v| v.split_whitespace().any(|part| part.starts_with('l')))
             {
-                return Err("Archive contains links; extraction requires manual review".into());
+                return Err(crate::say::ARCHIVE_LINKS.into());
             }
         }
         if let Some(path) = path {
@@ -78,12 +76,12 @@ pub fn parse(text: &str) -> R<Vec<(String, u64)>> {
             // NTFS folds case by an uppercase table, which differs from Unicode lowercase (for example the long s, U+017F),
             // so names that collide under either folding are refused; a false refusal is safer than an overwrite.
             if paths.contains_key(&key) || !upper.insert(path.replace('\\', "/").to_uppercase()) {
-                return Err("Archive contains duplicate or case-conflicting paths".into());
+                return Err(crate::say::ARCHIVE_DUPLICATE_PATHS.into());
             }
             let mut parent = key.as_str();
             while let Some((prefix, _)) = parent.rsplit_once('/') {
                 if paths.get(prefix) == Some(&false) {
-                    return Err("Archive file conflicts with a directory".into());
+                    return Err(crate::say::ARCHIVE_FILE_AS_FOLDER.into());
                 }
                 parent = prefix;
             }
@@ -93,7 +91,7 @@ pub fn parse(text: &str) -> R<Vec<(String, u64)>> {
                     .next()
                     .is_some_and(|(p, _)| p.starts_with(&format!("{key}/")))
             {
-                return Err("Archive file conflicts with a directory".into());
+                return Err(crate::say::ARCHIVE_FILE_AS_FOLDER.into());
             }
             paths.insert(key, folder);
             if !folder {
@@ -108,7 +106,7 @@ pub fn parse(text: &str) -> R<Vec<(String, u64)>> {
         }
     }
     if members.is_empty() {
-        return Err("No extractable files were found".into());
+        return Err(crate::say::ARCHIVE_EMPTY.into());
     }
     total_bytes(members.iter().map(|(_, s)| *s))?;
     Ok(members)

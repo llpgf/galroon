@@ -60,7 +60,10 @@ async fn roles_are_fixed_by_owner_cookie_only_and_single_use() {
         {
             let response = post(&app, transport, path, json!({"code":code["code"],"role":role}), true).await;
             assert_eq!(response.status(), 400);
-            assert_eq!(body(response).await, json!({"error":"Pairing code is invalid or expired"}));
+            assert_eq!(
+                body(response).await,
+                json!({"error":"Pairing code is invalid or expired","code":"pairing_code_invalid"})
+            );
         }
         let response = post(
             &app,
@@ -189,7 +192,10 @@ async fn list_and_revoke_pending_codes_are_owner_only_and_never_expose_secrets()
     let response =
         post(&app, Transport::Loopback, "/api/access/pair-web", json!({"code":web["code"]}), true).await;
     assert_eq!(response.status(), 400);
-    assert_eq!(body(response).await, json!({"error":"Pairing code is invalid or expired"}));
+    assert_eq!(
+        body(response).await,
+        json!({"error":"Pairing code is invalid or expired","code":"pairing_code_invalid"})
+    );
     let (token, _) = issue(&app.db.lock().unwrap(), "desktop", "desktop", Mode::Bypass, None).unwrap();
     let mut h = HeaderMap::new();
     h.insert(header::AUTHORIZATION, format!("Bearer {token}").parse().unwrap());
@@ -260,7 +266,7 @@ async fn invalid_credentials_have_distinct_401_and_absent_credentials_keep_messa
         .await
         .unwrap();
     assert_eq!(response.status(), 401);
-    assert_eq!(body(response).await, json!({"error":"Authentication required"}));
+    assert_eq!(body(response).await, json!({"error":"Authentication required","code":"sign_in_required"}));
 }
 #[tokio::test]
 async fn desktop_pairing_never_auto_expires_and_migrates_active_legacy_sessions() {

@@ -36,10 +36,7 @@ fn origin(c: &Connection, pid: &str) -> R<Origin> {
     let raw: Option<String> = sql(c
         .query_row("SELECT snapshot FROM plan_origins WHERE plan_id=?1", [pid], |r| r.get(0))
         .optional())?;
-    serde_json::from_str(
-        &raw.ok_or("This older plan has no original-location snapshot and cannot be undone automatically.")?,
-    )
-    .map_err(|e| e.to_string())
+    serde_json::from_str(&raw.ok_or(crate::say::UNDO_NO_ORIGIN)?).map_err(|e| e.to_string())
 }
 fn current_resource(c: &Connection, parent: &str, o: &Origin) -> R<()> {
     let (root, relative): (String, String) = sql(c.query_row(
@@ -49,23 +46,20 @@ fn current_resource(c: &Connection, parent: &str, o: &Origin) -> R<()> {
     ))?;
     let current = capture(c, &o.resource_id)?;
     if current.root_path != root || current.relative_path != relative {
-        return Err("The resource moved again. Undo its latest move first.".into());
+        return Err(crate::say::UNDO_LATEST_FIRST.into());
     }
     let saved_root: Option<String> =
         sql(c.query_row("SELECT path FROM roots WHERE id=?1", [&o.root_id], |r| r.get(0)).optional())?;
     if saved_root.as_deref() != Some(&o.root_path) {
-        return Err("The original source mapping changed. Automatic undo cannot use the old paths.".into());
+        return Err(crate::say::UNDO_MAPPING_CHANGED.into());
     }
     plans::validate_chain(Path::new(&o.root_path))?;
     if !Path::new(&o.root_path).is_dir() {
-        return Err("Reconnect the original source folder before undoing this move.".into());
+        return Err(crate::say::UNDO_SOURCE_OFFLINE.into());
     }
     let conflict:i64=sql(c.query_row("SELECT count(*) FROM resources WHERE root_id=?1 AND relative_path=?2 AND id!=?3 AND manual_group=0 AND (SELECT manual_group FROM resources WHERE id=?3)=0",params![o.root_id,o.relative_path,o.resource_id],|r|r.get(0)))?;
     if conflict > 0 {
-        return Err(
-            "Another catalog resource occupies the original location. Resolve it before undoing this move."
-                .into(),
-        );
+        return Err(crate::say::UNDO_RESOURCE_OCCUPIED.into());
     }
     Ok(())
 }
@@ -77,7 +71,7 @@ fn membership(c: &Connection, o: &Origin, items: &[Item]) -> R<()> {
     let mut expected: Vec<_> = items.iter().map(|i| i.file_id.clone()).collect();
     expected.sort();
     if actual != expected {
-        return Err("Resource membership changed. Review its files before undoing this move.".into());
+        return Err(crate::say::UNDO_MEMBERS_CHANGED.into());
     }
     Ok(())
 }
@@ -85,13 +79,11 @@ fn not_reversed(c: &Connection, parent: &str, pid: &str) -> R<()> {
     let state: String =
         sql(c.query_row("SELECT state FROM plans WHERE id=?1 AND kind='organize'", [parent], |r| r.get(0)))?;
     if state != "completed" {
-        return Err(
-            "Only a completed organization plan can be undone. Finish its pending operations first.".into()
-        );
+        return Err(crate::say::UNDO_NOT_COMPLETED.into());
     }
     let n:i64=sql(c.query_row("SELECT count(*) FROM plan_reversals r JOIN plans p ON p.id=r.plan_id WHERE r.original_plan_id=?1 AND r.plan_id!=?2 AND p.state IN ('executing','partial','completed')",params![parent,pid],|r|r.get(0)))?;
     if n > 0 {
-        return Err("This move already has an active or completed undo plan. Open that plan instead.".into());
+        return Err(crate::say::UNDO_EXISTS.into());
     }
     Ok(())
 }
@@ -104,7 +96,7 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
         current_resource(&c, parent, &o)?;
         let pending:i64=sql(c.query_row("SELECT count(*) FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=?1 AND p.state IN ('approved','executing','partial')",[&o.resource_id],|r|r.get(0)))?;
         if pending > 0 {
-            return Err("Finish the existing approved file plan for this resource first.".into());
+            return Err(crate::say::UNDO_HAS_PLAN.into());
         }
         let (payload, digest): (String, String) =
             sql(c.query_row("SELECT items,digest FROM plans WHERE id=?1", [parent], |r| {
@@ -112,7 +104,7 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
             }))?;
         use sha2::{Digest, Sha256};
         if hex::encode(Sha256::digest(payload.as_bytes())) != digest {
-            return Err("Original plan integrity check failed".into());
+            return Err(crate::say::UNDO_ORIGIN_INTEGRITY.into());
         }
         let old: Vec<Item> = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
         membership(&c, &o, &old)?;
@@ -125,14 +117,11 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
         plans::validate_chain(source)?;
         plans::validate_chain(target)?;
         if target.exists() {
-            return Err(format!(
-                "Original location is occupied; undo cannot overwrite it: {}",
-                target.display()
-            ));
+            return Err(crate::say::UNDO_OCCUPIED_AT.with(&[("path", &target.display())]));
         }
         let (size, hash) = plans::hash(source)?;
         if size != item.size || hash != item.sha256 {
-            return Err("A moved file changed after the original preview. Automatic undo cannot accept changed content.".into());
+            return Err(crate::say::UNDO_CONTENT_CHANGED.into());
         }
         if !target.starts_with(scan::canonical(Path::new(&o.root_path))?) {
             return Err("Original target is outside its recorded source root".into());
@@ -195,10 +184,7 @@ pub fn validate(c: &Connection, pid: &str, items: &[Item]) -> R<()> {
             )
             .optional())?;
         if availability != "present" || !(path == item.source || operation.is_some() && path == item.target) {
-            return Err(
-                "A selected file moved or became unavailable. Review the current source before undoing."
-                    .into(),
-            );
+            return Err(crate::say::UNDO_FILE_MOVED.into());
         }
         let collision: i64 = sql(c.query_row(
             "SELECT count(*) FROM files WHERE root_id=?1 AND path=?2 AND id!=?3",
@@ -206,7 +192,7 @@ pub fn validate(c: &Connection, pid: &str, items: &[Item]) -> R<()> {
             |r| r.get(0),
         ))?;
         if collision > 0 {
-            return Err("Another catalog file occupies an original target path.".into());
+            return Err(crate::say::UNDO_FILE_OCCUPIED.into());
         }
     }
     Ok(())

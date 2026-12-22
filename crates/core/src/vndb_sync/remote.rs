@@ -109,15 +109,12 @@ impl Client {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response =
-            request.send().await.map_err(|_| Error("VNDB is unavailable. Retry sync later.".into()))?;
+        let response = request.send().await.map_err(|_| Error(crate::say::VNDB_SYNC_UNREACHABLE.into()))?;
         match response.status().as_u16() {
             200..=299 => Ok(response),
-            401 | 403 => Err(Error(
-                "VNDB authorization failed. Reconnect with listread and listwrite permissions.".into(),
-            )),
-            429 => Err(Error("VNDB rate limit reached. Retry sync later.".into())),
-            code => Err(Error(format!("VNDB request failed ({code}). Retry sync later."))),
+            401 | 403 => Err(Error(crate::say::VNDB_REJECTED.into())),
+            429 => Err(Error(crate::say::VNDB_RATE_LIMIT.into())),
+            code => Err(Error(crate::say::VNDB_SYNC_FAILED.with(&[("status", &code)]))),
         }
     }
     async fn json<T: serde::de::DeserializeOwned>(&self, path: &str, body: Option<Value>) -> Result<T> {
@@ -131,7 +128,7 @@ impl Client {
     pub async fn me(&self) -> Result<User> {
         let user: User = self.json("/authinfo", None).await?;
         if !["listread", "listwrite"].iter().all(|p| user.permissions.iter().any(|v| v == p)) {
-            return Err(Error("VNDB token requires listread and listwrite permissions".into()));
+            return Err(Error(crate::say::VNDB_TOKEN_PERMISSIONS.into()));
         }
         Ok(user)
     }
@@ -149,7 +146,7 @@ impl Client {
             let page = self.page(user, filter).await?;
             if page.results.is_empty() {
                 if page.more {
-                    return Err(Error("VNDB list changed during pagination".into()));
+                    return Err(Error(crate::say::VNDB_PAGES_CHANGED.into()));
                 }
                 break;
             }

@@ -130,7 +130,7 @@ fn availability(c: &Connection) -> rusqlite::Result<()> {
 }
 fn desktop(a: &App, h: &HeaderMap) -> std::result::Result<(), ApiError> {
     if crate::access::authenticate(a, h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(())
 }
@@ -155,6 +155,7 @@ pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<List>) -> 
             rows
         };
         for row in &mut rows {
+            crate::say::label(row, "reason");
             if let Some(rid) = row["resource_id"].as_str() {
                 row["suggestion"] = crate::suggestions::open(c, rid)?;
             }
@@ -192,7 +193,7 @@ pub fn change(c: &Connection, id: i64, revision: i64, state: &str) -> std::resul
     }
     let n=c.execute("UPDATE issues SET state=?3,revision=revision+1,updated=?4 WHERE seq=?1 AND revision=?2 AND state IN ('open','deferred')",params![id,revision,state,db::now()]).map_err(|e|e.to_string())?;
     if n != 1 {
-        return Err("Issue changed. Refresh before trying again.".into());
+        return Err(crate::say::ISSUE_CHANGED.into());
     }
     crate::db::event(c, "", "issue.triage", &json!({"issue_id":id,"revision":revision,"state":state}))
         .map_err(|e| e.to_string())?;
@@ -225,7 +226,7 @@ pub fn queue_retry(c: &Connection, id: i64, revision: i64) -> std::result::Resul
     }
     reconcile(c)?;
     let source:Option<(String,i64)>=c.query_row("SELECT r.id,r.revision FROM issues i JOIN resources r ON r.id=i.resource_id WHERE i.seq=?1 AND i.revision=?2 AND i.state IN ('open','deferred') AND i.category='matching'",params![id,revision],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(sql)?;
-    let (resource, source_revision) = source.ok_or("Issue changed. Refresh before retrying.")?;
+    let (resource, source_revision) = source.ok_or(crate::say::ISSUE_CHANGED_RETRY)?;
     crate::roots::require_idle(c)?;
     let job = db::id();
     c.execute("INSERT INTO jobs(id,kind,state,spec,discovered,created,updated,message) VALUES(?1,'match','queued',?2,1,?3,?3,'Retrying one matching issue')",params![job,json!({"issue_id":id,"issue_revision":revision,"resource_id":resource,"automatic":false}).to_string(),db::now()]).map_err(sql)?;

@@ -39,7 +39,7 @@ pub fn library(c: &Connection) -> rusqlite::Result<Library> {
 fn valid_name(value: &str) -> R<String> {
     let s = value.trim();
     if s.is_empty() || s.chars().count() > 80 || s.chars().any(char::is_control) {
-        return Err("Choose a name between 1 and 80 characters".into());
+        return Err(crate::say::COLLECTION_NAME_LENGTH.into());
     }
     Ok(s.into())
 }
@@ -49,7 +49,7 @@ pub fn rename(db: &db::Db, revision: i64, name: &str) -> R<Library> {
     let tx = c.transaction().map_err(|e| e.to_string())?;
     let old = library(&tx).map_err(|e| e.to_string())?;
     if revision != old.revision {
-        return Err("Collection name changed. Refresh before saving.".into());
+        return Err(crate::say::COLLECTION_NAME_CHANGED.into());
     }
     if name != old.name {
         tx.execute("UPDATE library_identity SET name=?1,revision=revision+1 WHERE singleton=1", [name])
@@ -103,7 +103,7 @@ pub fn device(dir: &Path) -> R<Device> {
         || valid_name(&value.name).is_err()
         || value.platform != std::env::consts::OS
     {
-        return Err("Local device identity is invalid".into());
+        return Err(crate::say::DEVICE_IDENTITY_INVALID.into());
     }
     Ok(value)
 }
@@ -138,7 +138,7 @@ pub async fn update(
 ) -> Result<Json<Library>, ApiError> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Local owner access required".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(Json(rename(&a.db, v.revision, &v.name)?))
 }

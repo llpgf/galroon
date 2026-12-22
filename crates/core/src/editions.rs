@@ -115,7 +115,7 @@ fn available_work(c: &Connection, wid: &str) -> R<()> {
             r.get(0)
         }))?;
     if n != 1 {
-        return Err("Work is unavailable".into());
+        return Err(crate::say::WORK_UNAVAILABLE.into());
     }
     Ok(())
 }
@@ -177,16 +177,16 @@ pub(crate) fn save_in(
         .as_ref()
         .is_some_and(|p| p.len() > 20 || p.iter().any(|s| s.trim().is_empty() || s.len() > 50))
     {
-        return Err("Use up to 20 platform names of 1 to 50 bytes".into());
+        return Err(crate::say::EDITION_PLATFORMS_INVALID.into());
     }
     if input.origin.as_ref().is_some_and(|v| !["", "official", "community"].contains(&v.as_str())) {
         return Err("Unknown recorded edition origin".into());
     }
     if input.notes.as_ref().is_some_and(|v| v.len() > 10000) {
-        return Err("Edition notes are limited to 10000 bytes".into());
+        return Err(crate::say::EDITION_NOTES_TOO_LONG.into());
     }
     if input.label.trim().is_empty() || input.label.len() > 300 {
-        return Err("Enter an edition label up to 300 characters".into());
+        return Err(crate::say::EDITION_LABEL_LENGTH.into());
     }
     if !["", "original", "translated", "remaster", "bundle", "other"].contains(&input.edition_type.as_str()) {
         return Err("Unknown edition type".into());
@@ -197,11 +197,11 @@ pub(crate) fn save_in(
     if !input.released_date.is_empty()
         && !regex::Regex::new(r"^\d{4}(-\d{2}(-\d{2})?)?$").unwrap().is_match(&input.released_date)
     {
-        return Err("Use YYYY, YYYY-MM or YYYY-MM-DD for the edition date".into());
+        return Err(crate::say::EDITION_DATE_INVALID.into());
     }
     let external = input.vndb_id.filter(|s| !s.is_empty());
     if external.as_ref().is_some_and(|s| !regex::Regex::new(r"^r[1-9][0-9]*$").unwrap().is_match(s)) {
-        return Err("VNDB release IDs start with r followed by digits".into());
+        return Err(crate::say::EDITION_VNDB_ID_INVALID.into());
     }
     let unique: std::collections::BTreeSet<_> = input.work_ids.iter().collect();
     if unique.is_empty() || unique.len() != input.work_ids.len() {
@@ -212,7 +212,7 @@ pub(crate) fn save_in(
             sql(tx.prepare("SELECT EXISTS(SELECT 1 FROM works WHERE id=?1 AND merged_into IS NULL)"))?;
         for w in &input.work_ids {
             if !sql(check.query_row([w], |r| r.get::<_, bool>(0)))? {
-                return Err("Work is unavailable".into());
+                return Err(crate::say::WORK_UNAVAILABLE.into());
             }
         }
     }
@@ -221,7 +221,7 @@ pub(crate) fn save_in(
         let revision: i64 =
             sql(tx.query_row("SELECT revision FROM releases WHERE id=?1", [r], |r| r.get(0)))?;
         if Some(revision) != input.revision {
-            return Err("Edition changed. Reload before saving.".into());
+            return Err(crate::say::EDITION_CHANGED.into());
         }
         revision + 1
     } else {
@@ -243,7 +243,7 @@ pub(crate) fn save_in(
             |r| r.get(0),
         ))?;
         if preferred > 0 {
-            return Err("Clear this work preferred edition before removing the work from the edition".into());
+            return Err(crate::say::EDITION_IN_USE_PREFERRED.into());
         }
         let n: i64 = sql(tx.query_row(
             "SELECT count(*) FROM resource_bindings WHERE release_id=?1 AND work_id=?2",
@@ -251,7 +251,7 @@ pub(crate) fn save_in(
             |r| r.get(0),
         ))?;
         if n > 0 {
-            return Err("Move this work's resources out of the edition before removing the work".into());
+            return Err(crate::say::EDITION_IN_USE_RESOURCES.into());
         }
     }
     sql(tx.execute("INSERT INTO releases(id,label,languages,edition_type,released_date,vndb_id,revision) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET label=excluded.label,languages=excluded.languages,edition_type=excluded.edition_type,released_date=excluded.released_date,vndb_id=excluded.vndb_id,revision=excluded.revision",params![rid,input.label.trim(),json!(input.languages).to_string(),input.edition_type,input.released_date,external,revision]))?;
@@ -279,7 +279,7 @@ pub fn set_bindings_in(c: &Connection, rid: &str, input: EditBindings) -> R<Valu
             Ok((r.get(0)?, r.get(1)?))
         }))?;
     if revision != input.revision {
-        return Err("Resource changed. Reload its references before saving.".into());
+        return Err(crate::say::RESOURCE_CHANGED.into());
     }
     let unique: std::collections::BTreeSet<_> = input.bindings.iter().map(|b| &b.work_id).collect();
     if unique.len() != input.bindings.len() {
@@ -293,7 +293,7 @@ pub fn set_bindings_in(c: &Connection, rid: &str, input: EditBindings) -> R<Valu
     for b in &input.bindings {
         available_work(c, &b.work_id)?;
         if !crate::resource_kinds::ROLES.contains(&b.role.as_str()) {
-            return Err("Invalid resource role".into());
+            return Err(crate::say::ROLE_INVALID.into());
         }
         if let Some(e) = &b.release_id {
             let n: i64 = sql(c.query_row(
@@ -302,7 +302,7 @@ pub fn set_bindings_in(c: &Connection, rid: &str, input: EditBindings) -> R<Valu
                 |r| r.get(0),
             ))?;
             if n != 1 {
-                return Err("The edition does not belong to this work".into());
+                return Err(crate::say::EDITION_NOT_OF_WORK.into());
             }
         }
     }

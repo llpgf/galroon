@@ -165,7 +165,7 @@ fn verify_content(folder: &Path, file: &Path, manifest: &Manifest) -> R<()> {
         plans::validate_chain(&path)?;
         let (bytes, sha256) = plans::hash(&path)?;
         if bytes != art.bytes || sha256 != art.sha256 {
-            return Err("Backup artwork changed or is incomplete".into());
+            return Err(crate::say::BACKUP_ARTWORK_DAMAGED.into());
         }
         let c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| e.to_string())?;
@@ -185,7 +185,7 @@ fn verify_content(folder: &Path, file: &Path, manifest: &Manifest) -> R<()> {
         return Err("Offline artwork is missing from backup".into());
     }
     if size != manifest.bytes || hash != manifest.sha256 {
-        return Err("Backup content changed or is incomplete".into());
+        return Err(crate::say::BACKUP_CONTENT_DAMAGED.into());
     }
     Ok(())
 }
@@ -264,17 +264,17 @@ fn check(c: &Connection) -> R<()> {
     let integrity: String =
         c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if integrity != "ok" {
-        return Err("Backup database failed its integrity check".into());
+        return Err(crate::say::BACKUP_INTEGRITY.into());
     }
     let foreign: i64 = c
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     if foreign != 0 {
-        return Err("Backup database contains invalid references".into());
+        return Err(crate::say::BACKUP_REFERENCES.into());
     }
     let schema: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if !(1..=crate::db::SCHEMA_VERSION).contains(&schema) {
-        return Err("Unsupported backup database version".into());
+        return Err(crate::say::BACKUP_DATABASE_VERSION.into());
     }
     for table in [
         "works",
@@ -357,7 +357,7 @@ fn identity_details(folder: &Path, files: &[IdentityFile]) -> R<(String, Option<
         let bytes = read_identity(&path)?.ok_or("Backup identity file is missing")?;
         use sha2::{Digest, Sha256};
         if bytes.len() as u64 != file.bytes || hex::encode(Sha256::digest(&bytes)) != file.sha256 {
-            return Err("Backup identity changed or is incomplete".into());
+            return Err(crate::say::BACKUP_IDENTITY_DAMAGED.into());
         }
         contents.insert(file.name.clone(), bytes);
     }
@@ -397,16 +397,16 @@ pub fn export_with(db: &Db, destination: &Path, device_dir: Option<&Path>, optio
         return Err("Full backups require a device directory".into());
     }
     let parent = destination.canonicalize().map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "Choose an existing backup destination folder".to_owned(),
+        std::io::ErrorKind::NotFound => crate::say::BACKUP_FOLDER_REQUIRED.to_string(),
         std::io::ErrorKind::PermissionDenied => {
             "Cannot access the backup destination folder. Check its permissions or choose another folder."
                 .to_owned()
         }
-        _ => format!("Could not access the backup destination folder: {e}"),
+        _ => crate::say::BACKUP_FOLDER_UNREADABLE.with(&[("reason", &e)]),
     })?;
     plans::validate_chain(&parent)?;
     if !parent.is_dir() {
-        return Err("Choose an existing backup destination folder".into());
+        return Err(crate::say::BACKUP_FOLDER_REQUIRED.into());
     }
     let folder = parent.join(format!("Galroon-backup-{}-{}", now(), id()));
     fs::create_dir(&folder).map_err(|e| e.to_string())?;
@@ -545,7 +545,7 @@ pub fn inspect(folder: &Path) -> R<Manifest> {
         || manifest.version < 4 && manifest.mode != Mode::Portable
         || (manifest.mode == Mode::Full) != manifest.identity.is_some()
     {
-        return Err("Unsupported backup format".into());
+        return Err(crate::say::BACKUP_FORMAT.into());
     }
     if let Some(identity) = &manifest.identity {
         let (device_id, spki) = identity_details(&folder.join("identity"), &identity.files)?;
@@ -565,7 +565,7 @@ pub fn inspect(folder: &Path) -> R<Manifest> {
             || manifest.tables != tables(&c)?
             || manifest.verification != "integrity-and-hash"
         {
-            return Err("Backup manifest does not match its collection".into());
+            return Err(crate::say::BACKUP_MANIFEST_MISMATCH.into());
         }
     }
     Ok(manifest)
@@ -582,10 +582,10 @@ pub fn restore_new_full(folder: &Path, destination: &Path, expected_hash: Option
 fn restore(folder: &Path, destination: &Path, expected_hash: Option<&str>, full: bool) -> R<PathBuf> {
     let manifest = inspect(folder)?;
     if full && manifest.mode != Mode::Full {
-        return Err("Full restore requires a full backup".into());
+        return Err(crate::say::RESTORE_NEEDS_FULL.into());
     }
     if expected_hash.is_some_and(|h| h != manifest.sha256) {
-        return Err("Backup changed since preview. Inspect it again.".into());
+        return Err(crate::say::BACKUP_CHANGED.into());
     }
     plans::validate_chain(destination)?;
     if destination.exists() {
@@ -1031,18 +1031,17 @@ pub(crate) fn perform_first_run_restore_with(
     original_offline: bool,
     check_local_ip: impl Fn(std::net::IpAddr) -> bool,
 ) -> R<serde_json::Value> {
-    let _mutation =
-        app.mutation_lock.try_lock().map_err(|_| "Another change is in progress. Retry in a moment.")?;
+    let _mutation = app.mutation_lock.try_lock().map_err(|_| crate::say::ANOTHER_CHANGE_RUNNING)?;
     if !is_fresh_core(&app.db)? {
         return Err("CORE_NOT_FRESH".into());
     }
     let manifest = inspect(folder)?;
     if manifest.sha256 != expected_sha256 {
-        return Err("Backup changed since preview. Inspect it again.".into());
+        return Err(crate::say::BACKUP_CHANGED.into());
     }
     let full = manifest.mode == Mode::Full;
     if full && !original_offline {
-        return Err("Confirm that the original Core is offline before restoring a full backup".into());
+        return Err(crate::say::RESTORE_CONFIRM_OFFLINE.into());
     }
     let relaunch_tx = {
         let mut slot = app.relaunch.lock().map_err(|e| e.to_string())?;
@@ -2003,7 +2002,8 @@ mod tests {
             Some(json!({"path":full_bk,"sha256":"bad","original_offline":true})),
         )
         .await;
-        assert_eq!(st, 400, "{err}");
+        assert_eq!(st, 409, "{err}");
+        assert_eq!(err["code"], "preview_changed");
         let (st, res) = http_req(
             &fresh,
             crate::Transport::Loopback,

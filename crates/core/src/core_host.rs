@@ -133,7 +133,7 @@ pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
 /// Runs a background job worker. A panic would otherwise leave the job active forever, blocking other work and shutdown.
 pub(crate) fn guard_job(db: &crate::db::Db, jid: &str, work: impl FnOnce()) {
     if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
-        let message = format!("Task stopped unexpectedly: {}", panic_message(&*panic));
+        let message = crate::say::JOB_CRASHED.with(&[("reason", &panic_message(&*panic))]);
         crate::diagnostics::record("error", "job.panicked", &message, Some(jid));
         let c = db.lock().unwrap_or_else(|e| e.into_inner());
         let _=c.execute("UPDATE jobs SET state=CASE state WHEN 'pausing' THEN 'paused' WHEN 'cancelling' THEN 'cancelled' ELSE 'failed' END,message=?2,errors=errors+1,updated=?3 WHERE id=?1 AND state IN ('queued','running','pausing','cancelling')",rusqlite::params![jid,message,crate::db::now()]);

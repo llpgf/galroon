@@ -1128,7 +1128,7 @@ fn query_variants(title: &str) -> Vec<String> {
 }
 pub fn prepare(query: &str, hints: &[String]) -> Result<Input, String> {
     if query.len() > 4096 || query.trim().is_empty() {
-        return Err("Enter a title or VNDB work ID (up to 4096 bytes)".into());
+        return Err(crate::say::SEARCH_TITLE_OR_ID.into());
     }
     let direct = Regex::new(r"(?i)^(?:https://vndb\.org/)?(v[0-9]+)/*$").unwrap();
     if let Some(c) = direct.captures(query.trim()) {
@@ -1706,7 +1706,7 @@ pub async fn search(mut input: Input) -> Result<Value, String> {
     });
     let mut provider = tokio::time::timeout(Duration::from_secs(12), shared.lock())
         .await
-        .map_err(|_| "Another VNDB search is running. Try again shortly.".to_string())?;
+        .map_err(|_| crate::say::VNDB_SEARCH_BUSY.to_string())?;
     retrieve(&input, &mut provider, &format!("{}/vn", vndb_api()), Duration::from_millis(1600)).await
 }
 /// Background automatic matching waits for the shared VNDB provider instead of failing on contention.
@@ -1721,7 +1721,7 @@ pub async fn search_queued(mut input: Input) -> Result<Value, String> {
 /// Exact work lookup shares search's provider cache, request spacing and field shape.
 pub async fn fetch_work(id: &str) -> Result<Value, String> {
     if !id.strip_prefix('v').is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
-        return Err("Invalid VNDB work identifier".into());
+        return Err(crate::say::VNDB_ID_INVALID.into());
     }
     let shared = PROVIDER.get_or_init(|| {
         tokio::sync::Mutex::new(Provider { client: reqwest::Client::new(), cache: HashMap::new() })
@@ -1739,7 +1739,7 @@ pub async fn fetch_work(id: &str) -> Result<Value, String> {
         .as_array()
         .and_then(|rows| rows.iter().find(|v| v["id"] == id))
         .cloned()
-        .ok_or_else(|| "VNDB work not found".into())
+        .ok_or_else(|| crate::say::VNDB_WORK_NOT_FOUND.into())
 }
 const WORK_FIELDS: &str = "title,alttitle,titles.title,titles.latin,aliases,description,image.url,released,developers.name,developers.original,tags.name";
 async fn request(
@@ -1756,13 +1756,13 @@ async fn request(
     let result = provider.client.post(endpoint).timeout(Duration::from_secs(8)).json(&body).send().await;
     let data = match result {
         Ok(response) if response.status().is_success() => {
-            response.json::<Value>().await.map_err(|_| "VNDB returned an unreadable response".to_string())?
+            response.json::<Value>().await.map_err(|_| crate::say::VNDB_UNREADABLE.to_string())?
         }
-        Ok(response) => return Err(format!("VNDB returned {}. Try again later.", response.status())),
-        Err(_) => return Err("VNDB could not be reached within 8 seconds. Try again later.".into()),
+        Ok(response) => return Err(crate::say::VNDB_REFUSED.with(&[("status", &response.status())])),
+        Err(_) => return Err(crate::say::VNDB_UNREACHABLE.into()),
     };
     if !data["results"].is_array() {
-        return Err("VNDB returned no results field".into());
+        return Err(crate::say::VNDB_NO_RESULTS.into());
     }
     if provider.cache.len() >= 32 {
         provider.cache.clear();

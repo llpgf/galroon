@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collectionStorageKey, readApi } from './api';
+import { coreCode } from './coreText';
 
 /** Last first page per collection and path, so a remounted view can show it while it refreshes. */
 const remembered = new Map<string, unknown>();
@@ -16,7 +17,7 @@ export function forgetRememberedPages() {
 
 /** Core serves at most two collection reads at once and rejects the rest; such a refusal is worth retrying. */
 export const isBusy = (error: unknown) =>
-  error instanceof Error && /queries are running\. Retry in a moment/.test(error.message);
+  error instanceof Error && coreCode(error.message, (error as { code?: string }).code) === 'queries_busy';
 
 /** Retries Core's busy refusals with growing delays; any other failure, or cancellation, ends at once. */
 export async function retryWhileBusy<T>(

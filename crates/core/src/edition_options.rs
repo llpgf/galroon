@@ -32,14 +32,14 @@ pub async fn read(
 }
 fn page(c: &rusqlite::Connection, work: &str, q: &Options) -> Result<Value, ApiError> {
     if q.query.len() > 512 {
-        return Err(ApiError("Edition search is too long".into()));
+        return Err(ApiError(crate::say::EDITION_SEARCH_TOO_LONG.into()));
     }
     let active: bool =
         c.query_row("SELECT EXISTS(SELECT 1 FROM works WHERE id=?1 AND merged_into IS NULL)", [work], |r| {
             r.get(0)
         })?;
     if !active {
-        return Err(ApiError("Work not found or merged".into()));
+        return Err(ApiError(crate::say::WORK_NOT_FOUND_OR_MERGED.into()));
     }
     let library = crate::context::library(c)?.id;
     let revision: i64 =
@@ -56,7 +56,7 @@ fn page(c: &rusqlite::Connection, work: &str, q: &Options) -> Result<Value, ApiE
             || cursor.query != q.query
             || cursor.offset < 0
         {
-            return Err(ApiError("Edition choices changed. Restart the search.".into()));
+            return Err(ApiError(crate::say::EDITIONS_CHANGED_SEARCH.into()));
         }
         cursor.offset
     } else {
@@ -111,7 +111,7 @@ fn label_page(c: &rusqlite::Connection, q: &LabelQuery) -> Result<Value, ApiErro
     let revision: i64 =
         c.query_row("SELECT revision FROM smart_catalog_state WHERE singleton=1", [], |r| r.get(0))?;
     if q.revision.is_some_and(|r| r != revision) || q.library_id.as_ref().is_some_and(|v| v != &library) {
-        return Err(ApiError("Edition labels changed. Retry before reviewing.".into()));
+        return Err(ApiError(crate::say::EDITION_LABELS_CHANGED.into()));
     }
     let mut items = Vec::new();
     let mut missing = Vec::new();

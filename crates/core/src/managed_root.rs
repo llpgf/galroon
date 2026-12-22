@@ -42,14 +42,14 @@ fn comparable(p: &Path) -> PathBuf {
 pub fn validate(c: &Connection, destination: &Path) -> R<()> {
     crate::plans::validate_chain(destination)?;
     if !destination.is_dir() {
-        return Err("Reconnect the managed folder before organizing files.".into());
+        return Err(crate::say::MANAGED_FOLDER_OFFLINE.into());
     }
     let selected: Option<String> =
         sql(c.query_row("SELECT value FROM settings WHERE key=?1", [KEY], |r| r.get(0)).optional())?;
     let dest = comparable(destination);
     if let Some(selected) = selected {
         if comparable(Path::new(&selected)) != dest {
-            return Err(format!("This collection uses one managed folder: {selected}. Select that folder. To relink it after an external move, use Change source location."));
+            return Err(crate::say::MANAGED_FOLDER_FIXED.with(&[("folder", &selected)]));
         }
     }
     let mut s = sql(c.prepare("SELECT path,role FROM roots"))?;
@@ -60,10 +60,7 @@ pub fn validate(c: &Connection, destination: &Path) -> R<()> {
             continue;
         }
         if dest.starts_with(&other) || other.starts_with(&dest) {
-            return Err(
-                "The managed folder must be separate from source, quarantine and other managed folders."
-                    .into(),
-            );
+            return Err(crate::say::MANAGED_FOLDER_OVERLAPS.into());
         }
     }
     Ok(())

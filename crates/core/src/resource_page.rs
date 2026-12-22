@@ -64,7 +64,7 @@ fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
             || cursor.exclude_id != q.exclude_id
             || cursor.offset < 0
         {
-            return Err(ApiError("Resources changed. Restart from the first page.".into()));
+            return Err(ApiError(crate::say::RESOURCES_CHANGED.into()));
         }
         cursor.offset
     } else {
@@ -295,7 +295,7 @@ mod http_tests {
                 .await
                 .unwrap()
                 .status(),
-            400
+            409
         );
         app.db.lock().unwrap().execute("UPDATE files SET availability='missing' WHERE id='f'", []).unwrap();
         assert_eq!(
@@ -307,7 +307,7 @@ mod http_tests {
                 .await
                 .unwrap()
                 .status(),
-            400
+            409
         );
         let fresh: Value = client
             .get(&url)

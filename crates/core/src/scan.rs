@@ -98,11 +98,11 @@ pub fn in_scope(root: &Path, scope: &str) -> Result<PathBuf, String> {
             )
         })
     {
-        return Err("Scope must be a relative folder inside the source".into());
+        return Err(crate::say::SCAN_SCOPE_RELATIVE.into());
     }
     let p = canonical(&root.join(rel))?;
     if !p.starts_with(root) || !p.is_dir() {
-        return Err("Scope is not a source directory".into());
+        return Err(crate::say::SCAN_SCOPE_NOT_FOLDER.into());
     }
     Ok(p)
 }
@@ -126,7 +126,7 @@ pub(crate) fn enqueue(
     let root = canonical(Path::new(&root))?;
     let start = in_scope(&root, &spec.scope)?;
     if crate::backup::protected_path(&start) {
-        return Err("Catalog backup folders cannot be scanned as game sources".into());
+        return Err(crate::say::SCAN_BACKUP_FOLDER.into());
     }
     crate::plans::validate_chain(&root.join(&spec.scope))?;
     crate::roots::require_idle(&c)?;
@@ -168,7 +168,7 @@ fn stop(db: &Db, jid: &str) -> bool {
     true
 }
 fn utf8_path(path: &Path) -> Result<&str, String> {
-    path.to_str().ok_or_else(|| format!("File name is not valid UTF-8 and was skipped: {}", path.display()))
+    path.to_str().ok_or_else(|| crate::say::SCAN_NAME_SKIPPED.with(&[("name", &path.display())]))
 }
 fn skipped(db: &Db, jid: &str, path: &Path) -> Result<(), String> {
     let c = db.lock().map_err(|e| e.to_string())?;

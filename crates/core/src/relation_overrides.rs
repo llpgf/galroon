@@ -13,7 +13,7 @@ use axum::{
 fn authorize(a: &crate::App, h: &HeaderMap) -> R<()> {
     let identity = crate::access::authenticate(a, h)?;
     if !matches!(identity.role.as_str(), "owner" | "desktop" | "web_owner") {
-        return Err(ApiError("Local owner access required".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(())
 }
@@ -175,7 +175,7 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
     }
     let (revision, before) = read(c, id)?;
     if revision != input.revision {
-        return Err(ApiError("Relationship decisions changed. Reload first.".into()));
+        return Err(ApiError(crate::say::DECISIONS_CHANGED.into()));
     }
     let before = serde_json::to_string(&before).map_err(|e| ApiError(e.to_string()))?;
     let after = serde_json::to_string(&input.hidden).map_err(|e| ApiError(e.to_string()))?;

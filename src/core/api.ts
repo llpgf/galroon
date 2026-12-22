@@ -1,6 +1,6 @@
 import i18n from 'i18next';
 import { clearClientArtwork } from './clientArtworkCache';
-import { revisionConflictText } from './coreText';
+import { coreCode, coreMessage } from './coreText';
 import { reportClientError } from './clientDiagnostics';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { clearSearchHistory } from '../features/library/search';
@@ -319,12 +319,16 @@ async function changeSavedConnection(command: string, args: Record<string, unkno
   }
 }
 export class ApiRequestError extends Error {
+  /** Says what happened to the program; the message says it to the person, in their language. */
+  readonly code?: string;
   constructor(
     message: string,
     public status: number,
-    public code?: string,
+    code?: string,
+    params?: Record<string, string>,
   ) {
-    super(revisionConflictText(i18n.t.bind(i18n), message));
+    super(coreMessage(i18n.t.bind(i18n), { message, code, params }));
+    this.code = coreCode(message, code);
   }
 }
 export async function webAccessTransport(url: string, signal: AbortSignal): Promise<string | undefined> {
@@ -680,6 +684,7 @@ async function request<T>(
       data?.error || `Request failed (${response.status})`,
       response.status,
       data?.code,
+      data?.params,
     );
   return data as T;
 }

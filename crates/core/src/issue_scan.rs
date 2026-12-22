@@ -27,13 +27,13 @@ pub struct Preview {
 }
 fn desktop(a: &App, h: &HeaderMap) -> std::result::Result<(), ApiError> {
     if crate::access::authenticate(a, h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(())
 }
 pub fn inspect(c: &Connection, id: i64, revision: i64) -> std::result::Result<Preview, String> {
     issues::reconcile(c)?;
-    let(root,label,path,key):(String,String,String,String)=c.query_row("SELECT rt.id,rt.label,rt.path,i.evidence_key FROM issues i LEFT JOIN resources r ON r.id=i.resource_id JOIN roots rt ON rt.id=coalesce(i.root_id,r.root_id) WHERE i.seq=?1 AND i.revision=?2 AND i.category IN ('availability','source') AND i.state IN ('open','deferred')",params![id,revision],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|"Issue changed. Refresh before reviewing the source.")?;
+    let(root,label,path,key):(String,String,String,String)=c.query_row("SELECT rt.id,rt.label,rt.path,i.evidence_key FROM issues i LEFT JOIN resources r ON r.id=i.resource_id JOIN roots rt ON rt.id=coalesce(i.root_id,r.root_id) WHERE i.seq=?1 AND i.revision=?2 AND i.category IN ('availability','source') AND i.state IN ('open','deferred')",params![id,revision],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|crate::say::ISSUE_CHANGED_REVIEW)?;
     let raw: Option<String> = c
         .query_row("SELECT exclude FROM source_watch WHERE root_id=?1", [&root], |r| r.get(0))
         .optional()
@@ -69,7 +69,7 @@ pub fn enqueue(
     }
     let p = inspect(c, id, revision)?;
     if p.digest != digest {
-        return Err("Source or exclusions changed. Review the scan again.".into());
+        return Err(crate::say::SCAN_PREVIEW_CHANGED.into());
     }
     let job = scan::enqueue(
         c,

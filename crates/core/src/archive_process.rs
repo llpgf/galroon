@@ -54,7 +54,7 @@ pub(crate) fn run(
 ) -> R<Output> {
     checkpoint()?;
     if password.is_some_and(|p| p.len() > 1024 || p.contains(['\r', '\n'])) {
-        return Err("Archive password must be one line of at most 1024 bytes".into());
+        return Err(crate::say::ARCHIVE_PASSWORD_INVALID.into());
     }
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| e.to_string())?;

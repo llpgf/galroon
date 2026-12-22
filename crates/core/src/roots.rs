@@ -27,7 +27,7 @@ fn sql<T>(r: rusqlite::Result<T>) -> R<T> {
 pub fn require_idle(c: &Connection) -> R<()> {
     let n:i64=sql(c.query_row("SELECT (SELECT count(*) FROM jobs WHERE kind!='artwork' AND state IN ('queued','running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)))?;
     if n > 0 {
-        return Err("Pause running tasks and wait for file operations to finish first".into());
+        return Err(crate::say::TASKS_RUNNING.into());
     }
     Ok(())
 }
@@ -66,24 +66,24 @@ fn snapshot(c: &Connection, rid: &str, target: &Path) -> R<(Preview, Vec<(String
     plans::validate_chain(target)?;
     let target = scan::canonical(target)?;
     if !target.is_dir() {
-        return Err("Choose an existing source folder".into());
+        return Err(crate::say::SOURCE_FOLDER_EXISTING.into());
     }
     let old: String = sql(c.query_row("SELECT path FROM roots WHERE id=?1", [rid], |r| r.get(0)))?;
     if Path::new(&old) == target {
-        return Err("This source already uses that folder".into());
+        return Err(crate::say::SOURCE_EXISTS.into());
     }
     // A partial plan has already moved some files while its resource and remaining items still use the old location.
     // Superseding it would lose that record, so the user must finish it first.
     let partial:bool=sql(c.query_row("SELECT EXISTS(SELECT 1 FROM plans p WHERE p.state='partial' AND (EXISTS(SELECT 1 FROM json_each(p.items) i JOIN files f ON f.id=json_extract(i.value,'$.file_id') WHERE f.root_id=?1) OR EXISTS(SELECT 1 FROM plan_locations l LEFT JOIN resources r ON r.id=l.resource_id WHERE l.plan_id=p.id AND (r.root_id=?1 OR l.root_path=?2))))",params![rid,old],|r|r.get(0)))?;
     if partial {
-        return Err("A file plan for this source was only partly executed. Retry it until it completes before changing the source location.".into());
+        return Err(crate::say::SOURCE_PLAN_PARTIAL.into());
     }
     let mut roots = sql(c.prepare("SELECT path FROM roots WHERE id!=?1"))?;
     for row in sql(roots.query_map([rid], |r| r.get::<_, String>(0)))? {
         let other = PathBuf::from(sql(row)?);
         let other = other.canonicalize().unwrap_or(other);
         if target.starts_with(&other) || other.starts_with(&target) {
-            return Err("The new folder overlaps another source".into());
+            return Err(crate::say::SOURCE_OVERLAPS.into());
         }
     }
     let mut s = sql(c.prepare("SELECT id,path,relative_path,size FROM files WHERE root_id=?1 ORDER BY id"))?;
@@ -155,7 +155,7 @@ pub fn remap(db: &Db, rid: &str, target: &Path, digest: &str) -> R<Preview> {
     let tx = sql(c.transaction())?;
     let (preview, mapped) = snapshot(&tx, rid, target)?;
     if preview.digest != digest {
-        return Err("Source mapping changed since preview. Review it again.".into());
+        return Err(crate::say::SOURCE_MAPPING_CHANGED.into());
     }
     for (fid, path, rel) in mapped {
         sql(tx.execute(

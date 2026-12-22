@@ -104,7 +104,7 @@ pub fn broken_dependencies(c: &Connection, definition: &Definition) -> R<Vec<Str
 }
 fn text(value: &str, max: usize) -> R<()> {
     if value.len() > max || value.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
-        return Err(ApiError("Invalid list text".into()));
+        return Err(ApiError(crate::say::LIST_TEXT_INVALID.into()));
     }
     Ok(())
 }
@@ -132,29 +132,29 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
         .optional()?;
     match current {
         Some((revision, _)) if revision != input.revision => {
-            return Err(ApiError("Smart list changed. Reload before editing.".into()))
+            return Err(ApiError(crate::say::SMART_LIST_CHANGED.into()))
         }
         None if input.revision != 0 || !matches!(input.edit, Action::Save { .. }) => {
-            return Err(ApiError("Smart list not found".into()))
+            return Err(ApiError(crate::say::SMART_LIST_NOT_FOUND.into()))
         }
         _ => {}
     }
     if current.is_some_and(|(_, deleted)| deleted) && !matches!(input.edit, Action::Restore) {
-        return Err(ApiError("Restore the smart list before editing".into()));
+        return Err(ApiError(crate::say::SMART_LIST_DELETED.into()));
     }
     match &input.edit {
         Action::Save { name, description, pinned, definition } => {
             text(name, 320)?;
             text(description, 10000)?;
             if name.trim().is_empty() {
-                return Err(ApiError("List name required".into()));
+                return Err(ApiError(crate::say::LIST_NAME_REQUIRED.into()));
             }
             if definition.schema_version != 1 {
                 return Err(ApiError("Unsupported rule version".into()));
             }
             crate::smart_rules::validate(&definition.rule).map_err(ApiError)?;
             if !broken_dependencies(c, definition)?.is_empty() {
-                return Err(ApiError("Repair missing or deleted tag conditions before saving".into()));
+                return Err(ApiError(crate::say::RULE_REPAIR_SAVE.into()));
             }
             c.execute("INSERT INTO smart_lists(id,name,description,pinned,revision,definition) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,pinned=excluded.pinned,revision=excluded.revision,definition=excluded.definition",params![id,name.trim(),description,pinned,input.revision+1,serde_json::to_string(definition).map_err(|e|ApiError(e.to_string()))?])?;
         }
@@ -200,7 +200,7 @@ pub async fn read(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<Stri
     crate::read_blocking(&a, move |c| {
         let row = read_one(c, &id)?;
         if who.role == "web" && row["deleted"] == true {
-            return Err(ApiError("Desktop access required".into()));
+            return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
         }
         Ok(Json(row))
     })
@@ -219,7 +219,7 @@ pub async fn index(
 ) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role == "web" && q.include_deleted {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     crate::read_blocking(&a, move |c| {
         let mut statement=c.prepare("SELECT id,name,pinned,revision,deleted FROM smart_lists WHERE (deleted=0 OR ?1) AND id>?2 ORDER BY id LIMIT 51")?;

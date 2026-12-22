@@ -360,3 +360,17 @@ async fn owner_browser_reads_match_desktop_without_web_projection_or_deny_routes
         }
     }
 }
+
+#[test]
+fn parts_of_a_withheld_sentence_are_withheld_too() {
+    let mut task = json!({"message":crate::say::MOVE_FAILED.with(&[("from", &"/nas/one"), ("to", &"tail of a name.zip"), ("reason", &"busy")])});
+    crate::say::label(&mut task, "message");
+    assert_eq!(task["message_params"]["to"], "tail of a name.zip");
+    scrub(&mut task, &[]);
+    assert_eq!(task, json!({"message":REDACTED,"message_code":"move_failed"}));
+    let mut open =
+        json!({"error":crate::say::VNDB_REFUSED.with(&[("status", &502)]),"params":{"status":"502"}});
+    let before = open.clone();
+    scrub(&mut open, &[]);
+    assert_eq!(open, before);
+}

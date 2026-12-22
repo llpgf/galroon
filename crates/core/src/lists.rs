@@ -34,7 +34,7 @@ pub struct Edit {
 }
 fn validate_text(s: &str, max: usize) -> R<()> {
     if s.chars().count() > max || s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
-        return Err(ApiError("Invalid list text".into()));
+        return Err(ApiError(crate::say::LIST_TEXT_INVALID.into()));
     }
     Ok(())
 }
@@ -42,7 +42,7 @@ fn name(s: &str) -> R<&str> {
     let s = s.trim();
     validate_text(s, 80)?;
     if s.is_empty() {
-        return Err(ApiError("List name required".into()));
+        return Err(ApiError(crate::say::LIST_NAME_REQUIRED.into()));
     }
     Ok(s)
 }
@@ -143,17 +143,17 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
         .optional()?;
     if matches!(input.edit, Action::Create { .. }) {
         if current.is_some() || input.revision != 0 {
-            return Err(ApiError("List already exists".into()));
+            return Err(ApiError(crate::say::LIST_EXISTS.into()));
         }
     } else {
         let Some((revision, deleted)) = current else {
-            return Err(ApiError("List not found".into()));
+            return Err(ApiError(crate::say::LIST_NOT_FOUND.into()));
         };
         if revision != input.revision {
-            return Err(ApiError("List changed. Reload first.".into()));
+            return Err(ApiError(crate::say::LIST_CHANGED.into()));
         }
         if deleted && !matches!(input.edit, Action::Restore) {
-            return Err(ApiError("Restore this list before editing".into()));
+            return Err(ApiError(crate::say::LIST_DELETED.into()));
         }
     }
     let mut result = json!({"id":id,"revision":input.revision+1});
@@ -194,7 +194,7 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
         }
         Action::Add { members } => {
             if members.is_empty() || members.len() > 10000 {
-                return Err(ApiError("Select 1–10000 works".into()));
+                return Err(ApiError(crate::say::LIST_SELECT_10000.into()));
             }
             let mut added = 0;
             let mut skipped = 0;
@@ -220,11 +220,11 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
                         || !vid.bytes().all(|b| b.is_ascii_digit())
                         || vid.starts_with('0')
                     {
-                        return Err(ApiError("Invalid VNDB work identity".into()));
+                        return Err(ApiError(crate::say::VNDB_LIST_ID_INVALID.into()));
                     }
                     validate_text(&member.title, 1000)?;
                     if member.title.trim().is_empty() {
-                        return Err(ApiError("Work title required".into()));
+                        return Err(ApiError(crate::say::WORK_TITLE_REQUIRED.into()));
                     }
                     member.title.trim().to_owned()
                 } else {
@@ -248,7 +248,7 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
         }
         Action::Remove { entry_id } => {
             if c.execute("DELETE FROM list_entries WHERE id=?1 AND list_id=?2", params![entry_id, id])? != 1 {
-                return Err(ApiError("Entry changed".into()));
+                return Err(ApiError(crate::say::LIST_ENTRY_CHANGED.into()));
             }
             c.execute("DELETE FROM list_entry_variants WHERE entry_id=?1", [entry_id])?;
             order(c, &ordered(c, id)?)?;
@@ -258,8 +258,10 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
             if *position == 0 || *position > ids.len() {
                 return Err(ApiError("Position is outside the list".into()));
             }
-            let old =
-                ids.iter().position(|v| v == entry_id).ok_or_else(|| ApiError("Entry changed".into()))?;
+            let old = ids
+                .iter()
+                .position(|v| v == entry_id)
+                .ok_or_else(|| ApiError(crate::say::LIST_ENTRY_CHANGED.into()))?;
             let moved = ids.remove(old);
             ids.insert(position - 1, moved);
             order(c, &ids)?;
@@ -274,13 +276,13 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
             if let Some(release) = preferred_release_id {
                 let wid = key
                     .strip_prefix("local:")
-                    .ok_or_else(|| ApiError("Save a local edition before selecting a preference".into()))?;
+                    .ok_or_else(|| ApiError(crate::say::LIST_EDITION_NEEDED.into()))?;
                 if !c.query_row(
                     "SELECT EXISTS(SELECT 1 FROM work_releases WHERE work_id=?1 AND release_id=?2)",
                     params![wid, release],
                     |r| r.get::<_, bool>(0),
                 )? {
-                    return Err(ApiError("Edition does not belong to this work".into()));
+                    return Err(ApiError(crate::say::LIST_EDITION_NOT_OF_WORK.into()));
                 }
             }
             c.execute(
@@ -327,7 +329,7 @@ pub fn read_page(c: &Connection, id: &str, q: &Page) -> R<Value> {
     let mut list=c.query_row("SELECT name,description,pinned,deleted,revision FROM curated_lists WHERE id=?1",[id],|r|Ok(json!({"id":id,"name":r.get::<_,String>(0)?,"description":r.get::<_,String>(1)?,"pinned":r.get::<_,bool>(2)?,"deleted":r.get::<_,bool>(3)?,"revision":r.get::<_,i64>(4)?})))?;
     let revision = list["revision"].as_i64().unwrap();
     if q.revision.is_some_and(|v| v != revision) || q.after.is_some() && q.revision.is_none() {
-        return Err(ApiError("List changed. Reload from the first page.".into()));
+        return Err(ApiError(crate::say::LIST_CHANGED_PAGE.into()));
     }
     if q.after.is_some_and(|v| v < 0) {
         return Err(ApiError("Invalid list cursor".into()));
@@ -414,7 +416,7 @@ pub async fn index(
 ) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if q.include_deleted && who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     crate::read_blocking(&a, move |c| {
         let mut stmt=c.prepare("SELECT id,name,description,pinned,deleted,revision,(SELECT count(*) FROM list_entries WHERE list_id=curated_lists.id) FROM curated_lists WHERE (deleted=0 OR ?1) AND id>?2 ORDER BY id LIMIT 51")?;
@@ -444,7 +446,7 @@ pub async fn read(
     crate::read_blocking(&a, move |c| {
         let result = read_page(c, &id, &q)?;
         if result["deleted"] == true && who.role == "web" {
-            return Err(ApiError("Desktop access required".into()));
+            return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
         }
         Ok(axum::Json(result))
     })

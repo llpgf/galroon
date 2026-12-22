@@ -60,7 +60,7 @@ fn page(c: &Connection, id: &str, q: &Options) -> Result<Value, ApiError> {
     if q.catalog_revision.is_some_and(|r| r != catalog_revision)
         || q.library_id.as_ref().is_some_and(|l| l != &library)
     {
-        return Err(ApiError("Resource files changed. Restart from the first page.".into()));
+        return Err(ApiError(crate::say::RESOURCE_FILES_CHANGED.into()));
     }
     let source=c.query_row("SELECT title,revision,root_id FROM resources WHERE id=?1",[id],|r|Ok(json!({"id":id,"title":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"root_id":r.get::<_,String>(2)?})))?;
     let offset = if let Some(raw) = &q.before {
@@ -76,7 +76,7 @@ fn page(c: &Connection, id: &str, q: &Options) -> Result<Value, ApiError> {
             || cursor.query != q.query
             || cursor.offset < 0
         {
-            return Err(ApiError("Resource files changed. Restart from the first page.".into()));
+            return Err(ApiError(crate::say::RESOURCE_FILES_CHANGED.into()));
         }
         cursor.offset
     } else {
@@ -317,7 +317,7 @@ mod tests {
                 .await
                 .unwrap()
                 .status(),
-            400
+            409
         );
         assert_eq!(
             client

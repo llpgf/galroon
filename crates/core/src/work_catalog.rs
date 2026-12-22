@@ -56,7 +56,7 @@ pub fn page(c: &Connection, before: Option<&str>) -> Result<Value, ApiError> {
                 return Err(ApiError("Invalid collection cursor".into()));
             }
             if p.library != library || p.revision != revision {
-                return Err(ApiError("Collection changed. Reload before continuing.".into()));
+                return Err(ApiError(crate::say::COLLECTION_CHANGED_PAGE.into()));
             }
             Ok(p)
         })
@@ -95,7 +95,7 @@ pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<ListQuery>
 pub async fn detail(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> crate::Result<Value> {
     crate::auth(&a, &h)?;
     crate::read_blocking(&a, move |c| {
-        Ok(Json(one(c, &id)?.ok_or_else(|| ApiError("Work not found or merged".into()))?))
+        Ok(Json(one(c, &id)?.ok_or_else(|| ApiError(crate::say::WORK_NOT_FOUND_OR_MERGED.into()))?))
     })
     .await
 }
@@ -135,7 +135,7 @@ pub fn lookup_page(c: &Connection, q: &LookupQuery) -> Result<Value, ApiError> {
     let revision: i64 =
         c.query_row("SELECT revision FROM smart_catalog_state WHERE singleton=1", [], |r| r.get(0))?;
     if q.revision.is_some_and(|r| r != revision) || q.library_id.as_ref().is_some_and(|id| id != &library) {
-        return Err(ApiError("Collection changed. Reload before continuing.".into()));
+        return Err(ApiError(crate::say::COLLECTION_CHANGED_PAGE.into()));
     }
     let predicate =
         if q.local { "w.id=?1" } else { "w.vndb_id IS NOT NULL AND w.vndb_id!='' AND w.vndb_id=?1" };
@@ -165,7 +165,7 @@ pub async fn lookup(
 }
 
 pub fn work_assets(c: &Connection, id: &str) -> Result<Value, ApiError> {
-    let work = one(c, id)?.ok_or_else(|| ApiError("Work not found or merged".into()))?;
+    let work = one(c, id)?.ok_or_else(|| ApiError(crate::say::WORK_NOT_FOUND_OR_MERGED.into()))?;
     Ok(
         json!({"work":work,"resources":crate::resource_catalog::rows(c,Some(id))?,"editions":crate::editions::summaries_for_work(c,id)?,"library_id":crate::context::library(c)?.id,"revision":c.query_row("SELECT revision FROM smart_catalog_state WHERE singleton=1",[],|r|r.get::<_,i64>(0))?}),
     )
@@ -192,11 +192,8 @@ pub(crate) async fn read_snapshot(
     a: App,
     action: impl FnOnce(&Connection) -> Result<Value, ApiError> + Send + 'static,
 ) -> crate::Result<Value> {
-    let permit = crate::collection_catalog::admit_reader(
-        &READ_GATE,
-        "Other work queries are running. Retry in a moment.",
-    )
-    .await?;
+    let permit =
+        crate::collection_catalog::admit_reader(&READ_GATE, crate::say::WORK_QUERIES_BUSY.text).await?;
     // spawn_blocking outlives its awaiting future. Keep cancellation sticky so it
     // also interrupts SQL started after the request future has already gone away.
     let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -446,7 +443,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
         let edition: Value = client
             .get(format!("{base}/releases/shared-edition"))
             .bearer_auth(&app.token)
@@ -565,12 +562,14 @@ mod tests {
                 .await
                 .unwrap()
                 .status(),
-            reqwest::StatusCode::BAD_REQUEST
+            reqwest::StatusCode::CONFLICT
         );
-        for path in ["works/absent", "works?before=bad", "works?paged=true&before=bad"] {
+        for (path, status) in
+            [("works/absent", 404), ("works?before=bad", 400), ("works?paged=true&before=bad", 400)]
+        {
             assert_eq!(
                 client.get(format!("{base}/{path}")).bearer_auth(&app.token).send().await.unwrap().status(),
-                reqwest::StatusCode::BAD_REQUEST
+                status
             );
         }
         server.abort();

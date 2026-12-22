@@ -108,7 +108,7 @@ pub(crate) fn list_archive_controlled(
     password: Option<&str>,
     checkpoint: impl FnMut() -> R<()>,
 ) -> R<Vec<(String, u64)>> {
-    let exe = helper().ok_or("Archive helper is unavailable")?;
+    let exe = helper().ok_or(crate::say::ARCHIVE_TOOL_MISSING)?;
     let mut c = hidden_command(&exe);
     c.args(["l", "-slt", "-ba", "-sccUTF-8"])
         .arg("--")
@@ -118,9 +118,7 @@ pub(crate) fn list_archive_controlled(
         .stderr(Stdio::piped());
     let out = crate::archive_process::run(&mut c, password, crate::archive_process::LIST_LIMITS, checkpoint)?;
     if !out.status.success() {
-        return Err(
-            "Archive cannot be read: a password, missing volume, or supported format may be required".into(),
-        );
+        return Err(crate::say::ARCHIVE_UNREADABLE.into());
     }
     let text = std::str::from_utf8(&out.stdout).map_err(|_| "Archive listing is not valid UTF-8")?;
     crate::archive_manifest::parse(&text.replace("\r\n", "\n"))
@@ -169,10 +167,7 @@ fn resource_files(db: &Db, rid: &str) -> R<Vec<SourceFile>> {
                 let key = (path.parent().unwrap_or(Path::new("")).to_string_lossy().to_lowercase(), part.key);
                 if keys.contains(&key) {
                     if availability != "present" {
-                        return Err(
-                            "A known archive volume is missing or unverified. Reconnect and scan its source."
-                                .into(),
-                        );
+                        return Err(crate::say::ARCHIVE_VOLUME_MISSING.into());
                     }
                     if !files.iter().any(|f| f.0 == fid) {
                         files.push((fid, p, size, mtime));
@@ -193,11 +188,11 @@ fn selected_files(rid: &str, files: &[SourceFile], selection: Option<&Selection>
         return Ok(files.to_vec());
     };
     if selection.manifest_digest != manifest_digest(rid, files) {
-        return Err("The file list changed. Refresh the preview and select your files again.".into());
+        return Err(crate::say::FILE_LIST_CHANGED.into());
     }
     let ids: std::collections::BTreeSet<_> = selection.file_ids.iter().collect();
     if ids.is_empty() || ids.len() != selection.file_ids.len() {
-        return Err("Select one or more distinct files to copy".into());
+        return Err(crate::say::SELECT_FILES_TO_COPY.into());
     }
     let selected: Vec<_> = files.iter().filter(|f| ids.contains(&f.0)).cloned().collect();
     if selected.len() != ids.len() {
@@ -207,13 +202,13 @@ fn selected_files(rid: &str, files: &[SourceFile], selection: Option<&Selection>
     for group in crate::multipart::check_known(&files.iter().map(|f| f.1.clone()).collect::<Vec<_>>())? {
         let count = group.members.iter().filter(|p| paths.contains(p)).count();
         if count > 0 && count != group.members.len() {
-            return Err("Select every file in an archive volume group, or deselect the whole group.".into());
+            return Err(crate::say::ARCHIVE_SELECT_VOLUMES.into());
         }
     }
     Ok(selected)
 }
 fn resource_base(files: &[SourceFile]) -> R<PathBuf> {
-    let first = files.first().ok_or("Resource has no available files")?;
+    let first = files.first().ok_or(crate::say::FILES_NONE_AVAILABLE)?;
     let mut base = PathBuf::from(&first.1);
     base.pop();
     for (_, p, _, _) in files {
@@ -252,7 +247,7 @@ pub fn create_selected(
     let dest = scan::canonical(Path::new(dest))?;
     plans::validate_chain(&dest)?;
     if !dest.is_dir() {
-        return Err("Choose an existing destination folder".into());
+        return Err(crate::say::DESTINATION_REQUIRED.into());
     }
     let title: String = db
         .lock()
@@ -261,28 +256,28 @@ pub fn create_selected(
         .map_err(|e| e.to_string())?;
     let files = resource_files(db, rid)?;
     if files.is_empty() {
-        return Err("Resource has no available files".into());
+        return Err(crate::say::FILES_NONE_AVAILABLE.into());
     }
     let source_file_count = files.len();
     let selected = selected_files(rid, &files, selection)?;
     if extract && !selected.iter().any(|f| is_archive_entry(&f.1)) {
-        return Err("Select a supported archive to extract, or turn off extraction.".into());
+        return Err(crate::say::ARCHIVE_NOT_SELECTED.into());
     }
     let base = resource_base(&files)?;
     let reuse_existing = dest == scan::canonical(&base)?;
     if reuse_existing && extract {
-        return Err("Choose a separate destination to extract archives. Existing source files are reused without extraction.".into());
+        return Err(crate::say::ARCHIVE_SAME_FOLDER.into());
     }
     let mut members = Vec::new();
     for (fid, p, size, modified) in selected {
         let path = scan::canonical(Path::new(&p))?;
         plans::validate_chain(&path)?;
         if dest.starts_with(&path) {
-            return Err("Destination cannot be inside source data".into());
+            return Err(crate::say::DESTINATION_IN_SOURCE.into());
         }
         let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
         if !metadata.is_file() || metadata.len() != size as u64 || mtime(&metadata) != modified {
-            return Err("A selected source file changed. Scan the source and refresh the preview.".into());
+            return Err(crate::say::ACQUIRE_SOURCE_CHANGED.into());
         }
         let relative = path.strip_prefix(&base).map_err(|e| e.to_string())?.to_string_lossy().to_string();
         members.push(Member {
@@ -307,7 +302,7 @@ pub fn create_selected(
         dest.join(format!("{} [{}]", plans::safe_name(&title), &rid[..8]))
     };
     if !reuse_existing && final_folder.exists() {
-        return Err("Destination already exists. Choose another folder.".into());
+        return Err(crate::say::DESTINATION_EXISTS_CHOOSE.into());
     }
     let spec = Spec {
         resource_id: rid.into(),
@@ -329,9 +324,7 @@ fn validate_existing(member: &Member) -> R<()> {
     plans::validate_chain(source)?;
     let metadata = fs::metadata(source).map_err(|e| e.to_string())?;
     if !metadata.is_file() || metadata.len() != member.size || mtime(&metadata) != member.mtime {
-        return Err(
-            "Source changed since this task was queued. Scan the source and create a new task.".into()
-        );
+        return Err(crate::say::ACQUIRE_QUEUED_CHANGED.into());
     }
     Ok(())
 }
@@ -365,7 +358,7 @@ pub(crate) fn control(db: &Db, jid: &str) -> R<()> {
     };
     c.execute("UPDATE jobs SET state=?2,updated=?3 WHERE id=?1", params![jid, next, now()])
         .map_err(|e| e.to_string())?;
-    Err("Task stopped at a safe checkpoint".into())
+    Err(crate::say::JOB_STOPPED.into())
 }
 fn progress(db: &Db, jid: &str, bytes: u64, processed: usize, current: &str) -> R<()> {
     let c = db.lock().map_err(|e| e.to_string())?;
@@ -467,7 +460,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
     };
     if spec.reuse_existing {
         if spec.extract {
-            return Err("Existing files cannot be extracted in place. Choose a separate destination.".into());
+            return Err(crate::say::ARCHIVE_IN_PLACE.into());
         }
         plans::require_resource_available(db, &spec.resource_id)?;
         for (index, m) in spec.files.iter().enumerate() {
@@ -495,7 +488,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
     let journal = stage.join("publication.json");
     if Path::new(&spec.final_folder).exists() {
         if copied.exists() || !journal.is_file() {
-            return Err("Destination is occupied; no files were overwritten".into());
+            return Err(crate::say::DESTINATION_OCCUPIED.into());
         }
         plans::validate_chain(&journal)?;
         let saved: Receipt = serde_json::from_slice(&fs::read(&journal).map_err(|e| e.to_string())?)
@@ -514,7 +507,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
         plans::validate_chain(source)?;
         let metadata = fs::metadata(source).map_err(|e| e.to_string())?;
         if metadata.len() != m.size || mtime(&metadata) != m.mtime {
-            return Err("Source changed since the transfer was queued. Create a new task.".into());
+            return Err(crate::say::ACQUIRE_TRANSFER_CHANGED.into());
         }
         let target = copied.join(&m.relative);
         plans::validate_chain(&target)?;
@@ -566,7 +559,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
         if fs::metadata(&partial).map_err(|e| e.to_string())?.len() != m.size
             || mtime(&fs::metadata(source).map_err(|e| e.to_string())?) != m.mtime
         {
-            return Err("Source changed during transfer".into());
+            return Err(crate::say::ACQUIRE_CHANGED_DURING.into());
         }
         plans::no_replace_move(&partial, &target)?;
         progress(db, jid, total, index + 1, &m.relative)?;
@@ -580,7 +573,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
     if spec.extract {
         let archives: Vec<_> = spec.files.iter().filter(|m| is_archive_entry(&m.relative)).collect();
         if archives.is_empty() {
-            return Err("No supported archive entry found. Files are staged; retry as copy-only.".into());
+            return Err(crate::say::ARCHIVE_NONE_FOUND.into());
         }
         remove_stale_extractions(&stage)?;
         for m in archives {
@@ -612,7 +605,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
             fs::create_dir(&extract_stage).map_err(|e| e.to_string())?;
             // A failed or interrupted attempt restarts in a new folder, so its partial tree is removed now.
             let attempt = (|| -> R<()> {
-                let exe = helper().ok_or("Archive helper unavailable")?;
+                let exe = helper().ok_or(crate::say::ARCHIVE_TOOL_MISSING_COPY)?;
                 let mut cmd = hidden_command(&exe);
                 cmd.args(["x", "-y", "-sccUTF-8", "-bd"])
                     .arg(format!("-o{}", extract_stage.display()))
@@ -636,9 +629,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
                     }
                     if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                         if !status.success() {
-                            return Err(
-                                "Extraction failed. Check password, volumes and available space.".into()
-                            );
+                            return Err(crate::say::ARCHIVE_EXTRACT_FAILED.into());
                         }
                         break;
                     }
@@ -700,7 +691,7 @@ pub fn is_archive_entry(s: &str) -> bool {
     [".zip", ".7z", ".iso"].iter().any(|ext| name.ends_with(ext))
 }
 fn verify_volume_group(db: &Db, jid: &str, path: &Path, password: Option<&str>) -> R<()> {
-    let exe = helper().ok_or("Archive helper is required to verify multipart completeness")?;
+    let exe = helper().ok_or(crate::say::ARCHIVE_TOOL_NEEDED)?;
     let mut cmd = hidden_command(&exe);
     cmd.args(["t", "-bd", "-y"])
         .arg("--")
@@ -723,7 +714,7 @@ fn verify_volume_group(db: &Db, jid: &str, path: &Path, password: Option<&str>) 
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             if !status.success() {
-                return Err("Archive volume verification failed. Check for a missing last volume, damaged data or a required password.".into());
+                return Err(crate::say::ARCHIVE_VERIFY_FAILED.into());
             }
             break;
         }

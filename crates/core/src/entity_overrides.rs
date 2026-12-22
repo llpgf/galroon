@@ -12,7 +12,7 @@ use axum::{
 fn authorize(a: &crate::App, h: &HeaderMap) -> R<()> {
     let identity = crate::access::authenticate(a, h)?;
     if !matches!(identity.role.as_str(), "owner" | "desktop" | "web_owner") {
-        return Err(ApiError("Local owner access required".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(())
 }
@@ -107,13 +107,13 @@ fn validate(id: &str, fields: &Fields) -> R<()> {
     if fields.name.as_ref().is_some_and(|name| {
         name.trim().is_empty() || name.chars().count() > 300 || name.chars().any(char::is_control)
     }) {
-        return Err(ApiError("Name must contain 1–300 characters without control characters".into()));
+        return Err(ApiError(crate::say::ENTITY_NAME_LENGTH.into()));
     }
     if fields.description.as_ref().is_some_and(|text| {
         text.chars().count() > 20000
             || text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     }) {
-        return Err(ApiError("Description is too long or contains unsupported control characters".into()));
+        return Err(ApiError(crate::say::ENTITY_TEXT_INVALID.into()));
     }
     Ok(())
 }
@@ -141,7 +141,7 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
     }
     let (revision, before) = read(c, id)?;
     if revision != input.revision {
-        return Err(ApiError("Entity changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::ENTITY_CHANGED.into()));
     }
     let before = serde_json::to_string(&before).map_err(|e| ApiError(e.to_string()))?;
     let after = serde_json::to_string(&input.fields).map_err(|e| ApiError(e.to_string()))?;

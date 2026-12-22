@@ -65,7 +65,7 @@ async fn search(name: &str) -> Result<Vec<Value>> {
     let response=reqwest::Client::new().post(format!("{}/vn",crate::matching::vndb_api())).timeout(Duration::from_secs(25))
         .json(&json!({"filters":["search","=",name],"fields":"title,alttitle,titles.title,aliases,released","results":10})).send().await.map_err(|e|Error(e.to_string()))?;
     if !response.status().is_success() {
-        return Err(Error(format!("VNDB returned {}; try again later", response.status())));
+        return Err(Error(crate::say::VNDB_REFUSED_METADATA.with(&[("status", &response.status())])));
     }
     let data: Value = response.json().await.map_err(|e| Error(e.to_string()))?;
     Ok(data["results"].as_array().cloned().unwrap_or_default())
@@ -141,14 +141,14 @@ pub struct Link {
 /// Manual pairing for a card without files. Two cards for one VNDB work are merged with Group works instead.
 pub async fn set(State(a): State<App>, h: HeaderMap, Json(input): Json<Link>) -> crate::Result<Value> {
     if crate::access::authenticate(&a, &h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     if !input
         .vndb_id
         .strip_prefix('v')
         .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
     {
-        return Err(ApiError("Invalid VNDB work identifier".into()));
+        return Err(ApiError(crate::say::VNDB_ID_INVALID.into()));
     }
     let mut c = a.db.lock().unwrap();
     let tx = c.transaction()?;
@@ -168,17 +168,15 @@ pub(crate) fn pair(
             Ok((r.get(0)?, r.get(1)?))
         })
         .optional()?;
-    let Some((revision, existing)) = current else { return Err(ApiError("Work not found".into())) };
+    let Some((revision, existing)) = current else { return Err(ApiError(crate::say::WORK_NOT_FOUND.into())) };
     if revision != input.1 {
-        return Err(ApiError("This work changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::WORK_CHANGED.into()));
     }
     if existing.is_some_and(|v| !v.is_empty()) {
-        return Err(ApiError("This card is already paired with VNDB".into()));
+        return Err(ApiError(crate::say::VNDB_ALREADY_LINKED.into()));
     }
     if taken(tx, input.0, input.2) {
-        return Err(ApiError(
-            "Another card already has this VNDB work. Use Group works to merge the two cards.".into(),
-        ));
+        return Err(ApiError(crate::say::VNDB_LINKED_ELSEWHERE.into()));
     }
     link(tx, input.0, input.2)?;
     Ok(())

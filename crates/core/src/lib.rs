@@ -71,6 +71,7 @@ pub mod resource_kinds;
 pub mod resource_members_page;
 pub mod resource_page;
 pub mod roots;
+pub mod say;
 pub mod scan;
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 mod secret_files;
@@ -152,26 +153,7 @@ pub struct ApiError(pub String);
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         diagnostics::record("error", "api.error", &self.0, None);
-        if self.0 == access::CREDENTIAL_INVALID {
-            return (StatusCode::UNAUTHORIZED, Json(json!({"error":self.0,"code":"credential_invalid"})))
-                .into_response();
-        }
-        (
-            if self.0 == "Authentication required" {
-                StatusCode::UNAUTHORIZED
-            } else if self.0 == "Local owner access required"
-                || self.0 == "Desktop access required"
-                || self.0 == "Owner access required for full backups"
-            {
-                StatusCode::FORBIDDEN
-            } else if self.0.ends_with("Retry in a moment.") {
-                StatusCode::SERVICE_UNAVAILABLE
-            } else {
-                StatusCode::BAD_REQUEST
-            },
-            Json(json!({"error":self.0})),
-        )
-            .into_response()
+        say::respond(&self.0)
     }
 }
 impl From<rusqlite::Error> for ApiError {
@@ -230,8 +212,6 @@ impl App {
         dirs
     }
 }
-const PROTECTED_FOLDER: &str =
-    "This folder overlaps Galroon's own data, identity or control folder. Choose a folder outside it.";
 fn path_key(p: &std::path::Path) -> Vec<std::ffi::OsString> {
     p.components()
         .map(|c| {
@@ -254,7 +234,7 @@ pub(crate) fn refuse_protected(
         let dir = scan::canonical(dir).unwrap_or_else(|_| dir.clone());
         let other = path_key(&dir);
         if !other.is_empty() && (key.starts_with(&other) || other.starts_with(&key)) {
-            return Err(PROTECTED_FOLDER.into());
+            return Err(say::FOLDER_IS_PROTECTED.into());
         }
     }
     Ok(())
@@ -563,9 +543,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
 }
 /// A panicking handler answers 500 instead of dropping the connection; the panic message is not sent to clients.
 fn panic_layer() -> tower_http::catch_panic::CatchPanicLayer<fn(Box<dyn std::any::Any + Send>) -> Response> {
-    tower_http::catch_panic::CatchPanicLayer::custom(|_| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"Internal error"}))).into_response()
-    })
+    tower_http::catch_panic::CatchPanicLayer::custom(|_| say::respond(say::INTERNAL_ERROR.text))
 }
 pub async fn serve(app: App, port: u16) -> std::result::Result<(), String> {
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
@@ -685,12 +663,12 @@ async fn roots(State(a): State<App>, h: HeaderMap) -> Result<Value> {
 }
 async fn add_root(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     auth(&a, &h)?;
-    let p = v["path"].as_str().ok_or(ApiError("Choose a source folder".into()))?.to_owned();
+    let p = v["path"].as_str().ok_or(ApiError(crate::say::SOURCE_FOLDER_REQUIRED.into()))?.to_owned();
     let protected = a.protected();
     let p = tokio::task::spawn_blocking(move || {
         let p = scan::canonical(std::path::Path::new(&p))?;
         if !p.is_dir() {
-            return Err("Source must be a folder".to_owned());
+            return Err(crate::say::SOURCE_NOT_FOLDER.to_string());
         }
         refuse_protected(&p, &protected)?;
         Ok(p)
@@ -730,7 +708,7 @@ async fn matching_history(
 ) -> Result<Value> {
     let who = access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     read_blocking(&a, move |c| {
         Ok(Json(if q.attempts {
@@ -785,8 +763,10 @@ async fn create_work(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -
     Ok(Json(create_work_in(&a.db.lock_or_recover(), &v)?))
 }
 pub(crate) fn create_work_in(c: &rusqlite::Connection, v: &Value) -> std::result::Result<Value, ApiError> {
-    let title =
-        v["title"].as_str().filter(|s| !s.trim().is_empty()).ok_or(ApiError("A title is required".into()))?;
+    let title = v["title"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or(ApiError(crate::say::TITLE_REQUIRED.into()))?;
     let wid = db::id();
     if let Some(external) = v["vndb_id"].as_str() {
         use rusqlite::OptionalExtension;
@@ -822,14 +802,14 @@ async fn update_work(
     let revision = v["revision"].as_i64().ok_or(ApiError("Revision is required".into()))?;
     let old: i64 = c.query_row("SELECT revision FROM works WHERE id=?1", [&wid], |r| r.get(0))?;
     if old != revision {
-        return Err(ApiError("This work changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::WORK_CHANGED.into()));
     }
     for field in ["title", "notes", "status"] {
         if let Some(value) = v[field].as_str() {
             if field == "status"
                 && !["none", "backlog", "playing", "completed", "on_hold", "dropped"].contains(&value)
             {
-                return Err(ApiError("Unknown status".into()));
+                return Err(ApiError(crate::say::STATUS_UNKNOWN.into()));
             }
             c.execute(&format!("UPDATE works SET {field}=?2 WHERE id=?1"), params![wid, value])?;
         }
@@ -909,7 +889,7 @@ async fn refresh_matching(State(a): State<App>, h: HeaderMap) -> Result<Value> {
 }
 async fn vndb_search(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     auth(&a, &h)?;
-    let query = v["query"].as_str().ok_or(ApiError("Search text required".into()))?;
+    let query = v["query"].as_str().ok_or(ApiError(crate::say::SEARCH_TEXT_REQUIRED.into()))?;
     let mut hints = Vec::new();
     if let Some(id) = v["resource_id"].as_str() {
         let c = a.db.lock_or_recover();
@@ -975,14 +955,14 @@ async fn remap_root(
 async fn backup_history(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     let who = access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     off_thread(move || Ok(Json(backup::history(&a.db)?))).await
 }
 async fn export_backup(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     let who = access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     let mode = match v.get("mode") {
         None => backup::Mode::Portable,
@@ -990,7 +970,7 @@ async fn export_backup(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
             .map_err(|_| ApiError("Mode must be portable or full".into()))?,
     };
     if mode == backup::Mode::Full && who.role != "owner" {
-        return Err(ApiError("Owner access required for full backups".into()));
+        return Err(ApiError(crate::say::OWNER_ONLY_FULL_BACKUP.into()));
     }
     let destination = text(&v, "destination")?;
     let path = tokio::task::spawn_blocking(move || {
@@ -1009,7 +989,7 @@ async fn inspect_backup(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>
     Ok(Json(serde_json::to_value(manifest).map_err(|e| ApiError(e.to_string()))?))
 }
 fn core_not_fresh() -> Response {
-    (StatusCode::CONFLICT,Json(json!({"error":"First-run restore is only available on a fresh Core with no owner, roots, works or sessions","code":"core_not_fresh"}))).into_response()
+    say::respond(say::CORE_NOT_FRESH.text)
 }
 fn require_fresh_owner(a: &App, transport: Transport, h: &HeaderMap) -> std::result::Result<(), Response> {
     if transport != Transport::Loopback {
@@ -1021,9 +1001,7 @@ fn require_fresh_owner(a: &App, transport: Transport, h: &HeaderMap) -> std::res
     }
     let who = access::authenticate(a, h).map_err(|e| ApiError(e).into_response())?;
     if who.role != "owner" {
-        return Err(
-            (StatusCode::FORBIDDEN, Json(json!({"error":"Local owner access required"}))).into_response()
-        );
+        return Err(say::respond(say::OWNER_ONLY.text));
     }
     match backup::is_fresh_core(&a.db) {
         Ok(true) => Ok(()),
@@ -1115,7 +1093,7 @@ async fn merge_work(
 }
 async fn split_preview(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Value> {
     if access::authenticate(&a, &h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     read_blocking(&a, move |c| Ok(Json(split_private::preview(&c, &id)?))).await
 }
@@ -1162,7 +1140,7 @@ async fn fetch_metadata_source(
     Json(v): Json<Value>,
 ) -> Result<Value> {
     if access::authenticate(&a, &h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     let revision = v["revision"].as_i64().ok_or(ApiError("Revision required".into()))?;
     let source = text(&v, "source")?;
@@ -1183,11 +1161,9 @@ async fn refresh_metadata(
         [&id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let source = metadata::fetch(
-        &external.ok_or(ApiError("This work has no VNDB source".into()))?,
-        release.as_deref(),
-    )
-    .await?;
+    let source =
+        metadata::fetch(&external.ok_or(ApiError(crate::say::NO_VNDB_SOURCE.into()))?, release.as_deref())
+            .await?;
     let revision = metadata::apply(&a.db, &id, revision, &json!({}), &[], Some(source))?;
     Ok(Json(json!({"revision":revision,"conflicts":metadata::conflicts(&a.db,&id)?})))
 }
@@ -1332,9 +1308,7 @@ async fn start_acquire(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
     let destination = tokio::task::spawn_blocking(move || {
         let dest = scan::canonical(std::path::Path::new(&destination))?;
         refuse_protected(&dest, &protected)?;
-        dest.into_os_string()
-            .into_string()
-            .map_err(|_| "Choose a destination folder with a valid name".to_owned())
+        dest.into_os_string().into_string().map_err(|_| crate::say::DESTINATION_NAME_INVALID.to_string())
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;
@@ -1347,7 +1321,7 @@ async fn start_acquire(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
             v["extract"].as_bool().unwrap_or(false),
             Some(
                 &serde_json::from_value::<acquire::Selection>(v.clone())
-                    .map_err(|_| ApiError("Review and select the files before starting a transfer".into()))?,
+                    .map_err(|_| ApiError(crate::say::SELECT_FILES_FIRST.into()))?,
             ),
         )?
     };
@@ -1465,7 +1439,7 @@ mod protected_folder_tests {
                 .err()
                 .expect("protected folder must be refused")
                 .0;
-            assert_eq!(err, PROTECTED_FOLDER, "{path:?}");
+            assert_eq!(err, say::FOLDER_IS_PROTECTED.text, "{path:?}");
             let err = start_acquire(
                 State(a.clone()),
                 h.clone(),
@@ -1475,7 +1449,7 @@ mod protected_folder_tests {
             .err()
             .expect("protected destination must be refused")
             .0;
-            assert_eq!(err, PROTECTED_FOLDER, "{path:?}");
+            assert_eq!(err, say::FOLDER_IS_PROTECTED.text, "{path:?}");
         }
         assert_eq!(
             a.db.lock().unwrap().query_row("SELECT count(*) FROM roots", [], |r| r.get::<_, i64>(0)).unwrap(),
@@ -1554,7 +1528,7 @@ mod panic_tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
-        assert_eq!(&body[..], br#"{"error":"Internal error"}"#);
+        assert_eq!(&body[..], br#"{"error":"Internal error","code":"internal_error"}"#);
     }
 }
 #[cfg(test)]

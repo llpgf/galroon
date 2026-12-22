@@ -172,7 +172,7 @@ impl BatchRunner {
     fn reserve(&self, scope: &str, stop: &Arc<AtomicBool>) -> Result<Reservation<'_>, ApiError> {
         let mut s = self.state.lock_or_recover();
         if s.running {
-            return Err(ApiError("A batch translation is already running".into()));
+            return Err(ApiError(crate::say::TRANSLATION_RUNNING.into()));
         }
         let generation = s.generation.wrapping_add(1);
         *s = BatchStatus {
@@ -221,7 +221,7 @@ pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
 #[cfg(any(windows, target_os = "macos"))]
 fn cred_entry(id: &str) -> R<keyring::Entry> {
     keyring::Entry::new("Galroon.Translation", id)
-        .map_err(|_| "System credential storage is unavailable".into())
+        .map_err(|_| crate::say::CREDENTIAL_STORAGE_UNAVAILABLE.into())
 }
 #[cfg(any(windows, target_os = "macos"))]
 fn cred_write(dir: &Path, id: &str, key: &str) -> R<()> {
@@ -319,17 +319,16 @@ pub fn normalize_base_url(raw: &str) -> R<String> {
     if trimmed.is_empty() {
         return Ok(String::new());
     }
-    let parsed = reqwest::Url::parse(trimmed)
-        .map_err(|_| "Base URL must be a valid http:// or https:// URL".to_owned())?;
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| crate::say::TRANSLATION_URL_INVALID.to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("Base URL must use http:// or https://".into());
+        return Err(crate::say::TRANSLATION_URL_SCHEME.into());
     }
     if !parsed.username().is_empty()
         || parsed.password().is_some()
         || parsed.query().is_some()
         || parsed.fragment().is_some()
     {
-        return Err("Base URL must not contain credentials, query parameters, or fragments".into());
+        return Err(crate::say::TRANSLATION_URL_CREDENTIALS.into());
     }
     let mut out = parsed.to_string();
     if !out.ends_with('/') {
@@ -638,7 +637,7 @@ fn build_genai_client(settings: &StoredSettings, api_key: String) -> R<(Client, 
         if is_loopback_url(&endpoint_url) {
             "local".to_owned()
         } else {
-            return Err("API key is required for this provider".into());
+            return Err(crate::say::TRANSLATION_KEY_REQUIRED.into());
         }
     } else {
         api_key
@@ -673,29 +672,31 @@ async fn execute_llm_translation(
 ) -> R<(String, String)> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return Err("Source description is empty".into());
+        return Err(crate::say::TRANSLATION_SOURCE_EMPTY.into());
     }
     if trimmed.chars().count() > MAX_SOURCE_CHARS {
-        return Err(format!("Source text is too long (max {MAX_SOURCE_CHARS} characters)"));
+        return Err(crate::say::TRANSLATION_SOURCE_TOO_LONG.with(&[("limit", &MAX_SOURCE_CHARS)]));
     }
     let api_key =
         settings.credential_id.as_deref().and_then(|id| cred_read(device_dir, id).ok()).unwrap_or_default();
     let (client, model_name) = build_genai_client(settings, api_key)?;
     let prompt = effective_system_prompt(settings, glossary);
     let req = ChatRequest::from_system(prompt).append_message(ChatMessage::user(trimmed));
-    let res =
-        client.exec_chat(&model_name, req, None).await.map_err(|e| format!("LLM translation failed: {e}"))?;
+    let res = client
+        .exec_chat(&model_name, req, None)
+        .await
+        .map_err(|e| crate::say::TRANSLATION_FAILED.with(&[("reason", &e)]))?;
     let translated = res
         .into_first_text()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "LLM returned an empty translation".to_owned())?;
+        .ok_or_else(|| crate::say::TRANSLATION_EMPTY.to_string())?;
     Ok((translated, model_name))
 }
 
 fn require_writable(a: &App, h: &HeaderMap) -> Result<(), ApiError> {
     if crate::access::authenticate(a, h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(())
 }
@@ -765,7 +766,9 @@ pub async fn save_settings_route(
     }
     if let Some(prompt) = patch.system_prompt {
         if prompt.chars().count() > MAX_PROMPT_CHARS {
-            return Err(ApiError(format!("System prompt exceeds {MAX_PROMPT_CHARS} characters")));
+            return Err(ApiError(
+                crate::say::TRANSLATION_PROMPT_TOO_LONG.with(&[("limit", &MAX_PROMPT_CHARS)]),
+            ));
         }
         settings.system_prompt = prompt.trim().to_owned();
     }
@@ -859,12 +862,12 @@ pub async fn test_connection(
     let res = client
         .exec_chat(&model_name, chat, None)
         .await
-        .map_err(|e| ApiError(format!("Connection test failed: {e}")))?;
+        .map_err(|e| ApiError(crate::say::TRANSLATION_TEST_FAILED.with(&[("reason", &e)])))?;
     let sample = res
         .into_first_text()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| ApiError("Provider returned an empty reply".into()))?;
+        .ok_or_else(|| ApiError(crate::say::TRANSLATION_TEST_EMPTY.into()))?;
     Ok(Json(
         json!({"ok":true,"provider":settings.provider.as_str(),"model":model_name,"latency_ms":started.elapsed().as_millis() as u64,"sample":sample}),
     ))
@@ -961,7 +964,7 @@ async fn translate_one_inner(
         a.db.lock_or_recover()
             .query_row("SELECT description FROM works WHERE id=?1", [&id], |r| r.get::<_, String>(0))
             .optional()?
-            .ok_or_else(|| ApiError("Work not found".into()))?
+            .ok_or_else(|| ApiError(crate::say::WORK_NOT_FOUND.into()))?
     } else {
         return Err(ApiError("source_text is required for character translation".into()));
     };
@@ -1112,7 +1115,7 @@ pub async fn start_batch(
     };
     let settings = load_settings(&a.device_dir);
     if !is_configured(&a.device_dir, &settings) {
-        return Err(ApiError("Configure an LLM provider and API key first".into()));
+        return Err(ApiError(crate::say::TRANSLATION_NOT_CONFIGURED.into()));
     }
     let stop_flag = Arc::new(AtomicBool::new(false));
     let mut reservation = a.translation_batch.reserve(scope, &stop_flag)?;

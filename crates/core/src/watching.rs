@@ -43,7 +43,9 @@ pub(crate) fn ensure(c: &Connection) -> R<()> {
     Ok(())
 }
 pub fn status(c: &Connection, rid: &str) -> R<Value> {
-    sql(c.query_row("SELECT enabled,exclude,revision,status,message,needs_scan,pending,job_id,(SELECT state FROM jobs WHERE id=job_id) FROM source_watch WHERE root_id=?1",[rid],|r|Ok(json!({"enabled":r.get::<_,bool>(0)?,"exclude":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or(json!([])),"revision":r.get::<_,i64>(2)?,"status":r.get::<_,String>(3)?,"message":r.get::<_,String>(4)?,"needs_scan":r.get::<_,bool>(5)?,"pending":serde_json::from_str::<Vec<Value>>(&r.get::<_,String>(6)?).unwrap_or_default().len(),"job_id":r.get::<_,Option<String>>(7)?,"job_state":r.get::<_,Option<String>>(8)?}))))
+    let mut status = sql(c.query_row("SELECT enabled,exclude,revision,status,message,needs_scan,pending,job_id,(SELECT state FROM jobs WHERE id=job_id) FROM source_watch WHERE root_id=?1",[rid],|r|Ok(json!({"enabled":r.get::<_,bool>(0)?,"exclude":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or(json!([])),"revision":r.get::<_,i64>(2)?,"status":r.get::<_,String>(3)?,"message":r.get::<_,String>(4)?,"needs_scan":r.get::<_,bool>(5)?,"pending":serde_json::from_str::<Vec<Value>>(&r.get::<_,String>(6)?).unwrap_or_default().len(),"job_id":r.get::<_,Option<String>>(7)?,"job_state":r.get::<_,Option<String>>(8)?}))))?;
+    crate::say::label(&mut status, "message");
+    Ok(status)
 }
 #[derive(Deserialize)]
 pub struct Edit {
@@ -69,7 +71,7 @@ pub fn configure(db: &Db, rid: &str, input: Edit) -> R<Value> {
     ensure(&c)?;
     let n=sql(c.execute("UPDATE source_watch SET enabled=?2,exclude=?3,revision=revision+1,needs_scan=1,pending='[]',job_id=CASE WHEN (SELECT state FROM jobs WHERE id=job_id) IN ('cancelled','failed','completed','superseded') THEN NULL ELSE job_id END,status='starting',message='' WHERE root_id=?1 AND revision=?4",params![rid,input.enabled,json!(input.exclude).to_string(),input.revision]))?;
     if n != 1 {
-        return Err("Watch settings changed. Reload before saving.".into());
+        return Err(crate::say::WATCH_CHANGED.into());
     }
     status(&c, rid)
 }
@@ -548,7 +550,7 @@ fn tick<W: Watcher>(
                     runtime.polling.remove(&cfg.id);
                     runtime.attached.insert(cfg.id.clone(), watcher);
                     let c = app.db.lock().map_err(|e| e.to_string())?;
-                    gap(&c, &cfg.id, "Scan to cover changes before watching began.")?;
+                    gap(&c, &cfg.id, crate::say::WATCH_FIRST_SCAN.text)?;
                     sql(c.execute(
                         "UPDATE source_watch SET status='watching' WHERE root_id=?1 AND revision=?2",
                         params![cfg.id, cfg.revision],

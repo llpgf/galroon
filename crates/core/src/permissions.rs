@@ -102,7 +102,7 @@ pub fn body_allowed(rule: BodyRule, body: &Value) -> bool {
     }
 }
 pub fn denied_message(mode: Mode) -> String {
-    format!("This device's permission mode ({}) does not allow this change. The owner can change it in Settings > Access.",mode.as_str())
+    crate::say::PERMISSION_MODE.with(&[("mode", &mode.as_str())])
 }
 
 #[cfg(test)]

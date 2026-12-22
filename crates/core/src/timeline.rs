@@ -69,7 +69,7 @@ pub fn page(c: &Connection, before: Option<i64>) -> Result<Value, String> {
 }
 pub async fn list(State(a): State<crate::App>, h: HeaderMap, Query(p): Query<Page>) -> crate::Result<Value> {
     if crate::access::authenticate(&a, &h)?.role == "web" {
-        return Err(crate::ApiError("Desktop access required".into()));
+        return Err(crate::ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     crate::read_blocking(&a, move |c| Ok(Json(page(&c, p.before)?))).await
 }
@@ -93,7 +93,7 @@ pub fn control(c: &Connection, jid: &str, action: &str) -> Result<(), String> {
         ("cancel", "running") => "cancelling",
         ("cancel", "queued" | "paused" | "interrupted") => "cancelled",
         ("resume", "paused" | "interrupted" | "cancelled" | "failed") => "queued",
-        _ => return Err("Action not available for this job state".into()),
+        _ => return Err(crate::say::JOB_ACTION_UNAVAILABLE.into()),
     };
     if next == "queued" {
         crate::roots::require_idle(c)?;

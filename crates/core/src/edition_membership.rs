@@ -33,12 +33,10 @@ fn pin(c: &Connection, id: &str, revision: i64, catalog: i64, library: &str) -> 
             r.get::<_, i64>(0)
         })? != catalog
     {
-        return Err(ApiError(
-            "Collection changed. Close and reopen the edition editor before saving.".into(),
-        ));
+        return Err(ApiError(crate::say::EDITOR_COLLECTION_CHANGED.into()));
     }
     if c.query_row("SELECT revision FROM releases WHERE id=?1", [id], |r| r.get::<_, i64>(0))? != revision {
-        return Err(ApiError("Edition changed. Close and reopen the edition editor before saving.".into()));
+        return Err(ApiError(crate::say::EDITOR_EDITION_CHANGED.into()));
     }
     Ok(())
 }
@@ -104,7 +102,7 @@ pub fn edit(db: &Db, id: &str, mut v: MembershipEdit) -> R<Value> {
     };
     for wid in &removed {
         if !existing.remove(wid) {
-            return Err(ApiError("Edition membership changed. Close and reopen the editor.".into()));
+            return Err(ApiError(crate::say::EDITOR_MEMBERSHIP_CHANGED.into()));
         }
     }
     for wid in &added {
@@ -129,7 +127,7 @@ pub fn edit(db: &Db, id: &str, mut v: MembershipEdit) -> R<Value> {
         }
     }
     if active_count - active_removed + added.len() as i64 <= 0 {
-        return Err(ApiError("Choose at least one active work for this edition".into()));
+        return Err(ApiError(crate::say::EDITION_NEEDS_WORK.into()));
     }
     v.edition.work_ids = existing.into_iter().collect();
     let result = crate::editions::save_in(&tx, Some(id), v.edition, true)?;

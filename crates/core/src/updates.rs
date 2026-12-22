@@ -939,7 +939,7 @@ pub async fn get(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
 pub async fn check(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(Json(a.updates.check(&api_base(), false, Duration::from_secs(20)).await))
 }
@@ -951,7 +951,7 @@ pub struct Settings {
 pub async fn settings(State(a): State<App>, h: HeaderMap, Json(v): Json<Settings>) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     a.updates.settings(v.enabled)?;
     Ok(Json(a.updates.snapshot()))
@@ -965,7 +965,7 @@ pub struct ApplyRequest {
 pub async fn apply(State(a): State<App>, h: HeaderMap, Json(v): Json<ApplyRequest>) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     if !can_self_update() {
         return Err(ApiError("Self-update is only available in the Docker launcher container".into()));

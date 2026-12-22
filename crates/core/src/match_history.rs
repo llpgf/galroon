@@ -12,7 +12,7 @@ fn history(c: &Connection, id: &str, before: Option<i64>, attempts: bool) -> Res
         .query_row("SELECT EXISTS(SELECT 1 FROM resources WHERE id=?1)", [id], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     if !exists {
-        return Err("Resource not found".into());
+        return Err(crate::say::RESOURCE_NOT_FOUND.into());
     }
     if before.is_some_and(|n| n <= 0) {
         return Err("Invalid matching history cursor".into());
@@ -43,7 +43,9 @@ fn history(c: &Connection, id: &str, before: Option<i64>, attempts: bool) -> Res
         let evidence: Value =
             serde_json::from_str(&raw).map_err(|_| "Stored matching evidence is unreadable")?;
         let candidates:Vec<Value>=evidence["results"].as_array().into_iter().flatten().take(50).map(|v|json!({"id":v["id"],"title":v["title"],"original_title":v["alttitle"],"strength":v["match"]["strength"],"reason":v["match"]["reason"],"ambiguous":v["match"]["ambiguous"]})).collect();
-        items.push(json!({"seq":seq,"job_id":job,"revision":revision,"state":state,"job_state":job_state,"work_id":work,"created":created,"recorded_at":evidence["recorded_at"],"algorithm_version":evidence["algorithm_version"],"source":evidence["source"],"titles":evidence["titles"],"reason":evidence["error"].as_str().or_else(||evidence["reason"].as_str()).map(str::to_owned).or_else(||if state=="review"{crate::automatch::review_reason(&evidence)}else{None}),"candidates":candidates}));
+        let mut item = json!({"seq":seq,"job_id":job,"revision":revision,"state":state,"job_state":job_state,"work_id":work,"created":created,"recorded_at":evidence["recorded_at"],"algorithm_version":evidence["algorithm_version"],"source":evidence["source"],"titles":evidence["titles"],"reason":evidence["error"].as_str().or_else(||evidence["reason"].as_str()).map(str::to_owned).or_else(||if state=="review"{crate::automatch::review_reason(&evidence)}else{None}),"candidates":candidates});
+        crate::say::label(&mut item, "reason");
+        items.push(item);
     }
     let more = items.len() > 20;
     items.truncate(20);

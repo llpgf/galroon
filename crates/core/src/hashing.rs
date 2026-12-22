@@ -35,7 +35,7 @@ fn mtime(m: &fs::Metadata) -> String {
 pub fn create(db: &Db, spec: Spec) -> R<String> {
     let unique: std::collections::BTreeSet<_> = spec.root_ids.iter().collect();
     if unique.is_empty() || unique.len() != spec.root_ids.len() || unique.len() > 100 {
-        return Err("Choose one or more distinct sources".into());
+        return Err(crate::say::SOURCES_REQUIRED.into());
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = sql(c.transaction())?;
@@ -44,7 +44,7 @@ pub fn create(db: &Db, spec: Spec) -> R<String> {
         let path: String = sql(tx.query_row("SELECT path FROM roots WHERE id=?1", [rid], |r| r.get(0)))?;
         plans::validate_chain(Path::new(&path))?;
         if !Path::new(&path).is_dir() {
-            return Err("A selected source is unavailable. Reconnect it before checking duplicates.".into());
+            return Err(crate::say::HASH_SOURCE_OFFLINE.into());
         }
     }
     let marks = vec!["?"; spec.root_ids.len()].join(",");
@@ -93,10 +93,7 @@ fn unchanged(e: &Entry) -> R<()> {
     plans::validate_chain(Path::new(&e.path))?;
     let m = fs::symlink_metadata(&e.path).map_err(|err| err.to_string())?;
     if !m.is_file() || scan::link(&m) || m.len() != e.size as u64 || mtime(&m) != e.mtime {
-        return Err(
-            "Source changed since this check was queued. Scan the source and start a new duplicate check."
-                .into(),
-        );
+        return Err(crate::say::HASH_QUEUED_CHANGED.into());
     }
     Ok(())
 }
@@ -129,14 +126,14 @@ fn digest(db: &Db, jid: &str, e: &Entry, processed: i64, done_bytes: i64) -> R<O
     {
         let c = db.lock().map_err(|e| e.to_string())?;
         if !catalog_matches(&c, e)? {
-            return Err("Catalog location changed. Start a new duplicate check.".into());
+            return Err(crate::say::HASH_LOCATION_CHANGED.into());
         }
         sql(c.execute("UPDATE hash_entries SET attempts=attempts+1,state='pending',sha256=NULL,error='' WHERE job_id=?1 AND file_id=?2",params![jid,e.file_id]))?;
     }
     let mut file = fs::File::open(&e.path).map_err(|err| err.to_string())?;
     let opened = file.metadata().map_err(|err| err.to_string())?;
     if opened.len() != e.size as u64 || mtime(&opened) != e.mtime {
-        return Err("Source changed while opening the file".into());
+        return Err(crate::say::HASH_OPEN_CHANGED.into());
     }
     let mut buffer = vec![0u8; 1024 * 1024];
     let mut hasher = Sha256::new();
@@ -160,7 +157,7 @@ fn digest(db: &Db, jid: &str, e: &Entry, processed: i64, done_bytes: i64) -> R<O
     let after = file.metadata().map_err(|err| err.to_string())?;
     unchanged(e)?;
     if read != e.size || after.len() != e.size as u64 || mtime(&after) != e.mtime {
-        return Err("Source changed during hashing".into());
+        return Err(crate::say::HASH_CHANGED.into());
     }
     Ok(Some(hex::encode(hasher.finalize())))
 }
@@ -216,9 +213,7 @@ fn inner(db: &Db, jid: &str) -> R<()> {
             Ok(Some(hash)) => {
                 let c = db.lock().map_err(|e| e.to_string())?;
                 if !catalog_matches(&c, &e)? {
-                    return Err(
-                        "Catalog changed while hashing. Scan the source and start a new check.".into()
-                    );
+                    return Err(crate::say::HASH_CATALOG_CHANGED.into());
                 }
                 sql(c.execute("UPDATE hash_entries SET state='completed',sha256=?3,error='' WHERE job_id=?1 AND file_id=?2",params![jid,e.file_id,hash]))?;
                 sql(c.execute("UPDATE files SET hash=?2 WHERE id=?1", params![e.file_id, hash]))?;
@@ -238,7 +233,7 @@ fn inner(db: &Db, jid: &str) -> R<()> {
         return Ok(());
     }
     let c = db.lock().map_err(|e| e.to_string())?;
-    sql(c.execute("UPDATE jobs SET state='completed',processed=?2,bytes=?3,errors=?4,current_path='',message=?5,updated=?6 WHERE id=?1",params![jid,processed,done_bytes,errors,if errors==0{"Duplicate check complete. Review results in Quarantine."}else{"Duplicate check complete with errors. Some files need a new check."},now()]))?;
+    sql(c.execute("UPDATE jobs SET state='completed',processed=?2,bytes=?3,errors=?4,current_path='',message=?5,updated=?6 WHERE id=?1",params![jid,processed,done_bytes,errors,if errors==0{crate::say::HASH_DONE.text}else{"Duplicate check complete with errors. Some files need a new check."},now()]))?;
     Ok(())
 }
 pub fn results(db: &Db, jid: &str) -> R<Value> {

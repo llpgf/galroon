@@ -112,7 +112,7 @@ pub fn access(route: &str) -> WebAccess {
     WEB_ROUTES.iter().find(|(path, _)| *path == route).map(|(_, access)| *access).unwrap_or(WebAccess::Deny)
 }
 pub fn denied() -> Response {
-    (StatusCode::FORBIDDEN, Json(json!({"error":"Desktop access required"}))).into_response()
+    crate::say::respond(crate::say::DESKTOP_ONLY.text)
 }
 // Unknown absolute paths (including Windows paths on a Unix Core) fail closed. Redacting the
 // entire string avoids leaking the tail of a filename containing spaces through an error message.
@@ -127,11 +127,12 @@ fn absolute(value: &str) -> bool {
             })
             .is_match(value)
 }
+const REDACTED: &str = "[redacted path]";
 fn scrub(value: &mut Value, roots: &[String]) {
     match value {
         Value::String(text) => {
             if roots.iter().any(|root| !root.is_empty() && text.contains(root)) || absolute(text) {
-                *text = "[redacted path]".into();
+                *text = REDACTED.into();
             }
         }
         Value::Array(rows) => {
@@ -145,6 +146,17 @@ fn scrub(value: &mut Value, roots: &[String]) {
             });
             for value in row.values_mut() {
                 scrub(value, roots);
+            }
+            // The parts of a sentence that was withheld could still give away the end of a file name.
+            for (text, parts) in [
+                ("error", "params"),
+                ("error", "error_params"),
+                ("message", "message_params"),
+                ("reason", "reason_params"),
+            ] {
+                if row.get(text).is_some_and(|v| v == REDACTED) {
+                    row.remove(parts);
+                }
             }
         }
         _ => {}

@@ -105,7 +105,7 @@ fn sections(code: &str) -> &'static [&'static str] {
 pub async fn lookup(code: &str) -> Result<Product, String> {
     let code = code.trim().to_ascii_uppercase();
     if !valid_code(&code) {
-        return Err("Invalid DLsite product code".into());
+        return Err(crate::say::DLSITE_CODE_INVALID.into());
     }
     let base = api_base()?;
     lookup_at(&base, &code).await
@@ -114,7 +114,7 @@ pub async fn lookup(code: &str) -> Result<Product, String> {
 pub async fn lookup_at(base: &str, code: &str) -> Result<Product, String> {
     let code = code.trim().to_ascii_uppercase();
     if !valid_code(&code) {
-        return Err("Invalid DLsite product code".into());
+        return Err(crate::say::DLSITE_CODE_INVALID.into());
     }
     let base = validate_base_url(base)?;
     let key = (base.clone(), code.clone());
@@ -155,11 +155,11 @@ async fn fetch_product(client: &reqwest::Client, base: &str, code: &str) -> Resu
         };
         let status = response.status();
         if status == reqwest::StatusCode::NOT_FOUND {
-            last_error = Some(format!("DLsite has no record for {code}"));
+            last_error = Some(crate::say::DLSITE_NOT_FOUND.with(&[("code", &code)]));
             continue;
         }
         if !status.is_success() {
-            return Err(format!("DLsite returned HTTP {status} for {code}"));
+            return Err(crate::say::DLSITE_FAILED.with(&[("status", &status), ("code", &code)]));
         }
         let body = read_bounded(response, MAX_BODY_BYTES).await?;
         let value: Value = serde_json::from_slice(&body)
@@ -217,7 +217,7 @@ pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
     })?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("DLsite search returned HTTP {status}"));
+        return Err(crate::say::DLSITE_SEARCH_FAILED.with(&[("status", &status)]));
     }
     let body = read_bounded(response, MAX_BODY_BYTES).await?;
     let value: Value =

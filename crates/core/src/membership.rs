@@ -215,10 +215,7 @@ fn snapshot_plan_guards(c: &Connection, rid: &str, v: &Selection) -> R<(Vec<Stri
     let tid = v.target_id.as_deref().unwrap_or("");
     let blocked=ids(c,"SELECT p.id FROM plans p WHERE p.state IN ('approved','executing','partial') AND (EXISTS(SELECT 1 FROM plan_locations l WHERE l.plan_id=p.id AND l.resource_id IN (?1,?2)) OR EXISTS(SELECT 1 FROM json_each(p.items) i JOIN resource_files rf ON rf.file_id=json_extract(i.value,'$.file_id') WHERE rf.resource_id IN (?1,?2)))",rid,tid)?;
     if !blocked.is_empty() {
-        return Err(
-            "Finish the approved or partially executed file plans for these resources before regrouping"
-                .into(),
-        );
+        return Err(crate::say::REGROUP_HAS_PLAN.into());
     }
     let retired_plans=ids(c,"SELECT p.id FROM plans p WHERE p.state='ready' AND (EXISTS(SELECT 1 FROM plan_locations l WHERE l.plan_id=p.id AND l.resource_id IN (?1,?2)) OR EXISTS(SELECT 1 FROM json_each(p.items) i JOIN resource_files rf ON rf.file_id=json_extract(i.value,'$.file_id') WHERE rf.resource_id IN (?1,?2))) ORDER BY p.id",rid,tid)?;
     let retired_jobs=ids(c,"SELECT id FROM jobs WHERE kind='acquire' AND (json_extract(spec,'$.resource_id') IN (?1,?2) OR EXISTS(SELECT 1 FROM json_each(jobs.spec,'$.files') i JOIN resource_files rf ON rf.file_id=json_extract(i.value,'$.id') WHERE rf.resource_id IN (?1,?2))) AND state NOT IN ('completed','superseded') ORDER BY id",rid,tid)?;
@@ -228,30 +225,27 @@ pub(crate) fn snapshot(c: &Connection, rid: &str, v: &Selection) -> R<Value> {
     roots::require_idle(c)?;
     let source = resource(c, rid)?;
     if source["revision"] != v.revision {
-        return Err("Source resource changed. Reload its files.".into());
+        return Err(crate::say::SOURCE_RESOURCE_CHANGED.into());
     }
     let distinct: BTreeSet<_> = v.file_ids.iter().collect();
     if distinct.is_empty() || distinct.len() != v.file_ids.len() {
-        return Err("Choose distinct files to regroup".into());
+        return Err(crate::say::REGROUP_FILES_NEEDED.into());
     }
     let target = if let Some(t) = &v.target_id {
         if t == rid {
-            return Err("Choose another resource".into());
+            return Err(crate::say::REGROUP_SAME_RESOURCE.into());
         }
         let t = resource(c, t)?;
         if Some(t["revision"].as_i64().unwrap()) != v.target_revision {
-            return Err("Destination resource changed. Reload the preview.".into());
+            return Err(crate::say::DESTINATION_CHANGED.into());
         }
         if t["root_id"] != source["root_id"] {
-            return Err(
-                "Resources must belong to the same source. Moving files is a separate reviewed operation."
-                    .into(),
-            );
+            return Err(crate::say::REGROUP_OTHER_SOURCE.into());
         }
         Some(t)
     } else {
         if v.title.trim().is_empty() || v.title.chars().count() > 200 {
-            return Err("Enter a resource title of 1 to 200 characters".into());
+            return Err(crate::say::REGROUP_TITLE_LENGTH.into());
         }
         None
     };
@@ -265,7 +259,7 @@ pub(crate) fn snapshot(c: &Connection, rid: &str, v: &Selection) -> R<Value> {
     for fid in &distinct {
         let index = all
             .binary_search_by(|f| f["id"].as_str().unwrap().cmp(fid.as_str()))
-            .map_err(|_| "File membership changed. Reload the preview.")?;
+            .map_err(|_| crate::say::FILES_CHANGED)?;
         let f = &all[index];
         if counts.get(fid.as_str()) != Some(&1) {
             return Err("A file has ambiguous resource ownership".into());
@@ -278,7 +272,7 @@ pub(crate) fn snapshot(c: &Connection, rid: &str, v: &Selection) -> R<Value> {
         .flat_map(|t| t["files"].as_array().unwrap().iter())
         .chain(selected.iter());
     if combined.clone().any(|f| f["root_id"] != source["root_id"]) {
-        return Err("Finish restoring or moving these resource files before regrouping".into());
+        return Err(crate::say::REGROUP_UNFINISHED.into());
     }
     let mut base = PathBuf::from(combined.clone().next().unwrap()["relative"].as_str().unwrap());
     base.pop();
@@ -321,30 +315,27 @@ fn streamed_preview(c: &Connection, rid: &str, v: &Selection) -> R<(Value, usize
     roots::require_idle(c)?;
     let source = resource_metadata(c, rid)?;
     if source["revision"] != v.revision {
-        return Err("Source resource changed. Reload its files.".into());
+        return Err(crate::say::SOURCE_RESOURCE_CHANGED.into());
     }
     let distinct: BTreeSet<&str> = v.file_ids.iter().map(String::as_str).collect();
     if distinct.is_empty() || distinct.len() != v.file_ids.len() {
-        return Err("Choose distinct files to regroup".into());
+        return Err(crate::say::REGROUP_FILES_NEEDED.into());
     }
     let target = if let Some(tid) = &v.target_id {
         if tid == rid {
-            return Err("Choose another resource".into());
+            return Err(crate::say::REGROUP_SAME_RESOURCE.into());
         }
         let t = resource_metadata(c, tid)?;
         if Some(t["revision"].as_i64().unwrap()) != v.target_revision {
-            return Err("Destination resource changed. Reload the preview.".into());
+            return Err(crate::say::DESTINATION_CHANGED.into());
         }
         if t["root_id"] != source["root_id"] {
-            return Err(
-                "Resources must belong to the same source. Moving files is a separate reviewed operation."
-                    .into(),
-            );
+            return Err(crate::say::REGROUP_OTHER_SOURCE.into());
         }
         Some(t)
     } else {
         if v.title.trim().is_empty() || v.title.chars().count() > 200 {
-            return Err("Enter a resource title of 1 to 200 characters".into());
+            return Err(crate::say::REGROUP_TITLE_LENGTH.into());
         }
         None
     };
@@ -356,7 +347,7 @@ fn streamed_preview(c: &Connection, rid: &str, v: &Selection) -> R<(Value, usize
     let mut base: Option<PathBuf> = None;
     let mut validate = |file: &Value| -> R<()> {
         if file["root_id"] != source["root_id"] {
-            return Err("Finish restoring or moving these resource files before regrouping".into());
+            return Err(crate::say::REGROUP_UNFINISHED.into());
         }
         let path = Path::new(file["relative"].as_str().unwrap());
         if path.is_absolute()
@@ -398,7 +389,7 @@ fn streamed_preview(c: &Connection, rid: &str, v: &Selection) -> R<(Value, usize
         Ok(())
     })?;
     if found != distinct.len() {
-        return Err("File membership changed. Reload the preview.".into());
+        return Err(crate::say::FILES_CHANGED.into());
     }
     let (retired_plans, retired_jobs) = snapshot_plan_guards(c, rid, v)?;
     let mut parts = json!({"target_title":target.as_ref().map(|t|t["title"].as_str().unwrap()).unwrap_or(v.title.trim()),"target_relative":base.unwrap().to_string_lossy(),"retired_plans":retired_plans,"retired_jobs":retired_jobs});
@@ -428,11 +419,11 @@ pub(crate) fn preview_page(c: &Connection, rid: &str, q: &PreviewPageRequest) ->
     }
     let library = crate::context::library(c).map_err(|e| e.to_string())?.id;
     if q.library_id.as_ref().is_some_and(|id| id != &library) {
-        return Err("Preview library changed. Review again.".into());
+        return Err(crate::say::PREVIEW_LIBRARY_CHANGED.into());
     }
     let (mut full, total, bytes) = streamed_preview(c, rid, &q.selection)?;
     if q.digest.as_ref().is_some_and(|d| Some(d.as_str()) != full["digest"].as_str()) {
-        return Err("The grouping preview changed. Review it again.".into());
+        return Err(crate::say::GROUPING_PREVIEW_CHANGED.into());
     }
     if q.offset >= total || q.offset % 60 != 0 {
         return Err("Invalid preview page offset".into());
@@ -469,7 +460,7 @@ pub fn apply(db: &Db, rid: &str, v: &Selection, digest: &str) -> R<Value> {
     let tx = sql(c.transaction())?;
     let before = snapshot(&tx, rid, v)?;
     if before["digest"].as_str() != Some(digest) {
-        return Err("The grouping preview changed. Review it again.".into());
+        return Err(crate::say::GROUPING_PREVIEW_CHANGED.into());
     }
     let tid = v.target_id.clone().unwrap_or_else(id);
     if v.target_id.is_none() {

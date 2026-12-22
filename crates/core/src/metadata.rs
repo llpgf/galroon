@@ -203,12 +203,12 @@ fn validate(field: &str, v: &Value) -> R<()> {
         return Err(format!("{field} must be text"));
     }
     if ["title", "original_title"].contains(&field) && v.as_str().unwrap_or("").trim().is_empty() {
-        return Err("Titles cannot be empty".into());
+        return Err(crate::say::TITLES_EMPTY.into());
     }
     if field == "cover" {
         let url = v.as_str().unwrap_or("").trim();
         if !url.is_empty() && !crate::artwork::allowed(url) {
-            return Err("Cover URL must come from VNDB, Bangumi, DLsite, or an uploaded local image".into());
+            return Err(crate::say::COVER_NOT_ALLOWED.into());
         }
     }
     Ok(())
@@ -264,7 +264,7 @@ pub fn apply_with_preferences(
         })
         .map_err(|e| e.to_string())?;
     if old != revision {
-        return Err("This work changed. Reload before editing.".into());
+        return Err(crate::say::WORK_CHANGED.into());
     }
     let mut baseline: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
     let mut overrides: Value = serde_json::from_str(&over).map_err(|e| e.to_string())?;
@@ -363,7 +363,7 @@ pub fn apply_with_preferences(
         let has_any = baseline.get(f).is_some()
             || PROVIDERS.iter().any(|p| providers.get(p).and_then(|o| o.get(f)).is_some());
         if !has_any {
-            return Err(format!("No source value exists for {f}"));
+            return Err(crate::say::NO_SOURCE_VALUE.with(&[("field", f)]));
         }
         overrides.as_object_mut().ok_or("Invalid overrides")?.remove(f);
         if let Some(prefs) = baseline.get_mut("_preferences").and_then(Value::as_object_mut) {
@@ -398,7 +398,7 @@ pub async fn fetch_source(
 ) -> R<Value> {
     let raw_id = raw_id.trim();
     if raw_id.is_empty() {
-        return Err("Source identifier is required".into());
+        return Err(crate::say::SOURCE_ID_REQUIRED.into());
     }
     match source_kind {
         "vndb" => {
@@ -449,7 +449,7 @@ pub async fn fetch_source(
                     .optional()
                     .map_err(|e| e.to_string())?;
                 if other.as_ref().is_some_and(|wid| wid != id) {
-                    return Err("This Bangumi subject is already linked to another work".into());
+                    return Err(crate::say::BANGUMI_LINKED_ELSEWHERE.into());
                 }
                 tx.execute("INSERT INTO bangumi_links(work_id,subject_id) VALUES(?1,?2) ON CONFLICT(work_id) DO UPDATE SET subject_id=excluded.subject_id,base_status=NULL,hidden=0",params![id,subject.id]).map_err(|e|e.to_string())?;
                 tx.execute("INSERT INTO bangumi_remote(subject_id,status,subject) VALUES(?1,0,?2) ON CONFLICT(subject_id) DO UPDATE SET subject=excluded.subject",params![subject.id,subj_val.to_string()]).map_err(|e|e.to_string())?;
@@ -495,10 +495,9 @@ pub async fn fetch_source(
             snapshot(&app.db, id)
         }
         "steam" => {
-            let app_id = steam_app_id(raw_id).ok_or("Enter a Steam app ID or store link")?;
+            let app_id = steam_app_id(raw_id).ok_or(crate::say::STEAM_ID_INVALID)?;
             let base = crate::steam::api_base()?;
-            let game =
-                crate::steam::details_at(&base, app_id).await?.ok_or("Steam has no game with this app ID")?;
+            let game = crate::steam::details_at(&base, app_id).await?.ok_or(crate::say::STEAM_NOT_FOUND)?;
             let portrait =
                 if crate::steam::is_default(&base) { crate::steam::portrait(app_id).await } else { None };
             let pdata = steam_to_provider(&game, portrait.as_deref());
@@ -548,14 +547,14 @@ pub async fn fetch(id: &str, release: Option<&str>) -> R<Value> {
         crate::vndb_rate::wait(std::time::Duration::from_millis(1600)).await;
         let response=reqwest::Client::new().post(format!("{}/release",crate::matching::vndb_api())).timeout(std::time::Duration::from_secs(25)).json(&json!({"filters":["id","=",release],"fields":"title,alttitle,released,producers.name,images.url,images.type","results":1})).send().await.map_err(|e|e.to_string())?;
         if !response.status().is_success() {
-            return Err(format!("VNDB returned {}; try again later", response.status()));
+            return Err(crate::say::VNDB_REFUSED_METADATA.with(&[("status", &response.status())]));
         }
         let response: Value = response.json().await.map_err(|e| e.to_string())?;
         let mut r = response["results"]
             .as_array()
             .and_then(|v| v.first())
             .cloned()
-            .ok_or("VNDB release not found")?;
+            .ok_or(crate::say::VNDB_RELEASE_NOT_FOUND)?;
         r["release_title"] = r["title"].clone();
         let card = crate::matching::release_card(&json!({"image":{"url":work["cover"]}}), &r);
         for k in ["title", "original_title", "released", "developer", "cover"] {
@@ -566,16 +565,16 @@ pub async fn fetch(id: &str, release: Option<&str>) -> R<Value> {
 }
 async fn fetch_work(id: &str) -> R<Value> {
     if !id.strip_prefix('v').is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
-        return Err("Invalid VNDB work identifier".into());
+        return Err(crate::say::VNDB_ID_INVALID.into());
     }
     crate::vndb_rate::wait(std::time::Duration::from_millis(1600)).await;
     let response=reqwest::Client::new().post(format!("{}/vn",crate::matching::vndb_api())).timeout(std::time::Duration::from_secs(25)).json(&json!({"filters":["id","=",id],"fields":"title,alttitle,aliases,description,image.url,released,developers.name,tags.name","results":1})).send().await.map_err(|e|e.to_string())?;
     if !response.status().is_success() {
-        return Err(format!("VNDB returned {}; try again later", response.status()));
+        return Err(crate::say::VNDB_REFUSED_METADATA.with(&[("status", &response.status())]));
     }
     let response: Value = response.json().await.map_err(|e| e.to_string())?;
-    let v = response["results"].as_array().and_then(|v| v.first()).ok_or("VNDB work not found")?;
-    let title = v["title"].as_str().ok_or("VNDB response has no title")?;
+    let v = response["results"].as_array().and_then(|v| v.first()).ok_or(crate::say::VNDB_WORK_NOT_FOUND)?;
+    let title = v["title"].as_str().ok_or(crate::say::VNDB_NO_TITLE)?;
     Ok(
         json!({"title":title,"original_title":v["alttitle"].as_str().unwrap_or(title),"aliases":v["aliases"].as_array().cloned().unwrap_or_default(),"description":v["description"].as_str().unwrap_or(""),"cover":v["image"]["url"].as_str().unwrap_or(""),"released":v["released"].as_str().unwrap_or(""),"developer":v["developers"].as_array().map(|a|a.iter().filter_map(|x|x["name"].as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),"tags":v["tags"].as_array().map(|a|a.iter().filter_map(|x|x["name"].as_str()).collect::<Vec<_>>()).unwrap_or_default()}),
     )

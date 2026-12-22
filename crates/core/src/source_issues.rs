@@ -36,11 +36,7 @@ pub fn reconcile(c: &Connection) -> rusqlite::Result<()> {
         } else if gap {
             Some((
                 "unscanned",
-                if message.is_empty() {
-                    "This source needs a complete scan before its contents are verified.".into()
-                } else {
-                    message.clone()
-                },
+                if message.is_empty() { crate::say::SOURCE_NEEDS_SCAN.into() } else { message.clone() },
                 json!([path, revision, exclude, after, message]),
             ))
         } else {

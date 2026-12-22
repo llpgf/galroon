@@ -33,12 +33,12 @@ impl From<Error> for ApiError {
 type Result<T> = std::result::Result<T, Error>;
 fn writable(a: &App, h: &HeaderMap) -> std::result::Result<(), ApiError> {
     if crate::access::authenticate(a, h)?.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
+        return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
     Ok(())
 }
 fn connected(a: &App) -> Result<Account> {
-    store::account(&a.db.lock_or_recover())?.ok_or_else(|| Error("Connect a VNDB account first".into()))
+    store::account(&a.db.lock_or_recover())?.ok_or_else(|| Error(crate::say::VNDB_NOT_CONNECTED.into()))
 }
 fn client(a: &App, account: &Account) -> Result<remote::Client> {
     remote::Client::new(credentials::read(&a.device_dir, &account.credential)?)
@@ -62,16 +62,15 @@ pub struct Connect {
 }
 pub async fn connect(State(a): State<App>, h: HeaderMap, Json(input): Json<Connect>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.vndb_sync_gate.try_lock().map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.vndb_sync_gate.try_lock().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     let token = input.token.trim();
     if token.is_empty() || token.len() > 4096 {
-        return Err(ApiError("Enter a valid VNDB personal token".into()));
+        return Err(ApiError(crate::say::VNDB_TOKEN_INVALID.into()));
     }
     let user = remote::Client::new(token.into())?.me().await?;
     let old = store::account(&a.db.lock_or_recover())?;
     if old.as_ref().is_some_and(|old| old.user.id != user.id) {
-        return Err(ApiError("Disconnect the current VNDB account before switching accounts".into()));
+        return Err(ApiError(crate::say::VNDB_OTHER_ACCOUNT.into()));
     }
     let credential = crate::db::id();
     credentials::write(&a.device_dir, &credential, token)?;
@@ -111,8 +110,7 @@ pub async fn connect(State(a): State<App>, h: HeaderMap, Json(input): Json<Conne
 }
 pub async fn disconnect(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.vndb_sync_gate.try_lock().map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.vndb_sync_gate.try_lock().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     if let Some(account) = store::account(&a.db.lock_or_recover())? {
         credentials::delete(&a.device_dir, &account.credential)?;
     }
@@ -138,14 +136,13 @@ pub async fn settings(
     Json(input): Json<Settings>,
 ) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.vndb_sync_gate.try_lock().map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.vndb_sync_gate.try_lock().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     if !["full", "existing"].contains(&input.mode.as_str()) {
         return Err(ApiError("Invalid VNDB import mode".into()));
     }
     let mut account = connected(&a)?;
     if input.automatic && !account.initialized {
-        return Err(ApiError("Review the first sync before enabling automatic sync".into()));
+        return Err(ApiError(crate::say::BANGUMI_REVIEW_FIRST.into()));
     }
     account.mode = input.mode;
     account.automatic = input.automatic;
@@ -166,11 +163,8 @@ async fn fetch(a: &App, account: &mut Account, client: &remote::Client) -> Resul
 }
 pub async fn preview(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let gate = a
-        .vndb_sync_gate
-        .clone()
-        .try_lock_owned()
-        .map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let gate =
+        a.vndb_sync_gate.clone().try_lock_owned().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     let mut account = connected(&a)?;
     let client = client(&a, &account)?;
     account.preview.clear();
@@ -208,11 +202,11 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
         return Err(Error("Invalid VNDB sync action".into()));
     }
     if row.kind == "hidden" {
-        return Err(Error("Restore this hidden card before syncing".into()));
+        return Err(Error(crate::say::SYNC_RESTORE_FIRST.into()));
     }
     if choice.action == "skip" {
         if row.work_id.is_some() {
-            return Err(Error("Only unlinked subjects can be ignored".into()));
+            return Err(Error(crate::say::SYNC_IGNORE_ONLY_UNLINKED.into()));
         }
         a.db.lock_or_recover()
             .execute("INSERT OR IGNORE INTO vndb_sync_ignored VALUES(?1)", [choice.subject_id])?;
@@ -224,12 +218,12 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
     if actual != row.remote
         || (row.field == "entry" && collection.as_ref().map(|c| c.vote.unwrap_or(0)) != row.remote_rating)
     {
-        return Err(Error("VNDB value changed after preview. Preview again.".into()));
+        return Err(Error(crate::say::VNDB_VALUE_CHANGED.into()));
     }
     if choice.action == "local" {
-        let status = row.local.ok_or_else(|| Error("Link a local work before uploading".into()))?;
+        let status = row.local.ok_or_else(|| Error(crate::say::SYNC_LINK_FIRST.into()))?;
         if row.field == "status" && status == 0 && actual.is_none() {
-            return Err(Error("No VNDB status to clear".into()));
+            return Err(Error(crate::say::VNDB_NO_STATUS_TO_CLEAR.into()));
         }
         let subject = if actual.is_none() { Some(client.subject(row.subject_id).await?) } else { None };
         store::current(
@@ -256,17 +250,17 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
     match choice.action.as_str() {
         "import" => {
             if row.work_id.is_some() {
-                return Err(Error("This subject already has a local card".into()));
+                return Err(Error(crate::say::SYNC_CARD_EXISTS.into()));
             }
             store::import(&tx, row.subject_id)?;
         }
         "match" => {
             if row.work_id.is_some() {
-                return Err(Error("This subject already has a local card".into()));
+                return Err(Error(crate::say::SYNC_CARD_EXISTS.into()));
             }
-            let id = choice.work_id.as_ref().ok_or_else(|| Error("Choose a local work".into()))?;
+            let id = choice.work_id.as_ref().ok_or_else(|| Error(crate::say::SYNC_CHOOSE_WORK.into()))?;
             if !row.candidates.iter().any(|candidate| &candidate.id == id) {
-                return Err(Error("Choose a matching candidate or link from the work page".into()));
+                return Err(Error(crate::say::SYNC_CHOOSE_CANDIDATE.into()));
             }
             tx.execute(
                 "INSERT INTO vndb_sync_links(work_id,subject_id) VALUES(?1,?2)",
@@ -277,16 +271,12 @@ async fn apply_choice(a: &App, account: &Account, client: &remote::Client, choic
             // Matching establishes identity only; differing statuses remain an explicit initial conflict.
         }
         "remote" => {
-            store::pull(
-                &tx,
-                &row,
-                row.remote.ok_or_else(|| Error("VNDB has no collection status for this work".into()))?,
-            )?;
+            store::pull(&tx, &row, row.remote.ok_or_else(|| Error(crate::say::VNDB_NO_STATUS.into()))?)?;
         }
         "same" => {
             let remote = if row.field == "status" { Some(row.remote.unwrap_or(0)) } else { row.remote };
             if row.local != remote || row.local.is_none() {
-                return Err(Error("Values are no longer equal".into()));
+                return Err(Error(crate::say::VNDB_NOT_EQUAL.into()));
             }
             store::baseline(&tx, row.subject_id, &row.field, row.local.unwrap())?;
         }
@@ -328,14 +318,11 @@ async fn apply_choices(
 }
 pub async fn apply(State(a): State<App>, h: HeaderMap, Json(input): Json<Apply>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let gate = a
-        .vndb_sync_gate
-        .clone()
-        .try_lock_owned()
-        .map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let gate =
+        a.vndb_sync_gate.clone().try_lock_owned().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     let mut account = connected(&a)?;
     if input.preview.is_empty() || input.preview != account.preview {
-        return Err(ApiError("VNDB preview expired. Preview again.".into()));
+        return Err(ApiError(crate::say::VNDB_PREVIEW_EXPIRED.into()));
     }
     let client = client(&a, &account)?;
     account.results.clear();
@@ -355,9 +342,9 @@ pub struct Link {
 fn subject_id(value: &str) -> Result<i64> {
     let value = value.trim();
     let id = if value.starts_with("https://") {
-        let url = reqwest::Url::parse(value).map_err(|_| Error("Enter a VNDB URL or v ID".into()))?;
+        let url = reqwest::Url::parse(value).map_err(|_| Error(crate::say::VNDB_LINK_NEEDED.into()))?;
         if url.host_str() != Some("vndb.org") {
-            return Err(Error("Enter a VNDB visual novel URL".into()));
+            return Err(Error(crate::say::VNDB_LINK_INVALID.into()));
         }
         url.path().trim_matches('/').to_owned()
     } else {
@@ -366,12 +353,11 @@ fn subject_id(value: &str) -> Result<i64> {
     id.strip_prefix('v')
         .and_then(|v| v.parse::<i64>().ok())
         .filter(|v| *v > 0)
-        .ok_or_else(|| Error("Enter a VNDB visual novel ID such as v17".into()))
+        .ok_or_else(|| Error(crate::say::VNDB_LINK_ID.into()))
 }
 pub async fn link(State(a): State<App>, h: HeaderMap, Json(input): Json<Link>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.vndb_sync_gate.try_lock().map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.vndb_sync_gate.try_lock().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     let account = connected(&a)?;
     let subject = if input.subject.trim().is_empty() {
         None
@@ -386,20 +372,20 @@ pub async fn link(State(a): State<App>, h: HeaderMap, Json(input): Json<Link>) -
         |r| r.get(0),
     )?;
     if revision != input.revision {
-        return Err(ApiError("This work changed. Reload before editing.".into()));
+        return Err(ApiError(crate::say::WORK_CHANGED.into()));
     }
     if let Some(subject) = &subject {
         let subject_id = subject.number()?;
         let vn: Option<String> =
             tx.query_row("SELECT vndb_id FROM works WHERE id=?1", [&input.work_id], |r| r.get(0))?;
         if vn.is_some_and(|v| !v.is_empty() && v != subject.id) {
-            return Err(ApiError("This card belongs to a different VNDB work".into()));
+            return Err(ApiError(crate::say::SYNC_CARD_OTHER_WORK.into()));
         }
         let other: Option<String> = tx
             .query_row("SELECT work_id FROM vndb_sync_links WHERE subject_id=?1", [subject_id], |r| r.get(0))
             .optional()?;
         if other.as_ref().is_some_and(|id| id != &input.work_id) {
-            return Err(ApiError("This VNDB subject already has a card. Use Group works to attach the local resources to that card.".into()));
+            return Err(ApiError(crate::say::VNDB_CARD_EXISTS.into()));
         }
         tx.execute("INSERT INTO vndb_sync_links(work_id,subject_id) VALUES(?1,?2) ON CONFLICT(work_id) DO UPDATE SET subject_id=excluded.subject_id,base_status=NULL,base_rating=NULL,hidden=0",params![input.work_id,subject_id])?;
         tx.execute("DELETE FROM vndb_sync_ignored WHERE subject_id=?1", [subject_id])?;
@@ -424,17 +410,16 @@ pub struct Hide {
 }
 pub async fn hide(State(a): State<App>, h: HeaderMap, Json(input): Json<Hide>) -> crate::Result<Value> {
     writable(&a, &h)?;
-    let _gate =
-        a.vndb_sync_gate.try_lock().map_err(|_| ApiError("VNDB sync is busy. Retry in a moment.".into()))?;
+    let _gate = a.vndb_sync_gate.try_lock().map_err(|_| ApiError(crate::say::VNDB_SYNC_BUSY.into()))?;
     let mut c = a.db.lock_or_recover();
     let tx = c.transaction()?;
-    if input.hidden&&tx.query_row("SELECT EXISTS(SELECT 1 FROM resource_bindings b JOIN resource_files rf ON rf.resource_id=b.resource_id WHERE b.work_id=?1)",[&input.work_id],|r|r.get::<_,bool>(0))?{return Err(ApiError("Only cards without local resources can be hidden here".into()));}
+    if input.hidden&&tx.query_row("SELECT EXISTS(SELECT 1 FROM resource_bindings b JOIN resource_files rf ON rf.resource_id=b.resource_id WHERE b.work_id=?1)",[&input.work_id],|r|r.get::<_,bool>(0))?{return Err(ApiError(crate::say::SYNC_HIDE_ONLY_EMPTY.into()));}
     if tx.execute(
         "UPDATE vndb_sync_links SET hidden=?2 WHERE work_id=?1",
         params![input.work_id, input.hidden],
     )? != 1
     {
-        return Err(ApiError("Work is not linked to VNDB".into()));
+        return Err(ApiError(crate::say::VNDB_NOT_LINKED.into()));
     }
     tx.execute("UPDATE works SET revision=revision+1 WHERE id=?1", [&input.work_id])?;
     tx.commit()?;
@@ -534,7 +519,7 @@ pub async fn rating(State(a): State<App>, h: HeaderMap, Json(input): Json<Rating
         return Err(ApiError("Use null to clear a rating".into()));
     }
     let c = a.db.lock_or_recover();
-    if c.execute("UPDATE works SET personal_rating=?3,revision=revision+1 WHERE id=?1 AND revision=?2 AND merged_into IS NULL",params![input.work_id,input.revision,input.rating])?!=1{return Err(ApiError("This work changed. Reload before editing.".into()));}
+    if c.execute("UPDATE works SET personal_rating=?3,revision=revision+1 WHERE id=?1 AND revision=?2 AND merged_into IS NULL",params![input.work_id,input.revision,input.rating])?!=1{return Err(ApiError(crate::say::WORK_CHANGED.into()));}
     Ok(Json(json!({"ok":true})))
 }
 

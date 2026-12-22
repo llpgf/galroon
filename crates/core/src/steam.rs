@@ -62,7 +62,7 @@ async fn get_json(url: reqwest::Url) -> Result<Value, String> {
     })?;
     let status = response.status();
     if !status.is_success() {
-        return Err(format!("Steam returned HTTP {status}"));
+        return Err(crate::say::STEAM_FAILED.with(&[("status", &status)]));
     }
     if response.content_length().is_some_and(|n| n > MAX_BODY_BYTES as u64) {
         return Err("Steam response exceeds size limit".into());

@@ -166,14 +166,13 @@ async fn fetch(api: &str, month: i64) -> Result<Value, String> {
             .json(&body)
             .send()
             .await
-            .map_err(|_| "VNDB could not be reached within 8 seconds. Try again later.".to_string())?;
+            .map_err(|_| crate::say::VNDB_UNREACHABLE.to_string())?;
         if !response.status().is_success() {
-            return Err(format!("VNDB returned {}. Try again later.", response.status()));
+            return Err(crate::say::VNDB_REFUSED.with(&[("status", &response.status())]));
         }
-        let data =
-            response.json::<Value>().await.map_err(|_| "VNDB returned an unreadable response".to_string())?;
+        let data = response.json::<Value>().await.map_err(|_| crate::say::VNDB_UNREADABLE.to_string())?;
         let Some(rows) = data["results"].as_array() else {
-            return Err("VNDB returned no results field".into());
+            return Err(crate::say::VNDB_NO_RESULTS.into());
         };
         results.extend(rows.iter().cloned());
         if data["more"] != true {

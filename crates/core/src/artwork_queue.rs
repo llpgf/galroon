@@ -25,7 +25,7 @@ impl Queue {
     }
     pub async fn enter(&self, key: String) -> Result<Permit, String> {
         let admission =
-            self.admission.clone().try_acquire_owned().map_err(|_| "Artwork queue is full; retry")?;
+            self.admission.clone().try_acquire_owned().map_err(|_| crate::say::ARTWORK_QUEUE_FULL)?;
         let lock = {
             let mut keys = self.keys.lock().map_err(|_| "Artwork queue unavailable")?;
             keys.retain(|_, v| v.strong_count() > 0);
@@ -47,7 +47,7 @@ impl Queue {
             Ok(Permit { _download: download, _key: key, _admission: admission })
         })
         .await
-        .map_err(|_| "Artwork download queue is busy; retry".to_string())?
+        .map_err(|_| crate::say::ARTWORK_QUEUE_BUSY.to_string())?
     }
 }
 #[cfg(test)]

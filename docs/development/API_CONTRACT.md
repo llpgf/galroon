@@ -102,7 +102,22 @@ Normal catalog edits carry the current revision; stale values fail. Tag/List and
 
 Do not retry every POST automatically. After a timeout/disconnect, inspect the affected record, receipt or job before retrying a result-unknown write. Task creation/control responses and Activity state, rather than a button click, establish execution state. Pause/cancel take effect at safe checkpoints; failed/interrupted is not completed.
 
-Most domain/validation failures currently use HTTP 400 with `{ "error": "..." }`; they are not consistently HTTP 409. Missing/invalid authentication uses 401, denied access uses 403, and pinned-collection mismatch uses 409. Framework malformed-input and unknown-route errors can differ from that JSON envelope. Treat HTTP status and response shape defensively, and display meaningful error text without exposing credentials.
+A failed request answers `{"error":"...","code":"...","params":{...}}`. `error` is an English sentence for people, logs and AI assistants. `code` is stable and is what programs should compare; `params` holds the parts that vary, as text, and is absent when there are none. A failure without `code` (HTTP 400) is a malformed request or a fault that has no fixed sentence. `crates/core/src/say.rs` lists every code, and `src/core/coreMessages.json` is the generated copy that the app uses for its translations and to recognise the sentences of older Cores.
+
+| HTTP | Meaning | Examples |
+| --- | --- | --- |
+| 400 | the request cannot be used as it is | `title_required`, `sign_in_failed` |
+| 401 | not signed in | `sign_in_required`, `credential_invalid` |
+| 403 | not allowed for this device | `desktop_only`, `owner_only`, `permission_mode` |
+| 404 | gone or never existed | `not_found`, `work_not_found` |
+| 409 | does not fit the current state | `revision_conflict`, `preview_changed`, `destination_exists`, `collection_changed` |
+| 429 | too many tries | `too_many_attempts` |
+| 500 | Core could not do it | `internal_error`, `collection_unwritable` |
+| 502 | VNDB, Bangumi, a shop or a translation service failed | `vndb_unreachable`, `bangumi_rejected` |
+| 503 | busy; the same request can work in a moment | `queries_busy`, `backup_running` |
+| 507 | a disk is full | `disk_full` |
+
+Texts kept in the catalog get the same treatment when they are read: tasks and source watching add `message_code` and `message_params`, reminders and matching attempts `reason_code` and `reason_params`. Catalogs written by older releases are covered, because the code is found from the stored text. Cores up to 0.6.0 send neither `code` (with a few exceptions) nor any status but 400, 401, 403 and 503. Framework malformed-input and unknown-route errors can differ from that JSON envelope. Treat HTTP status and response shape defensively, and display meaningful error text without exposing credentials.
 
 ## Paging and privacy
 
