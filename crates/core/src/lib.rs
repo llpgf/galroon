@@ -58,6 +58,7 @@ pub mod organize_batch;
 pub mod pairing;
 pub mod permissions;
 pub mod plans;
+mod read_pool;
 pub mod relation_correction_index;
 pub mod relation_correction_store;
 pub mod relation_corrections;
@@ -188,21 +189,33 @@ fn auth(a: &App, h: &HeaderMap) -> std::result::Result<(), ApiError> {
     access::authenticate(a, h)?;
     Ok(())
 }
-/// Authenticate and read on a blocking thread. Waiting for the shared connection then holds a blocking
-/// thread instead of a tokio worker, so frequently polled routes can't starve /api/health or shutdown.
+/// Read the catalog on a blocking thread through the read pool: neither a busy writer nor slow SQL can then
+/// hold a tokio worker, so /api/health, shutdown and other requests keep going.
+pub(crate) async fn read_blocking<T: Send + 'static>(
+    a: &App,
+    read: impl FnOnce(&rusqlite::Connection) -> std::result::Result<T, ApiError> + Send + 'static,
+) -> std::result::Result<T, ApiError> {
+    let db = a.db.clone();
+    off_thread(move || read(&db.read())).await
+}
+/// Run catalog or file work that blocks away from the async workers.
+pub(crate) async fn off_thread<T: Send + 'static>(
+    work: impl FnOnce() -> std::result::Result<T, ApiError> + Send + 'static,
+) -> std::result::Result<T, ApiError> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| ApiError(e.to_string()))?
+}
+/// [`read_blocking`] for any authenticated caller.
 pub(crate) async fn blocking_read<T: Send + 'static>(
     a: &App,
     h: &HeaderMap,
     read: impl FnOnce(&rusqlite::Connection) -> std::result::Result<T, ApiError> + Send + 'static,
 ) -> std::result::Result<T, ApiError> {
     let (a, h) = (a.clone(), h.clone());
-    tokio::task::spawn_blocking(move || {
+    off_thread(move || {
         auth(&a, &h)?;
-        let c = a.db.lock_or_recover();
-        read(&c)
+        read(&a.db.read())
     })
     .await
-    .map_err(|e| ApiError(e.to_string()))?
 }
 impl App {
     /// Record another server directory (such as the owner control socket's) that sources and destinations must stay clear of.
@@ -719,12 +732,14 @@ async fn matching_history(
     if who.role == "web" {
         return Err(ApiError("Desktop access required".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(if q.attempts {
-        match_history::attempts(&c, &id, q.before)?
-    } else {
-        match_history::page(&c, &id, q.before)?
-    }))
+    read_blocking(&a, move |c| {
+        Ok(Json(if q.attempts {
+            match_history::attempts(c, &id, q.before)?
+        } else {
+            match_history::page(c, &id, q.before)?
+        }))
+    })
+    .await
 }
 async fn control_job(
     State(a): State<App>,
@@ -763,8 +778,7 @@ async fn control_job(
 }
 async fn resources(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;
-    let c = a.db.lock_or_recover();
-    Ok(Json(json!(resource_catalog::rows(&c, None)?)))
+    read_blocking(&a, move |c| Ok(Json(json!(resource_catalog::rows(&c, None)?)))).await
 }
 async fn create_work(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     auth(&a, &h)?;
@@ -847,8 +861,7 @@ async fn bind_resource(
     )?))
 }
 async fn list_editions(State(a): State<App>, h: HeaderMap) -> Result<Value> {
-    auth(&a, &h)?;
-    Ok(Json(editions::list(&a.db.lock_or_recover())?))
+    blocking_read(&a, &h, |c| Ok(Json(editions::list(c)?))).await
 }
 async fn create_edition(
     State(a): State<App>,
@@ -878,7 +891,7 @@ async fn edit_references(
 }
 async fn matching_status(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;
-    Ok(Json(automatch::status(&a.db)?))
+    off_thread(move || Ok(Json(automatch::status(&a.db)?))).await
 }
 async fn start_matching(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;
@@ -917,7 +930,7 @@ fn text(v: &Value, key: &str) -> std::result::Result<String, ApiError> {
 }
 async fn get_metadata(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Value> {
     auth(&a, &h)?;
-    Ok(Json(metadata::snapshot(&a.db, &id)?))
+    off_thread(move || Ok(Json(metadata::snapshot(&a.db, &id)?))).await
 }
 async fn preview_root_remap(
     State(a): State<App>,
@@ -964,7 +977,7 @@ async fn backup_history(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     if who.role == "web" {
         return Err(ApiError("Desktop access required".into()));
     }
-    Ok(Json(backup::history(&a.db)?))
+    off_thread(move || Ok(Json(backup::history(&a.db)?))).await
 }
 async fn export_backup(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     let who = access::authenticate(&a, &h)?;
@@ -1104,8 +1117,7 @@ async fn split_preview(State(a): State<App>, h: HeaderMap, Path(id): Path<String
     if access::authenticate(&a, &h)?.role == "web" {
         return Err(ApiError("Desktop access required".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(split_private::preview(&c, &id)?))
+    read_blocking(&a, move |c| Ok(Json(split_private::preview(&c, &id)?))).await
 }
 async fn split_work(
     State(a): State<App>,
@@ -1290,24 +1302,27 @@ fn plan_details(c: &rusqlite::Connection, pid: &str) -> std::result::Result<Valu
 }
 async fn list_plans(State(a): State<App>, h: HeaderMap, Query(q): Query<PlanQuery>) -> Result<Value> {
     auth(&a, &h)?;
-    let c = a.db.lock_or_recover();
-    let mut s=c.prepare("SELECT id FROM plans WHERE (?1 IS NULL OR rowid<(SELECT rowid FROM plans WHERE id=?1)) ORDER BY rowid DESC LIMIT 100")?;
-    let ids =
-        s.query_map([q.before], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
-    let rows = ids.iter().map(|id| plan_details(&c, id)).collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(Json(json!(rows)))
+    read_blocking(&a, move |c| {
+        let mut s=c.prepare("SELECT id FROM plans WHERE (?1 IS NULL OR rowid<(SELECT rowid FROM plans WHERE id=?1)) ORDER BY rowid DESC LIMIT 100")?;
+        let ids =
+            s.query_map([q.before], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let rows = ids.iter().map(|id| plan_details(c, id)).collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(Json(json!(rows)))
+    })
+    .await
 }
 async fn get_plan(State(a): State<App>, h: HeaderMap, Path(pid): Path<String>) -> Result<Value> {
-    auth(&a, &h)?;
-    Ok(Json(plan_details(&a.db.lock_or_recover(), &pid)?))
+    blocking_read(&a, &h, move |c| Ok(Json(plan_details(c, &pid)?))).await
 }
 
 async fn list_quarantine(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;
-    let c = a.db.lock_or_recover();
-    let mut s = c.prepare("SELECT id,original,current,state FROM quarantine ORDER BY rowid DESC")?;
-    let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"original":r.get::<_,String>(1)?,"current":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
-    Ok(Json(json!(rows)))
+    read_blocking(&a, move |c| {
+        let mut s = c.prepare("SELECT id,original,current,state FROM quarantine ORDER BY rowid DESC")?;
+        let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"original":r.get::<_,String>(1)?,"current":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+        Ok(Json(json!(rows)))
+    })
+    .await
 }
 async fn start_acquire(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
     auth(&a, &h)?;
@@ -1353,8 +1368,7 @@ async fn archive_capabilities(State(a): State<App>, h: HeaderMap) -> Result<Valu
 
 async fn watch_status(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Value> {
     auth(&a, &h)?;
-    let c = a.db.lock_or_recover();
-    Ok(Json(watching::status(&c, &id)?))
+    read_blocking(&a, move |c| Ok(Json(watching::status(&c, &id)?))).await
 }
 async fn configure_watch(
     State(a): State<App>,
@@ -1369,7 +1383,7 @@ async fn configure_watch(
 
 async fn resource_members(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Value> {
     auth(&a, &h)?;
-    Ok(Json(membership::members(&a.db, &id)?))
+    off_thread(move || Ok(Json(membership::members(&a.db, &id)?))).await
 }
 async fn preview_regroup(
     State(a): State<App>,

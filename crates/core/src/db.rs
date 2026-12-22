@@ -1,9 +1,44 @@
+use crate::read_pool::{ReadPool, Reader};
 use rusqlite::{params, Connection};
 use std::{
     path::Path,
     sync::{Arc, Mutex},
 };
-pub type Db = Arc<Mutex<Connection>>;
+/// The catalog: one writer connection behind a mutex plus a pool of read-only connections.
+/// It dereferences to the writer, so `lock()` and `lock_or_recover()` are the way to write, and to read
+/// inside a transaction that also writes. Use [`Db::read`] for everything that only reads.
+#[derive(Clone)]
+pub struct Db {
+    // Declared before the writer so readers close first: SQLite then checkpoints and removes the WAL when
+    // the writer, as the last connection, closes, and a restore can replace the files on Windows.
+    readers: Arc<ReadPool>,
+    writer: Arc<Mutex<Connection>>,
+}
+impl Db {
+    pub(crate) fn new(writer: Connection, path: &Path) -> Self {
+        // SQLite reports no path for in-memory and temporary databases; other connections cannot see those.
+        let shared = writer.path().is_some_and(|p| !p.is_empty());
+        Self {
+            readers: Arc::new(ReadPool::new(shared.then(|| path.to_path_buf()))),
+            writer: Arc::new(Mutex::new(writer)),
+        }
+    }
+    /// A read-only view of everything committed so far, without waiting for the writer.
+    /// Do not call this while holding `lock()` or another reader on the same thread.
+    pub fn read(&self) -> Reader<'_> {
+        Reader::new(&self.readers, &self.writer)
+    }
+    #[cfg(test)]
+    pub(crate) fn open_readers(&self) -> usize {
+        self.readers.open_readers()
+    }
+}
+impl std::ops::Deref for Db {
+    type Target = Mutex<Connection>;
+    fn deref(&self) -> &Self::Target {
+        &self.writer
+    }
+}
 pub const SCHEMA_VERSION: i64 = 56;
 pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     if path.parent().is_some_and(|p| p.join("restore-incomplete").exists()) {
@@ -196,7 +231,7 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     c.pragma_update(None, "foreign_keys", true)?;
     c.execute("UPDATE jobs SET state='interrupted',message='Core restarted. Resume when ready.' WHERE state IN ('queued','running','pausing','cancelling')", [])?;
     c.execute("UPDATE frontier SET state='pending' WHERE state='running'", [])?;
-    Ok(Arc::new(Mutex::new(c)))
+    Ok(Db::new(c, path))
 }
 /// Pre-migration snapshots kept per collection. Each upgrade adds one full copy of the catalog.
 const KEEP_MIGRATION_BACKUPS: usize = 5;
