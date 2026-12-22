@@ -312,7 +312,7 @@ expect(
 ).toEqual([]);
 held.kill();
 await new Promise(r => setTimeout(r, 1000));
-await page.getByRole('button', { name: '再試一次' }).click();
+await page.locator('.file-dock .btn-primary').click();
 await expect(page.locator('.file-report')).toContainText('已歸檔 1 項', { timeout: 60_000 });
 expect(readdirSync(filed).length).toBe(1);
 await shot(page, 'windows-6-sample-filed');

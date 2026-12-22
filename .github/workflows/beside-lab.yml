@@ -1,0 +1,38 @@
+name: Beside lab
+on:
+  push:
+    branches: ['lab-win/**']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  beside:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: galroon-test-windows
+          path: output
+          run-id: 50983500048
+          github-token: ${{ github.token }}
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.6.0 --pattern '*-setup.exe' --dir released
+          export GALROON_TRIAL="$(basename output/Galroon-Test-*-setup.exe | sed 's/^Galroon-Test-//; s/-setup.exe$//')"
+          node tests/windows/beside.ts "$(cygpath -w "$PWD"/released/*-setup.exe)" "$(cygpath -w "$PWD"/output/*-setup.exe)" pictures
+      - if: always()
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd pictures && git init -q -b shots && git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Beside at ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/shots/windows"
