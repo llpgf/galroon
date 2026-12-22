@@ -52,8 +52,38 @@ test.beforeEach(async ({ browser }) => {
   errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await connect(page, stage.core, 'en');
+  trail.length = 0;
+  const from = Date.now();
+  page.on('console', m => m.text().startsWith('TRAIL') && trail.push(`${Date.now() - from} ${m.text()}`));
+  page.on('request', r => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/') && path !== '/api/artwork') trail.push(`${Date.now() - from} ${r.method()} ${path}`);
+  });
+  page.on('requestfinished', r => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/') && path !== '/api/artwork') trail.push(`${Date.now() - from}   done ${path}`);
+  });
+  await page.addInitScript(() => {
+    for (const kind of ['mousedown', 'mouseup', 'click'])
+      addEventListener(
+        kind,
+        e => {
+          const t = e.target as HTMLElement;
+          const b = t.closest?.('button');
+          console.log('TRAIL', kind, t.tagName, b?.textContent, b?.disabled, location.hash);
+        },
+        true,
+      );
+    addEventListener('hashchange', () => console.log('TRAIL hash', location.hash));
+  });
 });
+const trail: string[] = [];
 test.afterEach(async () => {
+  if (test.info().status !== test.info().expectedStatus) {
+    console.log('TRAIL\n' + trail.slice(-160).join('\n'));
+    console.log(page.url(), await page.locator('main').innerText({ timeout: 3000 }).catch(String));
+    console.log(JSON.stringify(await stage.core.api('/roots')), JSON.stringify(await stage.core.api('/jobs?paged=true')).slice(0, 3000));
+  }
   expect(errors).toEqual([]);
   await page.context().close();
 });

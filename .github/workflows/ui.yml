@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [a1, a2, a3, a4, a5, a6, a7, a8]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,14 @@ jobs:
       - run: npm ci
       - run: npx vite build
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
-      - run: npx playwright test -c playwright.ui.config.ts --shard=${{ matrix.part }}/4
+      - run: |
+          bad=0
+          case ${{ matrix.part }} in
+            m*) npx playwright test -c playwright.ui.config.ts motion --repeat-each=12 || bad=1 ;;
+            a*) for i in $(seq 1 14); do rm -rf /tmp/galroon-ui/activity; npx playwright test -c playwright.ui.config.ts activity || { bad=1; break; }; done ;;
+          esac
+          find test-output/ui-results -name error-context.md -exec cat {} + 2>/dev/null | head -400
+          exit $bad
         env:
           GALROON_UI_CORE: ${{ github.workspace }}/ui-core/ui_core
       - if: always()
@@ -50,22 +57,3 @@ jobs:
           path: test-output/ui
           retention-days: 14
 
-  # For lab/* branches the pictures are also kept on an orphan shots/* branch, so they can be compared and linked.
-  publish:
-    if: always() && github.event_name == 'push'
-    needs: screens
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: screens-*
-          merge-multiple: true
-          path: shots
-      - run: |
-          cd shots && git init -q -b shots && git add -A
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Screens of ${GITHUB_REF_NAME} at ${GITHUB_SHA}"
-          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/shots/${GITHUB_REF_NAME#lab/}"
-        env:
-          TOKEN: ${{ github.token }}
