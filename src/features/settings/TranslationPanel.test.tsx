@@ -27,7 +27,7 @@ describe('LLM translation UI', () => {
 
   it('renders TranslationPanel header and TranslatedDescription with spoiler masking', () => {
     const panel = renderToStaticMarkup(<TranslationPanel />);
-    expect(panel).toContain('LLM 介紹翻譯');
+    expect(panel).toContain('介紹翻譯');
     const hidden = renderToStaticMarkup(
       <TranslatedDescription
         kind="work"

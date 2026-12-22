@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import type { DemoCore } from './demo/core.ts';
+import { SETTINGS_ROUTES } from './settings-screens.ts';
 
 export type Screen = {
   name: string;
@@ -65,7 +66,7 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
   ['tasks', visit('#/tasks'), true],
   ['sources', visit('#/sources')],
   ['quarantine', visit('#/quarantine')],
-  ['settings', visit('#/settings'), true],
+  ...SETTINGS_ROUTES,
 ];
 export const SCREENS: Screen[] = [
   ...ROUTES.map(([name, go, full]) => ({
@@ -77,17 +78,36 @@ export const SCREENS: Screen[] = [
     full,
     go,
   })),
-  ...ROUTES.filter(([n]) => ['home', 'library', 'work', 'organize', 'settings'].includes(n)).map(
-    ([name, go]) => ({
-      name: `${name}-light`,
-      theme: 'light' as const,
-      language: 'zh-TW' as const,
-      width: 1600,
-      height: 900,
-      go,
-    }),
-  ),
-  ...ROUTES.filter(([n]) => ['home', 'library', 'work'].includes(n)).map(([name, go]) => ({
+  ...ROUTES.filter(([n]) =>
+    [
+      'home',
+      'library',
+      'work',
+      'organize',
+      'settings',
+      'settings-sync-review',
+      'settings-backup',
+      'entry-signin',
+    ].includes(n),
+  ).map(([name, go]) => ({
+    name: `${name}-light`,
+    theme: 'light' as const,
+    language: 'zh-TW' as const,
+    width: 1600,
+    height: 900,
+    go,
+  })),
+  ...ROUTES.filter(([n]) =>
+    [
+      'home',
+      'library',
+      'work',
+      'settings',
+      'settings-devices',
+      'settings-sync-review',
+      'entry-firstrun',
+    ].includes(n),
+  ).map(([name, go]) => ({
     name: `${name}-phone`,
     theme: 'dark' as const,
     language: 'zh-TW' as const,
@@ -95,7 +115,19 @@ export const SCREENS: Screen[] = [
     height: 844,
     go,
   })),
-  ...ROUTES.filter(([n]) => ['home', 'work', 'organize'].includes(n)).map(([name, go]) => ({
+  ...ROUTES.filter(([n]) =>
+    [
+      'home',
+      'work',
+      'organize',
+      'settings',
+      'settings-backup',
+      'settings-schedule',
+      'settings-sync-review',
+      'settings-pair',
+      'entry-offline',
+    ].includes(n),
+  ).map(([name, go]) => ({
     name: `${name}-en`,
     theme: 'dark' as const,
     language: 'en' as const,

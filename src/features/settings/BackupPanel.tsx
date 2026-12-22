@@ -1,391 +1,223 @@
 import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { ArchiveRestore, MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Archive, FolderOpen, Trash2 } from 'lucide-react';
-import { api, bytes, deleteApi, folder, isLocalDesktop, restoreCore } from '../../core/api';
+import { api, deleteApi, isLocalDesktop } from '../../core/api';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice, useToast } from '../../ui/Feedback';
+import { MenuItem, Popover } from '../../ui/Menu';
 import {
-  BackupFullWarning,
-  BackupSchedule,
+  backupSize,
   type BackupMode,
   type BackupOrigin,
+  type BackupRecord,
   type BackupScheduleState,
-} from './BackupSchedule';
+} from './backup';
+import { BackupSchedule } from './BackupSchedule';
+import { ExportDrawer } from './ExportDrawer';
+import { RestoreDrawer } from './RestoreDrawer';
+import { Confirm, SettingsGroup, SettingsRow, messageOf, when } from './parts';
 
-export type Manifest = {
-  created: number;
-  bytes: number;
-  sha256: string;
-  version: number;
-  mode?: BackupMode;
-  origin?: BackupOrigin;
-  library?: { id: string; name: string };
-  schema?: number;
-  verification?: string;
-  artwork?: { images: number; profiles: number; bytes: number };
-};
-
-export type BackupRecord = {
-  id: string;
-  path: string;
-  created: number;
-  origin?: BackupOrigin;
-  mode?: BackupMode;
-  deleted?: boolean;
-  manifest: Manifest;
-};
-
-export interface BackupPanelProps {
-  onRestored: () => Promise<void>;
-  allowRestore?: boolean;
-  isOwner?: boolean;
-  initialHistory?: BackupRecord[];
-  initialSchedule?: BackupScheduleState | null;
-}
-
+const SHOWN = 5;
 export function BackupPanel({
   onRestored,
   allowRestore = true,
   isOwner,
   initialHistory,
   initialSchedule = null,
-}: BackupPanelProps) {
+}: {
+  onRestored: () => Promise<void>;
+  allowRestore?: boolean;
+  isOwner?: boolean;
+  initialHistory?: BackupRecord[];
+  initialSchedule?: BackupScheduleState | null;
+}) {
   const { t } = useTranslation();
+  const toast = useToast();
   const owner = isOwner ?? allowRestore;
-  const canBrowseLocal = isLocalDesktop();
-  const [destination, setDestination] = useState('');
-  const [manualMode, setManualMode] = useState<BackupMode>('portable');
-  const [source, setSource] = useState('');
-  const [preview, setPreview] = useState<Manifest | null>(null);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [history, setHistory] = useState<BackupRecord[]>(initialHistory ?? []);
-  const [historyError, setHistoryError] = useState('');
-  const [scheduleRefresh, setScheduleRefresh] = useState(0);
-
+  const restorable = isLocalDesktop() && allowRestore;
+  const [history, setHistory] = useState<BackupRecord[]>(initialHistory ?? []),
+    [historyError, setHistoryError] = useState(''),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [all, setAll] = useState(false),
+    [deleting, setDeleting] = useState<string | null>(null),
+    [refresh, setRefresh] = useState(0),
+    [sheet, setSheet] = useState<{ kind: 'export' } | { kind: 'restore'; path: string } | null>(null);
   const loadHistory = async () => {
     try {
       setHistory(await api<BackupRecord[]>('/backups'));
       setHistoryError('');
     } catch (e) {
-      setHistoryError(e instanceof Error ? e.message : String(e));
+      setHistoryError(messageOf(e));
     }
   };
   useEffect(() => {
     void loadHistory();
   }, []);
-
-  const [recovery, setRecovery] = useState<{ path: string; created: number; library?: { name: string } }[]>(
-    [],
-  );
-  const [recoveryError, setRecoveryError] = useState('');
-  const loadRecovery = async () => {
-    if (!canBrowseLocal || !allowRestore) return;
-    try {
-      setRecovery(await invoke('restore_history'));
-      setRecoveryError('');
-    } catch (e) {
-      setRecoveryError(String(e));
-    }
-  };
-  useEffect(() => {
-    void loadRecovery();
-  }, [allowRestore, canBrowseLocal]);
-
-  const act = async (work: () => Promise<void>) => {
+  const remove = async (item: BackupRecord) => {
     setBusy(true);
     setError('');
-    setMessage('');
     try {
-      await work();
+      await deleteApi<{ deleted: boolean }>(`/backups/${encodeURIComponent(item.id)}`);
+      setDeleting(null);
+      toast(t('backupDeletedDone'));
+      await loadHistory();
+      setRefresh(n => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
   };
-
+  const shown = all ? history : history.slice(0, SHOWN);
   return (
-    <section className="section backup-panel" style={{ minWidth: 0, maxWidth: '100%' }}>
-      <h2>
-        <Archive size={20} /> {t('backupTitle')}
-      </h2>
-      <p>{t('backupHint')}</p>
-
+    <>
       <BackupSchedule
         isOwner={owner}
-        refreshToken={scheduleRefresh}
+        refreshToken={refresh}
         initialSchedule={initialSchedule}
         onChanged={loadHistory}
       />
-
-      <h3>{t('backupManualTitle')}</h3>
-      <p id="backup-destination-hint">
-        {t(canBrowseLocal ? 'backupDestinationHint' : 'backupDestinationCoreHint')}
-      </p>
-      <label>
-        {t('backupDestination')}
-        <input
-          style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-          aria-describedby="backup-destination-hint"
-          value={destination}
-          onChange={e => setDestination(e.target.value)}
-        />
-      </label>
-      <label style={{ marginTop: 10 }}>
-        {t('backupScheduleMode')}
-        <select
-          style={{ maxWidth: '100%' }}
-          value={manualMode}
-          disabled={busy}
-          onChange={e => {
-            const next = e.target.value as BackupMode;
-            if (next === 'full' && !owner) return;
-            setManualMode(next);
-          }}
-        >
-          <option value="portable">{t('backupMode_portable')}</option>
-          <option value="full" disabled={!owner}>
-            {t('backupMode_full')}
-          </option>
-        </select>
-      </label>
-      {!owner && (
-        <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
-          {t('backupFullOwnerOnly')}
-        </p>
-      )}
-      {manualMode === 'full' && <BackupFullWarning />}
-      <div className="inline" style={{ marginTop: 12 }}>
-        {canBrowseLocal && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void act(async () => {
-                const path = await folder();
-                if (path) setDestination(path);
-              })
-            }
-          >
-            <FolderOpen size={16} />
-            {t('browse')}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={busy || !destination.trim() || (!owner && manualMode === 'full')}
-          onClick={() =>
-            void act(async () => {
-              const result = await api<{ path: string }>('/backups', {
-                destination: destination.trim(),
-                mode: manualMode,
-              });
-              setMessage(t('backupSaved', { path: result.path }));
-              await loadHistory();
-              setScheduleRefresh(n => n + 1);
-            })
-          }
-        >
-          {t('exportBackup')}
-        </button>
-      </div>
-
-      <details className="backup-history">
-        <summary>{t('recentBackups')}</summary>
-        <p>{t('backupHistoryScope')}</p>
-        <button type="button" disabled={busy} onClick={() => void loadHistory()}>
-          {t('refreshBackupHistory')}
-        </button>
-        {historyError && <p role="alert">{historyError}</p>}
-        {history.map(item => {
+      <SettingsGroup
+        title={t('recentBackups')}
+        hint={t('backupHint')}
+        actions={
+          <>
+            <IconButton
+              size="s"
+              label={t('refreshBackupHistory')}
+              disabled={busy}
+              onClick={() => {
+                setRefresh(n => n + 1);
+                void loadHistory();
+              }}
+            >
+              <RefreshCw size={15} />
+            </IconButton>
+            <Button size="s" onClick={() => setSheet({ kind: 'export' })}>
+              {t('exportBackup')}
+            </Button>
+          </>
+        }
+      >
+        {historyError && <Notice tone="danger">{historyError}</Notice>}
+        {error && <Notice tone="danger">{error}</Notice>}
+        {!history.length && !historyError && <p className="set-none">{t('backupNone')}</p>}
+        {shown.map(item => {
           const origin: BackupOrigin = item.origin ?? item.manifest.origin ?? 'manual';
           const mode: BackupMode = item.mode ?? item.manifest.mode ?? 'portable';
           const deleted = item.deleted === true;
+          const removable = origin === 'manual' && !deleted;
           return (
-            <article className="plan-item" key={item.id}>
-              <div className="inline" style={{ gap: 6, marginBottom: 6 }}>
-                <strong>{item.manifest.library?.name || t('backupTitle')}</strong>
-                <span className={`pill ${origin === 'scheduled' ? 'running' : ''}`}>
-                  {t(`backupOrigin_${origin}`)}
+            <SettingsRow
+              key={item.id}
+              className={deleted ? 'set-gone' : ''}
+              title={
+                <>
+                  {when(item.created)}
+                  <span className="set-tag">{t(`backupOrigin_${origin}`)}</span>
+                  {mode === 'full' && <span className="set-tag">{t('backupMode_full')}</span>}
+                  {deleted && <span className="set-tag">{t('backupDeleted')}</span>}
+                </>
+              }
+              hint={
+                <span className="set-path" title={item.path}>
+                  {backupSize(item.manifest)} · <bdi>{item.path}</bdi>
                 </span>
-                <span className={`pill ${mode === 'full' ? 'failed' : 'completed'}`}>
-                  {t(`backupMode_${mode}`)}
-                </span>
-                {deleted && <span className="pill paused">{t('backupDeleted')}</span>}
-              </div>
-              <p>
-                {new Date(item.created * 1000).toLocaleString()} ·{' '}
-                {bytes(item.manifest.bytes + (item.manifest.artwork?.bytes || 0))}
-              </p>
-              <p className="path">{item.path}</p>
-              {item.manifest.artwork && (
-                <p>
-                  {t('backupArtwork', {
-                    count: item.manifest.artwork.images,
-                    profiles: item.manifest.artwork.profiles,
-                    used: bytes(item.manifest.artwork.bytes),
-                  })}
-                </p>
+              }
+              below={
+                deleting === item.id && (
+                  <Confirm
+                    question={t('backupDeleteConfirm')}
+                    action={t('backupDelete')}
+                    busy={busy}
+                    onConfirm={() => void remove(item)}
+                    onCancel={() => setDeleting(null)}
+                  />
+                )
+              }
+            >
+              {!deleted && (restorable || removable) && (
+                <Popover
+                  label={t('moreOptionsFor', { name: when(item.created) })}
+                  icon={<MoreHorizontal size={18} />}
+                >
+                  {close => (
+                    <>
+                      {restorable && (
+                        <MenuItem
+                          icon={<ArchiveRestore size={16} />}
+                          disabled={busy}
+                          onSelect={() => {
+                            close();
+                            setSheet({ kind: 'restore', path: item.path });
+                          }}
+                        >
+                          {t('chooseBackup')}
+                        </MenuItem>
+                      )}
+                      {removable && (
+                        <MenuItem
+                          danger
+                          icon={<Trash2 size={16} />}
+                          disabled={busy}
+                          onSelect={() => {
+                            close();
+                            setDeleting(item.id);
+                          }}
+                        >
+                          {t('backupDelete')}
+                        </MenuItem>
+                      )}
+                    </>
+                  )}
+                </Popover>
               )}
-              <p>{t('backupIntegrityAtCreation')}</p>
-              <div className="inline">
-                {canBrowseLocal && allowRestore && !deleted && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      setSource(item.path);
-                      setPreview(null);
-                    }}
-                  >
-                    {t('chooseBackup')}
-                  </button>
-                )}
-                {origin === 'manual' && !deleted && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        await deleteApi<{ deleted: boolean }>(`/backups/${encodeURIComponent(item.id)}`);
-                        setMessage(t('backupDeletedDone'));
-                        await loadHistory();
-                        setScheduleRefresh(n => n + 1);
-                      })
-                    }
-                  >
-                    <Trash2 size={15} />
-                    {t('backupDelete')}
-                  </button>
-                )}
-              </div>
-            </article>
+            </SettingsRow>
           );
         })}
-      </details>
-
-      {canBrowseLocal && allowRestore && (
-        <>
-          <h3>{t('restoreBackup')}</h3>
-          <details>
-            <summary>{t('previousCollections')}</summary>
-            <p>{t('previousCollectionsHint')}</p>
-            <button type="button" disabled={busy} onClick={() => void loadRecovery()}>
-              {t('refreshBackupHistory')}
-            </button>
-            {recoveryError && <p role="alert">{recoveryError}</p>}
-            {recovery.map(item => (
-              <article className="plan-item" key={item.path}>
-                <strong>{item.library?.name || t('backupTitle')}</strong>
-                <p>{new Date(item.created * 1000).toLocaleString()}</p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setSource(item.path);
-                    setPreview(null);
-                  }}
-                >
-                  {t('chooseBackup')}
-                </button>
-              </article>
-            ))}
-          </details>
-          <label>
-            {t('backupFolder')}
-            <input
-              style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-              value={source}
-              onChange={e => {
-                setSource(e.target.value);
-                setPreview(null);
-              }}
-            />
-          </label>
-          <div className="inline" style={{ marginTop: 8 }}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  const path = await folder();
-                  if (path) {
-                    setSource(path);
-                    setPreview(null);
-                  }
-                })
-              }
-            >
-              <FolderOpen size={16} />
-              {t('browse')}
-            </button>
-            <button
-              type="button"
-              disabled={busy || !source}
-              onClick={() =>
-                void act(async () => setPreview(await api<Manifest>('/backups/inspect', { path: source })))
-              }
-            >
-              {t('inspectBackup')}
-            </button>
+        {history.length > SHOWN && (
+          <div className="set-foot">
+            <Button variant="link" onClick={() => setAll(!all)}>
+              {all ? t('showLess') : t('backupShowAll', { count: history.length })}
+            </Button>
           </div>
-          {preview && (
-            <div className="plan-item">
-              <p>
-                {t('backupCreated')}: {new Date(preview.created * 1000).toLocaleString()}
-              </p>
-              <p>{bytes(preview.bytes + (preview.artwork?.bytes || 0))}</p>
-              {preview.artwork && (
-                <p>
-                  {t('backupArtwork', {
-                    count: preview.artwork.images,
-                    profiles: preview.artwork.profiles,
-                    used: bytes(preview.artwork.bytes),
-                  })}
-                </p>
-              )}
-              {preview.library && (
-                <p>
-                  {preview.library.name} · {preview.library.id}
-                </p>
-              )}
-              {preview.schema && <p>Schema {preview.schema}</p>}
-              <p>{t('backupIntegrityAtCreation')}</p>
-              <p>{t('restoreHint')}</p>
-              <button
-                type="button"
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    await restoreCore(source, preview.sha256);
-                    await onRestored();
-                    await loadRecovery();
-                    await loadHistory();
-                    setPreview(null);
-                    setMessage(t('restoreComplete'));
-                  })
-                }
-              >
-                {t('confirmRestore')}
-              </button>
-            </div>
-          )}
-        </>
+        )}
+      </SettingsGroup>
+      {restorable && (
+        <SettingsGroup title={t('restoreBackup')}>
+          <SettingsRow id="restore" title={t('restoreFromBackup')} hint={t('restoreShort')}>
+            <Button onClick={() => setSheet({ kind: 'restore', path: '' })}>
+              {t('chooseBackupEllipsis')}
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
       )}
-
-      {busy && <p role="status">{t('loading')}</p>}
-      {message && (
-        <p className="path" role="status">
-          {message}
-        </p>
+      {sheet?.kind === 'export' && (
+        <ExportDrawer
+          isOwner={owner}
+          onClose={() => setSheet(null)}
+          onSaved={async path => {
+            setSheet(null);
+            toast(t('backupSaved', { path }));
+            await loadHistory();
+            setRefresh(n => n + 1);
+          }}
+        />
       )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
+      {sheet?.kind === 'restore' && (
+        <RestoreDrawer
+          initialPath={sheet.path}
+          history={history.filter(item => !item.deleted)}
+          onClose={() => setSheet(null)}
+          onRestored={async () => {
+            await onRestored();
+            await loadHistory();
+            setSheet(null);
+            toast(t('restoreComplete'));
+          }}
+        />
       )}
-    </section>
+    </>
   );
 }

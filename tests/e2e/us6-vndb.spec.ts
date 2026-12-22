@@ -54,15 +54,18 @@ test('VNDB review keeps status and rating directions independent', async ({ page
     await route.fulfill({ json: state });
   });
   await page.getByRole('button', { name: T('settings'), exact: true }).click();
-  await page.getByRole('tab', { name: T('settings_account'), exact: true }).click();
-  const panel = page.locator('.vndb-panel');
-  await panel.getByRole('button', { name: T('vnsPreview') }).click();
+  await page.getByRole('link', { name: T('settings_sync'), exact: true }).click();
+  const panel = page.getByRole('dialog');
+  await page
+    .getByRole('region', { name: 'VNDB' })
+    .getByRole('button', { name: T('vnsPreview') })
+    .click();
   await expect(
     panel.getByLabel(T('vnsChooseFor', { title: '測試作品', field: T('vnsField_status') })),
   ).toHaveValue('local');
   const rating = panel.getByLabel(T('vnsChooseFor', { title: '測試作品', field: T('vnsField_rating') }));
   await expect(rating).toHaveValue('');
-  await expect(panel.getByText('Galroon: 8.5 · VNDB: 9.0')).toBeVisible();
+  await expect(panel.locator('.sync-row', { has: rating })).toContainText(/8\.5.*9\.0/);
   await rating.selectOption('remote');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'test-output/vndb-review.png', fullPage: true });

@@ -1,78 +1,117 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Palette, LibraryBig, Users, Archive, Info } from 'lucide-react';
+import { formatRoute } from '../../app/route';
 
-export function SettingsLayout({
-  appearance,
-  collection,
-  account,
-  backup,
-  about,
-}: {
-  appearance: ReactNode;
-  collection: ReactNode;
-  account: ReactNode;
-  backup: ReactNode;
-  about: ReactNode;
-}) {
+export type SettingsSection = {
+  id: string;
+  /** Settings that search can find: the row's id and the texts that name it. */
+  entries: { row: string; keys: string[] }[];
+  content: ReactNode;
+};
+const link = (section?: string) => formatRoute({ view: 'settings', work: null, section });
+
+/**
+ * Sections at the side, one column of settings beside them. Each section has its own address. On a phone the
+ * bare address is the list of sections and a section fills the page.
+ */
+export function SettingsLayout({ sections, section }: { sections: SettingsSection[]; section?: string }) {
   const { t } = useTranslation();
-  const [selected, setSelected] = useState('appearance');
-  const sections = [
-    { id: 'appearance', icon: Palette, content: appearance },
-    { id: 'collection', icon: LibraryBig, content: collection },
-    { id: 'account', icon: Users, content: account },
-    { id: 'backup', icon: Archive, content: backup },
-    { id: 'about', icon: Info, content: about },
-  ].filter(section => section.content);
-  const active = sections.some(section => section.id === selected) ? selected : sections[0]?.id;
+  const chosen = sections.find(s => s.id === section);
+  const active = (chosen || sections[0])?.id;
+  const [query, setQuery] = useState(''),
+    [target, setTarget] = useState<string | null>(null);
+  // A section keeps what was typed in it while the user looks at another one.
+  const seen = useRef(new Set<string>()).current;
+  if (active) seen.add(active);
+
+  useEffect(() => {
+    if (!target) return;
+    let tries = 0;
+    // The section may still be loading its code or its data.
+    const timer = setInterval(() => {
+      const row = document.getElementById('setting-' + target);
+      if (row?.getClientRects().length) {
+        row.scrollIntoView({ block: 'center' });
+        row.dataset.found = 'true';
+        row.querySelector<HTMLElement>('.set-control :is(button, input, select, a)')?.focus({
+          preventScroll: true,
+        });
+        setTimeout(() => delete row.dataset.found, 1800);
+      } else if (++tries < 40) return;
+      clearInterval(timer);
+      setTarget(null);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [target]);
+
+  const wanted = query.trim().toLocaleLowerCase();
+  const found = wanted
+    ? sections.flatMap(s =>
+        s.entries
+          .filter(entry =>
+            [...entry.keys, 'settings_' + s.id].some(key => t(key).toLocaleLowerCase().includes(wanted)),
+          )
+          .map(entry => ({ section: s.id, row: entry.row, title: t(entry.keys[0]) })),
+      )
+    : [];
   return (
-    <div className="settings-layout">
-      <div className="settings-categories" role="tablist" aria-label={t('settingsCategories')}>
-        {sections.map(({ id, icon: Icon }, index) => (
-          <button
-            key={id}
-            id={'settings-tab-' + id}
-            role="tab"
-            aria-selected={active === id}
-            aria-controls={'settings-panel-' + id}
-            tabIndex={active === id ? 0 : -1}
-            onClick={() => setSelected(id)}
-            onKeyDown={event => {
-              let next = index;
-              if (event.key === 'ArrowDown' || event.key === 'ArrowRight')
-                next = (index + 1) % sections.length;
-              else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft')
-                next = (index + sections.length - 1) % sections.length;
-              else if (event.key === 'Home') next = 0;
-              else if (event.key === 'End') next = sections.length - 1;
-              else return;
-              event.preventDefault();
-              setSelected(sections[next].id);
-              document.getElementById('settings-tab-' + sections[next].id)?.focus();
+    <div className="settings" data-chosen={chosen ? 'true' : undefined}>
+      <div className="settings-side">
+        <label className="settings-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            type="search"
+            aria-label={t('settingsSearch')}
+            placeholder={t('settingsSearch')}
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Escape') setQuery('');
             }}
-          >
-            <Icon size={18} />
-            <span>{t('settings_' + id)}</span>
-          </button>
-        ))}
+          />
+        </label>
+        {wanted ? (
+          <ul className="settings-found" aria-label={t('settingsSearch')}>
+            {found.map(entry => (
+              <li key={entry.section + entry.row}>
+                <a
+                  href={link(entry.section)}
+                  onClick={() => {
+                    setTarget(entry.row);
+                    setQuery('');
+                  }}
+                >
+                  {entry.title}
+                  <small>{t('settings_' + entry.section)}</small>
+                </a>
+              </li>
+            ))}
+            {!found.length && <li className="hint">{t('settingsNotFound')}</li>}
+          </ul>
+        ) : (
+          <nav aria-label={t('settingsCategories')}>
+            {sections.map(s => (
+              <a key={s.id} href={link(s.id)} aria-current={s.id === active ? 'page' : undefined}>
+                {t('settings_' + s.id)}
+                <ChevronRight size={16} aria-hidden="true" />
+              </a>
+            ))}
+          </nav>
+        )}
       </div>
-      <div className="settings-panels">
-        {sections.map(({ id, content }) => (
-          <section
-            key={id}
-            id={'settings-panel-' + id}
-            role="tabpanel"
-            aria-labelledby={'settings-tab-' + id}
-            hidden={active !== id}
-            tabIndex={0}
-          >
-            <header className="settings-section-heading">
-              <h2>{t('settings_' + id)}</h2>
-              <p>{t('settings_' + id + '_hint')}</p>
-            </header>
-            {content}
-          </section>
-        ))}
+      <div className="settings-main">
+        {sections
+          .filter(s => seen.has(s.id))
+          .map(s => (
+            <div key={s.id} className="settings-section" data-section={s.id} hidden={s.id !== active}>
+              <a className="settings-up" href={link()} aria-label={t('settingsBack')}>
+                <ChevronLeft size={18} aria-hidden="true" />
+                {t('settings_' + s.id)}
+              </a>
+              {s.content}
+            </div>
+          ))}
       </div>
     </div>
   );

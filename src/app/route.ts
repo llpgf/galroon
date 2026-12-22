@@ -1,4 +1,4 @@
-/** The address-bar form of where the user is: `#/library`, `#/library/work/<id>`. Hash routes work the same in the desktop app and the web app. */
+/** The address-bar form of where the user is: `#/library`, `#/library/work/<id>`, `#/settings/<section>`. Hash routes work the same in the desktop app and the web app. */
 export const VIEWS = [
   'home',
   'lists',
@@ -11,7 +11,8 @@ export const VIEWS = [
   'settings',
 ] as const;
 export type View = (typeof VIEWS)[number];
-export type Route = { view: View; work: string | null };
+/** `section` is a page's own subdivision, such as one group of settings. */
+export type Route = { view: View; work: string | null; section?: string };
 
 export function parseRoute(hash: string): Route | null {
   const parts = hash.replace(/^#\/?/, '').split('/');
@@ -25,9 +26,12 @@ export function parseRoute(hash: string): Route | null {
       return { view, work: null };
     }
   }
+  if (view === 'settings' && parts.length === 2 && /^[a-z]+$/.test(parts[1]))
+    return { view, work: null, section: parts[1] };
   return { view, work: null };
 }
 
 export function formatRoute(route: Route) {
+  if (route.section) return `#/${route.view}/${route.section}`;
   return '#/' + route.view + (route.work ? '/work/' + encodeURIComponent(route.work) : '');
 }

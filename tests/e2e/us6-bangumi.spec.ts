@@ -61,11 +61,13 @@ test('Bangumi review shows both directions, leaves conflicts unselected, and sen
     await route.fulfill({ json: state });
   });
   await page.getByRole('button', { name: T('settings'), exact: true }).click();
-  await page.getByRole('tab', { name: T('settings_account'), exact: true }).click();
+  await page.getByRole('link', { name: T('settings_sync'), exact: true }).click();
   await expect(page.getByRole('heading', { name: T('bgmTitle') })).toBeVisible();
-  await page.getByRole('button', { name: T('bgmPreview') }).click();
-  await expect(page.locator('.bgm-row')).toHaveCount(4);
-  await expect(page.getByLabel(T('bgmAutomatic'), { exact: true })).toHaveCSS('width', '16px');
+  await page
+    .getByRole('region', { name: 'Bangumi' })
+    .getByRole('button', { name: T('bgmPreview') })
+    .click();
+  await expect(page.locator('.sync-row')).toHaveCount(4);
   await expect(page.getByLabel(T('bgmChooseFor', { title: '測試作品 1' }))).toHaveValue('local');
   await expect(page.getByLabel(T('bgmChooseFor', { title: '測試作品 2' }))).toHaveValue('remote');
   const conflict = page.getByLabel(T('bgmChooseFor', { title: '測試作品 3' }));

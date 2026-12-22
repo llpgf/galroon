@@ -76,12 +76,6 @@ export function Shell({ children }: { children: ReactNode }) {
         {t('skipToContent')}
       </a>
       <ConnectionBanner state={connection} />
-      <UpdateBanner
-        state={updates.state}
-        coreVersion={context?.core.version}
-        canWrite={canWrite}
-        updates={updates}
-      />
       <div
         className="app"
         data-sidebar={sidebarOpen ? 'open' : 'rail'}
@@ -155,6 +149,10 @@ export function Shell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+      {/* The About section shows the same update with its progress. */}
+      {route.section !== 'about' && (
+        <UpdateBanner updates={updates} coreVersion={context?.core.version} canWrite={canWrite} />
+      )}
     </>
   );
 }

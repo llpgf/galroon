@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Languages, RefreshCw, Play, Square, CheckCircle2 } from 'lucide-react';
+import { CircleCheck, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton, useToast } from '../../ui/Feedback';
+import { SettingsGroup, SettingsRow, Switch, messageOf } from './parts';
 
 export type LlmProvider = 'openai' | 'gemini' | 'claude';
 export type TranslationSettings = {
@@ -39,45 +43,33 @@ export const PROVIDER_DEFAULTS: Record<LlmProvider, { baseUrl: string; model: st
   claude: { baseUrl: 'https://api.anthropic.com/v1/', model: 'claude-haiku-4-5' },
 };
 
+const LANGUAGES: [string, string][] = [
+  ['zh-TW', '繁體中文'],
+  ['zh-CN', '简体中文'],
+  ['en', 'English'],
+  ['ja', '日本語'],
+];
+
 export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void> }) {
   const { t } = useTranslation();
+  const toast = useToast();
   const [settings, setSettings] = useState<TranslationSettings | null>(null);
-  const [provider, setProvider] = useState<LlmProvider>('openai');
-  const [baseUrl, setBaseUrl] = useState('');
-  const [model, setModel] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [targetLang, setTargetLang] = useState('zh-TW');
-  const [systemPrompt, setSystemPrompt] = useState('');
-  const [keepOriginalNames, setKeepOriginalNames] = useState(true);
-  const [forceRetranslate, setForceRetranslate] = useState(false);
   const [batch, setBatch] = useState<BatchStatus | null>(null);
+  const [force, setForce] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ model: string; latency_ms: number; sample: string } | null>(
-    null,
-  );
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const applyLoaded = (s: TranslationSettings) => {
-    setSettings(s);
-    setProvider(s.provider);
-    setBaseUrl(s.base_url);
-    setModel(s.model);
-    setTargetLang(s.target_language || 'zh-TW');
-    setSystemPrompt(s.system_prompt || '');
-    setKeepOriginalNames(s.keep_original_names ?? true);
-  };
   const load = async () => {
     const [s, b] = await Promise.all([
       api<TranslationSettings>('/translation/settings'),
       api<BatchStatus>('/translations/batch'),
     ]);
-    applyLoaded(s);
+    setSettings(s);
     setBatch(b);
   };
   useEffect(() => {
-    void load().catch(e => setError(e instanceof Error ? e.message : String(e)));
+    void load().catch(e => setError(messageOf(e)));
   }, []);
   useEffect(() => {
     if (!batch?.running) return;
@@ -86,7 +78,7 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
         .then(next => {
           setBatch(next);
           if (!next.running) {
-            const show = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+            const show = (e: unknown) => setError(messageOf(e));
             void load().catch(show);
             void Promise.resolve()
               .then(() => onChanged?.())
@@ -101,288 +93,339 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError('');
-    setMessage('');
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
   };
-  const save = () =>
-    act(async () => {
-      const saved = await api<TranslationSettings>('/translation/settings', {
-        provider,
-        base_url: baseUrl,
-        model: model.trim() || PROVIDER_DEFAULTS[provider].model,
-        target_language: targetLang,
-        system_prompt: systemPrompt,
-        keep_original_names: keepOriginalNames,
-        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
-      });
-      applyLoaded(saved);
-      setApiKey('');
-      setMessage(t('translationSaved'));
-    });
-  const clearKey = () =>
-    act(async () => {
-      const saved = await api<TranslationSettings>('/translation/settings', { clear_api_key: true });
-      applyLoaded(saved);
-      setApiKey('');
-      setMessage(t('translationKeyCleared'));
-    });
-  const test = async () => {
-    setTesting(true);
-    setError('');
-    setMessage('');
-    setTestResult(null);
-    try {
-      const res = await api<{ ok: boolean; model: string; latency_ms: number; sample: string }>(
-        '/translation/test',
-        {
-          provider,
-          base_url: baseUrl,
-          model: model.trim() || PROVIDER_DEFAULTS[provider].model,
-          target_language: targetLang,
-          keep_original_names: keepOriginalNames,
-          ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
-        },
-      );
-      setTestResult({ model: res.model, latency_ms: res.latency_ms, sample: res.sample });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setTesting(false);
-    }
-  };
-  const startBatch = (scope: BatchScope) =>
-    act(async () => {
-      const next = await api<BatchStatus>('/translations/batch', { scope, force: forceRetranslate });
+  const change = (patch: object) =>
+    void act(async () => setSettings(await api<TranslationSettings>('/translation/settings', patch)));
+  const start = (scope: BatchScope) =>
+    void act(async () => {
+      const next = await api<BatchStatus>('/translations/batch', { scope, force });
       setBatch(next);
-      if (next.total === 0) setMessage(t('translationBatchNone'));
+      if (next.total === 0) toast(t('translationBatchNone'));
     });
-  const cancelBatch = () =>
-    act(async () => {
+  const stop = () =>
+    void act(async () => {
       const res = await api<{ cancelled: boolean; status: BatchStatus }>('/translations/batch/cancel', {});
       setBatch(res.status);
-      setMessage(t('translationBatchStopped'));
+      toast(t('translationBatchStopped'));
     });
-
-  const defaults = PROVIDER_DEFAULTS[provider];
+  const language = settings?.target_language || 'zh-TW';
+  const done = batch ? batch.translated + batch.failed : 0;
+  const finished = batch && !batch.running && batch.finished_at && batch.total > 0;
+  /** What a batch would cover: everything when redoing, otherwise only what has no translation yet. */
+  const scope = (kind: 'works' | 'characters') =>
+    force ? settings![`total_${kind}`] : settings![`untranslated_${kind}`];
   return (
-    <section className="section translation-panel">
-      <h2>
-        <Languages size={20} /> {t('translationTitle')}
-      </h2>
-      <p>{t('translationHint')}</p>
-      {!settings ? (
-        <p>{t('loading')}</p>
-      ) : (
-        <>
-          <div className="access-fields">
-            <label>
-              {t('translationProvider')}
+    <>
+      <SettingsGroup title={t('translationTitle')} hint={t('translationHint')}>
+        {!settings && !error && <Skeleton className="set-row-skeleton" />}
+        {settings && (
+          <>
+            <SettingsRow
+              id="translation"
+              title={
+                settings.configured
+                  ? `${t('translationProviderName_' + settings.provider)} · ${settings.model || settings.default_model}`
+                  : t('translationNotConfigured')
+              }
+              hint={
+                <>
+                  {settings.base_url || settings.default_base_url}
+                  {settings.has_api_key && ' · ' + t('translationKeySaved')}
+                </>
+              }
+            >
+              <Button onClick={() => setEditing(true)}>{t(settings.configured ? 'change' : 'setUp')}</Button>
+            </SettingsRow>
+            <SettingsRow title={t('translationTargetLang')}>
               <select
-                value={provider}
+                aria-label={t('translationTargetLang')}
+                value={language}
                 disabled={busy}
-                onChange={e => {
-                  const p = e.target.value as LlmProvider;
-                  setProvider(p);
-                  if (!model || Object.values(PROVIDER_DEFAULTS).some(d => d.model === model))
-                    setModel(PROVIDER_DEFAULTS[p].model);
-                }}
+                onChange={e => change({ target_language: e.target.value })}
               >
-                <option value="openai">{t('translationProvider_openai')}</option>
-                <option value="gemini">{t('translationProvider_gemini')}</option>
-                <option value="claude">{t('translationProvider_claude')}</option>
+                {LANGUAGES.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+                {!LANGUAGES.some(([value]) => value === language) && (
+                  <option value={language}>{language}</option>
+                )}
               </select>
-            </label>
-            <label>
-              {t('translationModel')}
-              <input
-                value={model}
+            </SettingsRow>
+            <SettingsRow
+              title={t('translationKeepOriginalNames')}
+              hint={t('translationKeepOriginalNamesHint')}
+            >
+              <Switch
+                aria-label={t('translationKeepOriginalNames')}
+                checked={settings.keep_original_names ?? true}
                 disabled={busy}
-                placeholder={defaults.model}
-                onChange={e => setModel(e.target.value)}
+                onChange={keep_original_names => change({ keep_original_names })}
               />
-            </label>
-            <label>
-              {t('translationBaseUrl')}
-              <input
-                value={baseUrl}
-                disabled={busy}
-                placeholder={defaults.baseUrl}
-                onChange={e => setBaseUrl(e.target.value)}
-              />
-              <small className="muted">{t('translationBaseUrlHint')}</small>
-            </label>
-            <label>
-              {t('translationApiKey')}{' '}
-              {settings.has_api_key && <span className="pill">{t('translationKeySaved')}</span>}
-              <input
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                disabled={busy}
-                placeholder={
-                  settings.has_api_key ? t('translationKeyKeepPlaceholder') : t('translationKeyPlaceholder')
-                }
-                onChange={e => setApiKey(e.target.value)}
-              />
-            </label>
-            <label>
-              {t('translationTargetLang')}
-              <select
-                value={['zh-TW', 'zh-CN', 'en', 'ja'].includes(targetLang) ? targetLang : 'zh-TW'}
-                disabled={busy}
-                onChange={e => setTargetLang(e.target.value)}
+            </SettingsRow>
+          </>
+        )}
+      </SettingsGroup>
+      {error && <Notice tone="danger">{error}</Notice>}
+      {settings && (
+        <SettingsGroup
+          title={t('translationBatchTitle')}
+          actions={
+            !batch?.running && (
+              <Button
+                size="s"
+                disabled={busy || !settings.configured || scope('works') + scope('characters') === 0}
+                onClick={() => start('all')}
               >
-                <option value="zh-TW">繁體中文 (zh-TW)</option>
-                <option value="zh-CN">简体中文 (zh-CN)</option>
-                <option value="en">English (en)</option>
-                <option value="ja">日本語 (ja)</option>
-              </select>
-            </label>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={keepOriginalNames}
-                disabled={busy}
-                onChange={e => setKeepOriginalNames(e.target.checked)}
-              />
-              <span>
-                <strong>{t('translationKeepOriginalNames')}</strong>
-                <small className="muted"> — {t('translationKeepOriginalNamesHint')}</small>
-              </span>
-            </label>
-            <details>
-              <summary>{t('translationPromptTitle')}</summary>
-              <label>
-                {t('translationPromptHint')}
-                <textarea
-                  rows={3}
-                  value={systemPrompt}
-                  disabled={busy}
-                  placeholder={t('translationPromptPlaceholder')}
-                  onChange={e => setSystemPrompt(e.target.value)}
-                />
-              </label>
-            </details>
-          </div>
-          <div className="inline">
-            <button className="primary" disabled={busy || testing} onClick={() => void save()}>
-              {t('save')}
-            </button>
-            <button disabled={busy || testing} onClick={() => void test()}>
-              {testing ? <RefreshCw size={14} className="spin" /> : <CheckCircle2 size={14} />}
-              {t('translationTest')}
-            </button>
-            {settings.has_api_key && (
-              <button disabled={busy || testing} onClick={() => void clearKey()}>
-                {t('translationClearKey')}
-              </button>
-            )}
-          </div>
-          {testResult && (
-            <div className="plan-item" role="status">
-              <strong>
-                {t('translationTestOk', { model: testResult.model, ms: testResult.latency_ms })}
-              </strong>
-              <p>{testResult.sample}</p>
-            </div>
-          )}
-          <div className="plan-item">
-            <h3>{t('translationBatchTitle')}</h3>
-            <p>
-              {t('translationBatchSummary', {
-                works: settings.untranslated_works,
-                totalWorks: settings.total_works,
-                characters: settings.untranslated_characters,
-                totalCharacters: settings.total_characters,
-              })}
-            </p>
-            {batch?.running ? (
-              <>
-                <p role="status">
-                  {t('translationBatchProgress', {
-                    done: batch.translated + batch.failed,
-                    total: batch.total,
-                    failed: batch.failed,
+                {t('translationBatchStartAll')}
+              </Button>
+            )
+          }
+        >
+          {batch?.running ? (
+            <SettingsRow
+              title={
+                <span role="status">
+                  {t('translationBatchProgress', { done, total: batch.total, failed: batch.failed })}
+                </span>
+              }
+              hint={batch.current_title}
+              below={<progress className="set-progress" value={done} max={batch.total || 1} />}
+            >
+              <Button icon={<Square size={14} />} disabled={busy} onClick={stop}>
+                {t('stopBatch')}
+              </Button>
+            </SettingsRow>
+          ) : (
+            <>
+              {(['works', 'characters'] as const).map(kind => (
+                <SettingsRow
+                  key={kind}
+                  title={t('translationBatch_' + kind)}
+                  hint={t('translationBatchLeft', {
+                    left: settings[`untranslated_${kind}`],
+                    total: settings[`total_${kind}`],
                   })}
-                  {batch.current_title ? ` · ${batch.current_title}` : ''}
-                </p>
-                <button disabled={busy} onClick={() => void cancelBatch()}>
-                  <Square size={14} />
-                  {t('stop')}
-                </button>
-              </>
-            ) : (
-              <>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={forceRetranslate}
-                    disabled={busy}
-                    onChange={e => setForceRetranslate(e.target.checked)}
-                  />
-                  <span>{t('translationBatchForce')}</span>
-                </label>
-                <div className="inline">
-                  <button
-                    disabled={
-                      busy || !settings.configured || (!forceRetranslate && settings.untranslated_works === 0)
-                    }
-                    onClick={() => void startBatch('works')}
+                >
+                  <Button
+                    disabled={busy || !settings.configured || scope(kind) === 0}
+                    onClick={() => start(kind)}
                   >
-                    <Play size={14} />
-                    {t('translationBatchStartWorks', {
-                      count: forceRetranslate ? settings.total_works : settings.untranslated_works,
+                    {t(kind === 'works' ? 'translationBatchStartWorks' : 'translationBatchStartCharacters', {
+                      count: scope(kind),
                     })}
-                  </button>
-                  <button
-                    disabled={
-                      busy ||
-                      !settings.configured ||
-                      (!forceRetranslate && settings.untranslated_characters === 0)
-                    }
-                    onClick={() => void startBatch('characters')}
-                  >
-                    <Play size={14} />
-                    {t('translationBatchStartCharacters', {
-                      count: forceRetranslate ? settings.total_characters : settings.untranslated_characters,
-                    })}
-                  </button>
-                  <button
-                    disabled={
-                      busy ||
-                      !settings.configured ||
-                      (!forceRetranslate &&
-                        settings.untranslated_works + settings.untranslated_characters === 0)
-                    }
-                    onClick={() => void startBatch('all')}
-                  >
-                    <Play size={14} />
-                    {t('translationBatchStartAll')}
-                  </button>
-                </div>
-              </>
-            )}
-            {batch && !batch.running && batch.finished_at && batch.total > 0 && (
-              <p className="muted">
-                {t('translationBatchDone', { translated: batch.translated, failed: batch.failed })}
-                {batch.last_error ? ` · ${batch.last_error}` : ''}
-              </p>
-            )}
-          </div>
+                  </Button>
+                </SettingsRow>
+              ))}
+              <SettingsRow
+                title={t('translationBatchForce')}
+                hint={t('translationBatchForceHint')}
+                below={
+                  finished && (
+                    <Notice tone={batch.failed ? 'warn' : 'info'}>
+                      {t('translationBatchDone', { translated: batch.translated, failed: batch.failed })}
+                      {batch.last_error && <div>{batch.last_error}</div>}
+                    </Notice>
+                  )
+                }
+              >
+                <Switch
+                  aria-label={t('translationBatchForce')}
+                  checked={force}
+                  disabled={busy}
+                  onChange={setForce}
+                />
+              </SettingsRow>
+            </>
+          )}
+        </SettingsGroup>
+      )}
+      {editing && settings && (
+        <TranslationService settings={settings} onSaved={setSettings} onClose={() => setEditing(false)} />
+      )}
+    </>
+  );
+}
+
+/** Where translations come from. Nothing here takes effect until it is saved. */
+function TranslationService({
+  settings,
+  onSaved,
+  onClose,
+}: {
+  settings: TranslationSettings;
+  onSaved: (settings: TranslationSettings) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [provider, setProvider] = useState(settings.provider),
+    [baseUrl, setBaseUrl] = useState(settings.base_url),
+    [model, setModel] = useState(settings.model),
+    [apiKey, setApiKey] = useState(''),
+    [prompt, setPrompt] = useState(settings.system_prompt || '');
+  const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null),
+    [error, setError] = useState(''),
+    [tested, setTested] = useState<{ model: string; latency_ms: number; sample: string } | null>(null);
+  const defaults = PROVIDER_DEFAULTS[provider];
+  const connection = {
+    provider,
+    base_url: baseUrl,
+    model: model.trim() || defaults.model,
+    ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+  };
+  const run = async (kind: 'save' | 'test' | 'clear', work: () => Promise<void>) => {
+    setBusy(kind);
+    setError('');
+    setTested(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const save = () =>
+    run('save', async () => {
+      onSaved(
+        await api<TranslationSettings>('/translation/settings', { ...connection, system_prompt: prompt }),
+      );
+      toast(t('translationSaved'));
+      onClose();
+    });
+  return (
+    <Drawer
+      title={t('translationService')}
+      locked={busy === 'save'}
+      onClose={onClose}
+      footer={
+        <>
+          <Button
+            icon={<CircleCheck size={16} />}
+            loading={busy === 'test'}
+            disabled={!!busy}
+            onClick={() =>
+              void run('test', async () =>
+                setTested(
+                  await api('/translation/test', {
+                    ...connection,
+                    target_language: settings.target_language,
+                    keep_original_names: settings.keep_original_names,
+                  }),
+                ),
+              )
+            }
+          >
+            {t('translationTest')}
+          </Button>
+          <Button variant="primary" loading={busy === 'save'} disabled={!!busy} onClick={() => void save()}>
+            {t('save')}
+          </Button>
         </>
+      }
+    >
+      <div className="set-form">
+        <label>
+          {t('translationProvider')}
+          <select
+            value={provider}
+            disabled={!!busy}
+            onChange={e => {
+              const next = e.target.value as LlmProvider;
+              setProvider(next);
+              if (!model || Object.values(PROVIDER_DEFAULTS).some(d => d.model === model))
+                setModel(PROVIDER_DEFAULTS[next].model);
+            }}
+          >
+            {(['openai', 'gemini', 'claude'] as const).map(value => (
+              <option key={value} value={value}>
+                {t('translationProvider_' + value)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('translationModel')}
+          <input
+            value={model}
+            disabled={!!busy}
+            placeholder={defaults.model}
+            spellCheck={false}
+            onChange={e => setModel(e.target.value)}
+          />
+        </label>
+        <label>
+          {t('translationApiKey')}
+          <input
+            type="password"
+            autoComplete="off"
+            value={apiKey}
+            disabled={!!busy}
+            placeholder={t(
+              settings.has_api_key ? 'translationKeyKeepPlaceholder' : 'translationKeyPlaceholder',
+            )}
+            onChange={e => setApiKey(e.target.value)}
+          />
+        </label>
+        {settings.has_api_key && (
+          <Button
+            variant="link"
+            loading={busy === 'clear'}
+            disabled={!!busy}
+            onClick={() =>
+              void run('clear', async () => {
+                onSaved(await api<TranslationSettings>('/translation/settings', { clear_api_key: true }));
+                setApiKey('');
+                toast(t('translationKeyCleared'));
+              })
+            }
+          >
+            {t('translationClearKey')}
+          </Button>
+        )}
+        <label>
+          {t('translationBaseUrl')}
+          <input
+            value={baseUrl}
+            disabled={!!busy}
+            placeholder={defaults.baseUrl}
+            spellCheck={false}
+            aria-describedby="translation-url-hint"
+            onChange={e => setBaseUrl(e.target.value)}
+          />
+          <small id="translation-url-hint">{t('translationBaseUrlHint')}</small>
+        </label>
+        <details open={!!prompt || undefined}>
+          <summary>{t('translationPromptTitle')}</summary>
+          <label>
+            <textarea
+              rows={5}
+              aria-label={t('translationPromptTitle')}
+              value={prompt}
+              disabled={!!busy}
+              placeholder={t('translationPromptPlaceholder')}
+              onChange={e => setPrompt(e.target.value)}
+            />
+            <small>{t('translationPromptHint')}</small>
+          </label>
+        </details>
+      </div>
+      {tested && (
+        <Notice>
+          <strong>{t('translationTestOk', { model: tested.model, ms: tested.latency_ms })}</strong>
+          <div>{tested.sample}</div>
+        </Notice>
       )}
-      {message && <p role="status">{message}</p>}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-    </section>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </Drawer>
   );
 }

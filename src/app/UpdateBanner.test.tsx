@@ -59,7 +59,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('release notice UI', () => {
   it('escapes release notes, links normally and explains Docker updates', async () => {
     await i18n.changeLanguage('en');
-    const html = renderToStaticMarkup(<UpdateBanner state={state} coreVersion={APP_VERSION} />);
+    const html = renderToStaticMarkup(<UpdateBanner updates={makeUpdates()} coreVersion={APP_VERSION} />);
     expect(html).toContain('&lt;img');
     expect(html).not.toContain('<img');
     expect(html).toContain('container image');
@@ -70,20 +70,23 @@ describe('release notice UI', () => {
   it('shows version mismatch without GitHub and even when the release was skipped', () => {
     vi.stubGlobal('localStorage', { getItem: () => state.latest!.version });
     for (const update of [null, state]) {
-      const html = renderToStaticMarkup(<UpdateBanner state={update} coreVersion="1.2.3" />);
+      const html = renderToStaticMarkup(
+        <UpdateBanner updates={makeUpdates({ state: update })} coreVersion="1.2.3" />,
+      );
       expect(html).toContain('different versions; update both');
-      expect(html).not.toContain('Open download page');
+      expect(html).not.toContain('Release page');
     }
-    expect(renderToStaticMarkup(<UpdateBanner state={null} coreVersion={APP_VERSION} />)).toBe('');
+    expect(
+      renderToStaticMarkup(<UpdateBanner updates={makeUpdates({ state: null })} coreVersion={APP_VERSION} />),
+    ).toBe('');
   });
   it('offers update controls only to writable roles and always includes About', () => {
     const updates = makeUpdates();
     const web = renderToStaticMarkup(
       <AboutPanel updates={updates} coreVersion={APP_VERSION} canWrite={false} />,
     );
-    expect(web).toContain('Core version');
-    expect(web).toContain('Client version');
-    expect(web).toContain('Never');
+    expect(web).toContain(`App ${APP_VERSION} · Core ${APP_VERSION}`);
+    expect(web).toContain('Release page');
     expect(web).not.toContain('role="switch"');
     expect(web).not.toContain('Check now');
     const owner = renderToStaticMarkup(<AboutPanel updates={updates} canWrite />);
@@ -92,14 +95,14 @@ describe('release notice UI', () => {
     expect(
       renderToStaticMarkup(
         <SettingsLayout
-          appearance={<p />}
-          collection={null}
-          account={null}
-          backup={null}
-          about={<p>About</p>}
+          sections={[
+            { id: 'appearance', entries: [], content: <p>Look</p> },
+            { id: 'about', entries: [], content: <p>About this app</p> },
+          ]}
+          section="about"
         />,
       ),
-    ).toContain('settings-tab-about');
+    ).toMatch(/href="#\/settings\/about" aria-current="page".*About this app/);
   });
   it('renders coordinated Core & Desktop update button, progress bar and force-pause option', async () => {
     await i18n.changeLanguage('en');
@@ -111,9 +114,7 @@ describe('release notice UI', () => {
       applying: true,
       progress: { phase: 'core_downloading', targetVersion: '9.0.0', downloaded: 512, total: 1024 },
     });
-    const html = renderToStaticMarkup(
-      <UpdateBanner state={updates.state} coreVersion={APP_VERSION} canWrite updates={updates} />,
-    );
+    const html = renderToStaticMarkup(<UpdateBanner updates={updates} coreVersion={APP_VERSION} canWrite />);
     expect(html).toContain('Updating…');
     expect(html).toContain('Step 1/2');
     expect(html).toContain('Downloading Core 9.0.0');
@@ -129,13 +130,13 @@ describe('release notice UI', () => {
     const blockedHtml = renderToStaticMarkup(
       <AboutPanel updates={blocked} coreVersion={APP_VERSION} canWrite />,
     );
-    expect(blockedHtml).toContain('Pause active tasks and update');
-    expect(blockedHtml).toContain('update-alert warn');
-    expect(blockedHtml).toContain('background task');
+    expect(blockedHtml).toContain('Pause tasks and update');
+    expect(blockedHtml).toContain('notice-warn');
+    expect(blockedHtml).toContain('Tasks are still running');
   });
   it('includes Traditional Chinese update strings', async () => {
     await i18n.changeLanguage('zh-TW');
-    expect(renderToStaticMarkup(<UpdateBanner state={state} />)).toContain('開啟下載頁面');
+    expect(renderToStaticMarkup(<UpdateBanner updates={makeUpdates()} />)).toContain('發行頁面');
     const both = makeUpdates({
       state: { ...state, can_self_update: true },
       canApply: true,
@@ -143,9 +144,7 @@ describe('release notice UI', () => {
       canUpdateDesktop: true,
     });
     expect(
-      renderToStaticMarkup(
-        <UpdateBanner state={both.state} coreVersion={APP_VERSION} canWrite updates={both} />,
-      ),
+      renderToStaticMarkup(<UpdateBanner updates={both} coreVersion={APP_VERSION} canWrite />),
     ).toContain('同時更新 Core 與桌面版');
     await i18n.changeLanguage('en');
   });

@@ -1,0 +1,141 @@
+// Settings and the way in, driven through the real page against a real Core.
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+
+const BACKUPS = '/tmp/galroon-ui/settings-backups';
+let stage: Stage, page: Page, errors: string[];
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
+  stage = await setStage(browser, 'settings');
+  rmSync(BACKUPS, { recursive: true, force: true });
+  mkdirSync(BACKUPS, { recursive: true });
+});
+test.afterAll(() => stage?.stop());
+test.beforeEach(async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 860 },
+    reducedMotion: 'reduce',
+  });
+  page = await context.newPage();
+  errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await connect(page, stage.core, 'en');
+});
+test.afterEach(async () => {
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+const go = async (hash: string) => {
+  await page.goto(`${ORIGIN}/${hash}`);
+  await page.locator('.settings').waitFor();
+};
+const sections = () => page.getByRole('navigation', { name: 'Settings categories' });
+const row = (text: string) => page.locator('.set-row:visible', { hasText: text });
+
+test('every section has its own address, and search leads to one setting', async () => {
+  await go('#/settings');
+  await sections().getByRole('link', { name: 'Backup & restore' }).click();
+  await expect(page).toHaveURL(/#\/settings\/backup$/);
+  await expect(page.getByRole('heading', { name: 'Automatic backups' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Automatic backups' })).toBeVisible();
+  await sections().getByRole('link', { name: 'About' }).click();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Automatic backups' })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('password');
+  await page.getByRole('link', { name: /Owner password/ }).click();
+  await expect(page).toHaveURL(/#\/settings\/devices$/);
+  await expect(row('Owner password').getByRole('button')).toBeFocused();
+});
+
+test('theme and language change at once and stay', async () => {
+  await go('#/settings');
+  await page.locator('.theme-choice').getByRole('radio', { name: 'Light' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByLabel('Interface language').selectOption('zh-TW');
+  await expect(page.locator('.page-bar h1')).toHaveText('設定');
+  await page.getByLabel('介面語言').selectOption('en');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('.page-bar h1')).toHaveText('Settings');
+});
+
+test('backs up to a folder, lists it, and deletes it only after asking', async () => {
+  await go('#/settings/backup');
+  await expect(page.getByText('No backups yet.')).toBeVisible();
+  await page.getByRole('button', { name: /^Back up to a folder/ }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Folder', { exact: true }).fill(BACKUPS);
+  await sheet.getByRole('button', { name: /^Back up to a folder/ }).click();
+  const made = row(BACKUPS);
+  await expect(made).toHaveCount(1, { timeout: 20_000 });
+  expect(readdirSync(BACKUPS)).toHaveLength(1);
+  const remove = async () => {
+    await made.getByRole('button', { name: /^More options/ }).click();
+    await made.getByRole('button', { name: 'Delete' }).click();
+  };
+  await remove();
+  await made.getByRole('button', { name: 'Cancel' }).click();
+  expect(readdirSync(BACKUPS)).toHaveLength(1);
+  await remove();
+  await made.getByRole('group').getByRole('button', { name: 'Delete' }).click();
+  await expect(made).toContainText('Deleted');
+  expect(readdirSync(BACKUPS)).toHaveLength(0);
+});
+
+test('schedules backups in local time', async () => {
+  await go('#/settings/backup');
+  await row('Automatic backups are off').getByRole('button', { name: 'Set up' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Folder', { exact: true }).fill(BACKUPS);
+  await sheet.getByLabel('Time').fill('05:15');
+  await sheet.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(row('Every day at 05:15')).toContainText(BACKUPS);
+  expect((await stage.core.api('/backups/schedule')).enabled).toBe(true);
+});
+
+test('sets an owner password, pairs a device and takes the code back', async () => {
+  await go('#/settings/devices');
+  await page.getByRole('button', { name: 'Set owner password' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel(/^Owner password/).fill('a long demo password');
+  await sheet.getByLabel(/^Repeat password/).fill('a long demo password');
+  await sheet.getByRole('button', { name: 'Continue' }).click();
+  await sheet.getByRole('button', { name: 'Enable browser access' }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.getByRole('button', { name: 'Pair a device' }).click();
+  await sheet.getByLabel('Device name').fill('Kitchen tablet');
+  await sheet.getByRole('radio', { name: /^Browser/ }).check();
+  await sheet.getByRole('button', { name: 'Create pairing code' }).click();
+  await expect(sheet.locator('.pair-code > strong')).toHaveText(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){2}$/);
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await row('Kitchen tablet').getByRole('button', { name: 'Cancel code' }).click();
+  await expect(row('Kitchen tablet')).toHaveCount(0);
+});
+
+test('keeps what was typed while Core is away and carries on when it is back', async () => {
+  await go('#/settings/collection');
+  await page.getByLabel('Collection name').fill('Night shelf');
+  await page.evaluate(() => {
+    const shell = (window as any).__TAURI_INTERNALS__;
+    const session = shell.invoke;
+    shell.invoke = async (command: string) => {
+      if ((window as any).away) throw 'Connection refused';
+      return session(command);
+    };
+    (window as any).away = true;
+  });
+  await page.route(`${ORIGIN}/api/**`, route =>
+    page.evaluate(() => (window as any).away).then(away => (away ? route.abort() : route.fallback())),
+  );
+  const banner = page.locator('.connection-banner');
+  await expect(banner).toContainText("Can't reach Core", { timeout: 20_000 });
+  await page.evaluate(() => {
+    (window as any).away = false;
+  });
+  await expect(banner).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByLabel('Collection name')).toHaveValue('Night shelf');
+  await row('Collection name').getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.side-status')).toContainText('Night shelf');
+});

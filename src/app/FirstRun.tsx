@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Archive, FolderPlus, RefreshCw, ArrowLeft, AlertTriangle, Check } from 'lucide-react';
-import { api, ApiRequestError, bytes, coreHealth } from '../core/api';
-import { BrandMark } from './BrandMark';
+import { ArchiveRestore, ChevronRight, FolderOpen, FolderPlus, RefreshCw } from 'lucide-react';
+import { api, ApiRequestError, bytes, coreHealth, folder, isLocalDesktop } from '../core/api';
+import { Facts, messageOf, when } from '../features/settings/parts';
+import { Button } from '../ui/Button';
+import { Notice } from '../ui/Feedback';
+import { EntryFrame } from './EntryFrame';
+
 export type RestoreCandidate = {
   path: string;
   name: string;
@@ -50,18 +54,21 @@ export type RestoreStartResponse = {
   replaced_identity: string | null;
   requires_new_session: boolean;
 };
-type Step = 'choose' | 'create' | 'restore' | 'restarting' | 'restarted';
+type Step = 'choose' | 'create' | 'source' | 'restore' | 'restarting' | 'restarted';
+
+/** A Core nobody has used yet: start fresh or bring a backup back, then point it at the first folder. */
 export function FirstRun({
   initialCandidates,
   onComplete,
-  onSkip,
+  passwordOptional,
   onReconnect,
   pollIntervalMs = 1000,
   maxPollAttempts = 60,
 }: {
   initialCandidates?: RestoreCandidatesResponse;
   onComplete: () => Promise<void> | void;
-  onSkip?: () => void;
+  /** The desktop on the same computer needs no password; browsers do. */
+  passwordOptional?: boolean;
   onReconnect?: () => void;
   pollIntervalMs?: number;
   maxPollAttempts?: number;
@@ -95,7 +102,7 @@ export function FirstRun({
         setStep('create');
       } else {
         setFresh(true);
-        setError(e instanceof Error ? e.message : String(e));
+        setError(messageOf(e));
       }
     } finally {
       setBusy(false);
@@ -147,7 +154,7 @@ export function FirstRun({
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(messageOf(e));
     } finally {
       setBusy(false);
     }
@@ -166,245 +173,257 @@ export function FirstRun({
   const needsOfflineCheck =
     inspect !== null && (inspect.mode === 'full' || inspect.requires_original_offline);
   const canRestore = inspect !== null && !busy && (!needsOfflineCheck || originalOffline);
-  return (
-    <div className="connect first-run">
-      <div className="wordmark">
-        <BrandMark />
-        galroon
-      </div>
-      {fresh === null && <p role="status">{t('loading')}</p>}
+  const goTo = (next: Step) => {
+    setError('');
+    setStep(next);
+  };
+  const reload = () => (onReconnect ? onReconnect() : window.location.reload());
+  const problem = error && <Notice tone="danger">{error}</Notice>;
+  const lanWarning = restoreResult?.lan_disabled && (
+    <Notice tone="warn">
+      <strong>{t('firstRunLanDisabledTitle')}</strong>
+      <div>{restoreResult.warning || t('firstRunLanDisabledWarning')}</div>
+    </Notice>
+  );
 
-      {fresh !== null && step === 'choose' && (
-        <>
-          <h1>{t('firstRunTitle')}</h1>
-          <p>{t('firstRunHint')}</p>
-          <div className="plan-item">
-            <h3>
-              <FolderPlus size={18} /> {t('firstRunCreateTitle')}
-            </h3>
-            <p>{t('firstRunCreateHint')}</p>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => {
-                setError('');
-                setStep('create');
-              }}
-            >
-              {t('firstRunCreateAction')}
-            </button>
-          </div>
-          <div className="plan-item">
-            <h3>
-              <Archive size={18} /> {t('firstRunRestoreTitle')}
-            </h3>
-            <p>{t('firstRunRestoreHint')}</p>
-            <button
-              disabled={busy}
-              onClick={() => {
-                setError('');
-                setStep('restore');
-              }}
-            >
-              {t('firstRunRestoreAction')}
-            </button>
-          </div>
-        </>
-      )}
-
-      {fresh !== null && step === 'create' && (
-        <>
-          {fresh && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setError('');
-                setStep('choose');
-              }}
-            >
-              <ArrowLeft size={15} /> {t('back')}
-            </button>
-          )}
-          <h1>{t('setupOwner')}</h1>
-          {!fresh && <p role="status">{t('firstRunNotFreshNote')}</p>}
-          <p>{t('ownerPasswordHint')}</p>
-          <form
-            aria-label={t('setupOwner')}
-            onSubmit={e => {
-              e.preventDefault();
-              void act(async () => {
-                await api('/access/setup', { password });
-                setPassword('');
-                setConfirm('');
-                await onComplete();
-              });
-            }}
-          >
-            <label>
-              {t('ownerPassword')}
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                disabled={busy}
-                onChange={e => setPassword(e.target.value)}
-              />
-            </label>
-            <label>
-              {t('confirmOwnerPassword')}
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={confirm}
-                disabled={busy}
-                onChange={e => setConfirm(e.target.value)}
-              />
-            </label>
-            <div className="inline">
-              <button
-                className="primary"
-                disabled={busy || Array.from(password).length < 12 || password !== confirm}
-              >
-                {t('confirmOwnerSetup')}
-              </button>
-              {onSkip && (
-                <button type="button" disabled={busy} onClick={onSkip}>
-                  {t('firstRunSkipOwner')}
-                </button>
-              )}
-            </div>
-          </form>
-        </>
-      )}
-
-      {fresh !== null && step === 'restore' && (
-        <>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setError('');
-              setStep('choose');
-            }}
-          >
-            <ArrowLeft size={15} /> {t('back')}
+  if (fresh === null)
+    return (
+      <EntryFrame title={t('firstRunTitle')}>
+        <div className="progress indeterminate" role="status" aria-label={t('loading')}>
+          <span />
+        </div>
+      </EntryFrame>
+    );
+  if (step === 'choose')
+    return (
+      <EntryFrame title={t('firstRunTitle')} hint={t('firstRunHint')}>
+        <div className="entry-options">
+          <button type="button" disabled={busy} onClick={() => goTo('create')}>
+            <FolderPlus size={20} aria-hidden="true" />
+            <span>
+              <strong>{t('firstRunCreateTitle')}</strong>
+              <small>{t('firstRunCreateHint')}</small>
+            </span>
+            <ChevronRight size={18} aria-hidden="true" />
           </button>
-          <h1>{t('firstRunRestoreTitle')}</h1>
-          <p>{t('firstRunRestoreHint')}</p>
-          <div className="inline">
-            {searched.length > 0 && (
-              <small className="muted">{t('firstRunSearchedDirs', { dirs: searched.join(', ') })}</small>
+          <button type="button" disabled={busy} onClick={() => goTo('restore')}>
+            <ArchiveRestore size={20} aria-hidden="true" />
+            <span>
+              <strong>{t('firstRunRestoreTitle')}</strong>
+              <small>
+                {candidates.length
+                  ? t('firstRunRestoreFound', { count: candidates.length })
+                  : t('firstRunRestoreHint')}
+              </small>
+            </span>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+        {problem}
+      </EntryFrame>
+    );
+  if (step === 'create')
+    return (
+      <EntryFrame
+        title={t('setupOwner')}
+        hint={t(fresh ? 'firstRunPasswordHint' : 'firstRunNotFreshNote')}
+        onBack={fresh && !busy ? () => goTo('choose') : undefined}
+      >
+        <form
+          className="entry-form"
+          aria-label={t('setupOwner')}
+          onSubmit={e => {
+            e.preventDefault();
+            void act(async () => {
+              await api('/access/setup', { password });
+              setPassword('');
+              setConfirm('');
+              if (fresh) goTo('source');
+              else await onComplete();
+            });
+          }}
+        >
+          <label>
+            {t('ownerPassword')}
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              disabled={busy}
+              aria-describedby="first-password-hint"
+              onChange={e => setPassword(e.target.value)}
+            />
+            <small id="first-password-hint">{t('ownerPasswordHint')}</small>
+          </label>
+          <label>
+            {t('confirmOwnerPassword')}
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              disabled={busy}
+              onChange={e => setConfirm(e.target.value)}
+            />
+            {confirm !== '' && confirm !== password && (
+              <small className="entry-wrong">{t('passwordMismatch')}</small>
             )}
-            <button type="button" disabled={busy} onClick={() => void loadCandidates()}>
-              <RefreshCw size={14} /> {t('firstRunRefreshCandidates')}
-            </button>
-          </div>
-          {candidates.length === 0 && <p className="muted">{t('firstRunNoCandidates')}</p>}
-          {candidates.map(c => (
-            <article className="plan-item" key={c.path}>
-              <div className="inline">
-                <strong>{c.library?.name || c.name}</strong>
-                <span className="pill">
-                  {t(c.mode === 'full' ? 'firstRunModeFull' : 'firstRunModePortable')}
-                </span>
-                <span className="pill">
-                  {t(c.origin === 'scheduled' ? 'firstRunOriginScheduled' : 'firstRunOriginManual')}
-                </span>
-              </div>
-              <p>
-                {new Date(c.created * 1000).toLocaleString()} · {bytes(c.bytes + (c.artwork_bytes || 0))} ·
-                Schema {c.schema}
-              </p>
-              <p className="path">{c.path}</p>
-              {c.spki_fingerprint && <small>SPKI: {c.spki_fingerprint}</small>}
-              <div className="inline">
-                <button type="button" disabled={busy} onClick={() => void inspectPath(c.path)}>
-                  {t('firstRunSelectCandidate')}
-                </button>
-              </div>
-            </article>
-          ))}
-
-          <form
-            aria-label={t('inspectBackup')}
-            onSubmit={e => {
-              e.preventDefault();
-              void inspectPath(manualPath);
-            }}
-          >
-            <label>
-              {t('firstRunBackupPath')}
-              <input
-                value={manualPath}
+          </label>
+          <div className="entry-actions">
+            <Button
+              type="submit"
+              variant="primary"
+              size="l"
+              loading={busy}
+              disabled={Array.from(password).length < 12 || password !== confirm}
+            >
+              {t('continue')}
+            </Button>
+            {passwordOptional && (
+              <Button
+                variant="quiet"
+                size="l"
                 disabled={busy}
-                placeholder="/backups/Galroon-backup-..."
-                spellCheck={false}
-                onChange={e => {
-                  setManualPath(e.target.value);
-                  setInspect(null);
-                  setOriginalOffline(false);
-                }}
-              />
-            </label>
-            <p className="muted">{t('corePathHint')}</p>
-            <button disabled={busy || !manualPath.trim()}>{t('inspectBackup')}</button>
-          </form>
-
-          {inspect && (
-            <div className="plan-item" role="region" aria-label={t('firstRunInspectTitle')}>
-              <h3>{t('firstRunInspectTitle')}</h3>
-              <div className="inline">
-                <span className="pill">
-                  {t(inspect.mode === 'full' ? 'firstRunModeFull' : 'firstRunModePortable')}
-                </span>
-                <span className="pill">
-                  {t(inspect.origin === 'scheduled' ? 'firstRunOriginScheduled' : 'firstRunOriginManual')}
-                </span>
-                <span className="pill">Schema {inspect.schema}</span>
+                onClick={() => (fresh ? goTo('source') : void act(async () => onComplete()))}
+              >
+                {t('firstRunSkipOwner')}
+              </Button>
+            )}
+          </div>
+        </form>
+        {problem}
+      </EntryFrame>
+    );
+  if (step === 'source') return <FirstSource onDone={onComplete} />;
+  if (step === 'restore')
+    return (
+      <EntryFrame
+        wide
+        title={inspect ? t('firstRunInspectTitle') : t('firstRunRestoreTitle')}
+        hint={inspect ? undefined : t('firstRunRestoreHint')}
+        onBack={busy ? undefined : () => (inspect ? setInspect(null) : goTo('choose'))}
+      >
+        {!inspect && (
+          <>
+            <div className="entry-list-head">
+              <h2>{t('firstRunFound')}</h2>
+              <Button
+                variant="quiet"
+                size="s"
+                icon={<RefreshCw size={14} />}
+                disabled={busy}
+                onClick={() => void loadCandidates()}
+              >
+                {t('firstRunRefreshCandidates')}
+              </Button>
+            </div>
+            {candidates.length === 0 ? (
+              <p className="hint">{t('firstRunNoCandidates')}</p>
+            ) : (
+              <div className="entry-options">
+                {candidates.map(c => (
+                  <button
+                    key={c.path}
+                    type="button"
+                    disabled={busy}
+                    title={c.path}
+                    onClick={() => void inspectPath(c.path)}
+                  >
+                    <span>
+                      <strong>{c.library?.name || c.name}</strong>
+                      <small>
+                        {when(c.created)} · {bytes(c.bytes + (c.artwork_bytes || 0))} ·{' '}
+                        {t(c.mode === 'full' ? 'firstRunModeFull' : 'firstRunModePortable')}
+                      </small>
+                    </span>
+                    <ChevronRight size={18} aria-hidden="true" />
+                  </button>
+                ))}
               </div>
-              <p>
-                {t('firstRunInspectCounts', {
-                  works: inspect.works,
-                  resources: inspect.resources,
-                  files: inspect.files,
-                  roots: inspect.roots,
-                })}
-              </p>
-              <p className="path">{inspect.path}</p>
-              {inspect.spki_fingerprint && (
-                <p>
-                  <span>{t('lanSpkiFingerprint')}: </span>
-                  <span className="path">{inspect.spki_fingerprint}</span>
-                </p>
-              )}
-              {inspect.network_address && (
-                <p>{t('firstRunNetworkAddress', { address: inspect.network_address })}</p>
-              )}
-              {inspect.network_address && inspect.network_address_local === false && (
-                <p className="error-text" role="alert">
-                  <AlertTriangle size={14} />{' '}
-                  {t('firstRunNetworkNotLocal', { address: inspect.network_address })}
-                </p>
-              )}
-              {needsOfflineCheck && (
-                <>
-                  <p className="error-text">
-                    <AlertTriangle size={14} /> {t('firstRunFullModeWarning')}
-                  </p>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={originalOffline}
-                      disabled={busy}
-                      onChange={e => setOriginalOffline(e.target.checked)}
-                    />
-                    {t('firstRunOriginalOfflineConfirm')}
-                  </label>
-                </>
-              )}
-              <button
-                className="primary"
+            )}
+            {searched.length > 0 && (
+              <p className="hint">{t('firstRunSearchedDirs', { dirs: searched.join(', ') })}</p>
+            )}
+            <form
+              className="entry-form"
+              aria-label={t('inspectBackup')}
+              onSubmit={e => {
+                e.preventDefault();
+                void inspectPath(manualPath);
+              }}
+            >
+              <label>
+                {t('firstRunBackupPath')}
+                <span className="entry-inline">
+                  <input
+                    className="mono"
+                    value={manualPath}
+                    disabled={busy}
+                    placeholder="/backups/Galroon-backup-…"
+                    spellCheck={false}
+                    onChange={e => setManualPath(e.target.value)}
+                  />
+                  <Button type="submit" loading={busy} disabled={!manualPath.trim()}>
+                    {t('inspectBackup')}
+                  </Button>
+                </span>
+                <small>{t('corePathHint')}</small>
+              </label>
+            </form>
+          </>
+        )}
+        {inspect && (
+          <div className="entry-form" role="region" aria-label={t('firstRunInspectTitle')}>
+            <Facts
+              items={[
+                [
+                  t('firstRunContents'),
+                  t('firstRunInspectCounts', {
+                    works: inspect.works,
+                    resources: inspect.resources,
+                    files: inspect.files,
+                    roots: inspect.roots,
+                  }),
+                ],
+                [
+                  t('backupMode'),
+                  [
+                    t(inspect.mode === 'full' ? 'firstRunModeFull' : 'firstRunModePortable'),
+                    t(inspect.origin === 'scheduled' ? 'firstRunOriginScheduled' : 'firstRunOriginManual'),
+                    `Schema ${inspect.schema}`,
+                  ].join(' · '),
+                ],
+                [t('backupPath'), <code key="path">{inspect.path}</code>],
+                [
+                  t('lanSpkiFingerprint'),
+                  inspect.spki_fingerprint && <code key="spki">{inspect.spki_fingerprint}</code>,
+                ],
+                [t('lanAccessTitle'), inspect.network_address],
+              ]}
+            />
+            {inspect.network_address && inspect.network_address_local === false && (
+              <Notice tone="warn">
+                {t('firstRunNetworkNotLocal', { address: inspect.network_address })}
+              </Notice>
+            )}
+            {needsOfflineCheck && (
+              <>
+                <Notice tone="warn">{t('firstRunFullModeWarning')}</Notice>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={originalOffline}
+                    disabled={busy}
+                    onChange={e => setOriginalOffline(e.target.checked)}
+                  />
+                  {t('firstRunOriginalOfflineConfirm')}
+                </label>
+              </>
+            )}
+            <div className="entry-actions">
+              <Button
+                variant="primary"
+                size="l"
+                loading={busy}
                 disabled={!canRestore}
                 onClick={() =>
                   void act(async () => {
@@ -419,74 +438,130 @@ export function FirstRun({
                 }
               >
                 {t('firstRunStartRestore')}
-              </button>
+              </Button>
             </div>
-          )}
-        </>
-      )}
+          </div>
+        )}
+        {problem}
+      </EntryFrame>
+    );
+  if (step === 'restarting')
+    return (
+      <EntryFrame title={t('firstRunRestartingTitle')} hint={!pollTimedOut && t('firstRunRestartingHint')}>
+        {!pollTimedOut && (
+          <div className="progress indeterminate" role="status" aria-label={t('firstRunRestartingTitle')}>
+            <span />
+          </div>
+        )}
+        {lanWarning}
+        {pollTimedOut && (
+          <>
+            <Notice tone="danger">{t('firstRunRestartTimeout')}</Notice>
+            <div className="entry-actions">
+              <Button variant="primary" size="l" onClick={() => setPollRound(n => n + 1)}>
+                {t('firstRunCheckHealth')}
+              </Button>
+              <Button variant="quiet" size="l" onClick={reload}>
+                {t('firstRunReload')}
+              </Button>
+            </div>
+          </>
+        )}
+      </EntryFrame>
+    );
+  return (
+    <EntryFrame
+      title={t('firstRunRestartedTitle')}
+      hint={t(restoreResult?.mode === 'full' ? 'firstRunReconnectFull' : 'firstRunReconnectPortable')}
+    >
+      {lanWarning}
+      <div className="entry-actions">
+        <Button variant="primary" size="l" onClick={reload}>
+          {t('firstRunReload')}
+        </Button>
+      </div>
+    </EntryFrame>
+  );
+}
 
-      {step === 'restarting' && (
-        <div className="plan-item" role="status">
-          <h2>
-            <RefreshCw size={18} className="spin" /> {t('firstRunRestartingTitle')}
-          </h2>
-          <p>{t('firstRunRestartingHint')}</p>
-          {restoreResult?.lan_disabled && (
-            <div className="plan-item" role="alert">
-              <strong>{t('firstRunLanDisabledTitle')}</strong>
-              <p>{restoreResult.warning || t('firstRunLanDisabledWarning')}</p>
-            </div>
-          )}
-          {pollTimedOut && (
-            <>
-              <p className="error-text" role="alert">
-                {t('firstRunRestartTimeout')}
-              </p>
-              <div className="inline">
-                <button type="button" onClick={() => setPollRound(n => n + 1)}>
-                  {t('firstRunCheckHealth')}
-                </button>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => (onReconnect ? onReconnect() : window.location.reload())}
-                >
-                  {t('firstRunReload')}
-                </button>
-              </div>
-            </>
+/** The last step of a fresh start: the folder with the games. Adding it starts the first scan. */
+function FirstSource({ onDone }: { onDone: () => Promise<void> | void }) {
+  const { t } = useTranslation();
+  const [path, setPath] = useState(''),
+    [added, setAdded] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const add = () =>
+    run(async () => {
+      if (!added) {
+        const label = path.trim().split(/[\\/]/).filter(Boolean).pop() || '';
+        const { id } = await api<{ id: string }>('/roots', { path: path.trim(), label });
+        setAdded(true);
+        await api('/scans', { root_id: id, scope: '', exclude: [] });
+      }
+      await onDone();
+    });
+  return (
+    <EntryFrame title={t('firstRunSourceTitle')} hint={t('firstRunSourceHint')}>
+      <form
+        className="entry-form"
+        aria-label={t('firstRunSourceTitle')}
+        onSubmit={e => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <label>
+          {t('sourcePath')}
+          <span className="entry-inline">
+            <input
+              className="mono"
+              value={path}
+              disabled={busy || added}
+              spellCheck={false}
+              placeholder={isLocalDesktop() ? undefined : t('corePathPlaceholder')}
+              onChange={e => setPath(e.target.value)}
+            />
+            {isLocalDesktop() && (
+              <Button
+                icon={<FolderOpen size={16} />}
+                disabled={busy || added}
+                onClick={() =>
+                  void run(async () => {
+                    const chosen = await folder();
+                    if (chosen) setPath(chosen);
+                  })
+                }
+              >
+                {t('browse')}
+              </Button>
+            )}
+          </span>
+          {!isLocalDesktop() && <small>{t('corePathHint')}</small>}
+        </label>
+        <div className="entry-actions">
+          <Button type="submit" variant="primary" size="l" loading={busy} disabled={!path.trim()}>
+            {t(added ? 'firstRunEnter' : 'firstRunSourceAdd')}
+          </Button>
+          {!added && (
+            <Button variant="quiet" size="l" disabled={busy} onClick={() => void run(async () => onDone())}>
+              {t('firstRunSourceLater')}
+            </Button>
           )}
         </div>
-      )}
-
-      {step === 'restarted' && (
-        <div className="plan-item" role="status">
-          <h2>
-            <Check size={18} /> {t('firstRunRestartedTitle')}
-          </h2>
-          {restoreResult?.lan_disabled && (
-            <div className="plan-item" role="alert">
-              <strong>{t('firstRunLanDisabledTitle')}</strong>
-              <p>{restoreResult.warning || t('firstRunLanDisabledWarning')}</p>
-            </div>
-          )}
-          <p>{t(restoreResult?.mode === 'full' ? 'firstRunReconnectFull' : 'firstRunReconnectPortable')}</p>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => (onReconnect ? onReconnect() : window.location.reload())}
-          >
-            {t('firstRunReload')}
-          </button>
-        </div>
-      )}
-
-      {busy && <p role="status">{t('loading')}</p>}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
+      </form>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </EntryFrame>
   );
 }

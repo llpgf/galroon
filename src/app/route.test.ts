@@ -6,6 +6,7 @@ describe('address-bar routes', () => {
       { view: 'library', work: null },
       { view: 'home', work: 'w/1 ä' },
       { view: 'organize', work: null },
+      { view: 'settings', work: null, section: 'backup' },
     ] as const) {
       expect(parseRoute(formatRoute(route))).toEqual(route);
     }
@@ -16,5 +17,6 @@ describe('address-bar routes', () => {
     expect(parseRoute('#/nope')).toBeNull();
     expect(parseRoute('#/library/work/%E0')).toEqual({ view: 'library', work: null });
     expect(parseRoute('#/library/other')).toEqual({ view: 'library', work: null });
+    expect(parseRoute('#/settings/%2F..')).toEqual({ view: 'settings', work: null });
   });
 });

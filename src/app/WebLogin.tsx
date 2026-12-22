@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, browserCoreUrl, setSession, webAccessTransport, webLogin, webPair } from '../core/api';
+import { readStored, writeStored } from '../core/storage';
+import { Button } from '../ui/Button';
+import { Notice } from '../ui/Feedback';
+import { Segmented } from '../ui/Segmented';
+
+/** Which of the two ways in this browser used last, so a returning owner lands on the right one. */
+const WAY = 'galroon.signIn';
+type Way = 'code' | 'password';
 export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) {
   const { t } = useTranslation();
   const [url, setUrl] = useState(browserCoreUrl()),
@@ -10,7 +18,8 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [code, setCode] = useState(''),
-    [lan, setLan] = useState(false);
+    [lan, setLan] = useState(false),
+    [way, setWay] = useState<Way>(() => (readStored(WAY) === 'password' ? 'password' : 'code'));
   useEffect(() => {
     const controller = new AbortController();
     setLan(false);
@@ -35,44 +44,65 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
       setToken('');
     }
   };
-  const passwordLogin = () => webLogin(url, password, name || t('ownerBrowser'));
+  const passwordLogin = async () => {
+    await webLogin(url, password, name || t('ownerBrowser'));
+    writeStored(WAY, 'password');
+  };
   return (
-    <>
-      <p>{t('webPairHint')}</p>
+    <div className="entry-form">
       {import.meta.env.DEV && (
         <label>
           {t('coreUrl')}
           <input value={url} onChange={e => setUrl(e.target.value)} />
         </label>
       )}
+      <Segmented
+        label={t('webSignIn')}
+        value={way}
+        onChange={next => {
+          setWay(next);
+          setError('');
+        }}
+        options={[
+          { value: 'code', label: t('pairingCode') },
+          { value: 'password', label: t('ownerPassword') },
+        ]}
+      />
       <form
+        hidden={way !== 'code'}
         onSubmit={e => {
           e.preventDefault();
           void act(async () => {
             await webPair(url, code.trim());
+            writeStored(WAY, 'code');
             setCode('');
           });
         }}
       >
         <label>
           {t('pairingCode')}
-          <input autoComplete="off" value={code} maxLength={14} onChange={e => setCode(e.target.value)} />
+          <input
+            className="code-input"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="XXXX-XXXX-XXXX"
+            value={code}
+            maxLength={14}
+            onChange={e => setCode(e.target.value)}
+          />
+          <small>{t('webPairHint')}</small>
         </label>
-        <button className="primary" disabled={busy || !code.trim()}>
+        <Button type="submit" variant="primary" size="l" loading={busy} disabled={!code.trim()}>
           {t('webPairSignIn')}
-        </button>
+        </Button>
       </form>
       <form
+        hidden={way !== 'password'}
         onSubmit={e => {
           e.preventDefault();
           void act(passwordLogin);
         }}
       >
-        <p>{t('webLoginHint')}</p>
-        <label>
-          {t('deviceName')}
-          <input autoComplete="off" value={name} maxLength={80} onChange={e => setName(e.target.value)} />
-        </label>
         <label>
           {t('ownerPassword')}
           <input
@@ -81,10 +111,21 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
             value={password}
             onChange={e => setPassword(e.target.value)}
           />
+          <small>{t('webLoginHint')}</small>
         </label>
-        <button className="primary" disabled={busy || !password}>
+        <label>
+          {t('deviceNameOptional')}
+          <input
+            autoComplete="off"
+            value={name}
+            maxLength={80}
+            placeholder={t('ownerBrowser')}
+            onChange={e => setName(e.target.value)}
+          />
+        </label>
+        <Button type="submit" variant="primary" size="l" loading={busy} disabled={!password}>
           {t('signInOwnerBrowser')}
-        </button>
+        </Button>
       </form>
       {import.meta.env.DEV && !lan && (
         <details>
@@ -107,15 +148,13 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
                 autoComplete="off"
               />
             </label>
-            <button disabled={busy || !token}>{t('connect')}</button>
+            <Button type="submit" disabled={busy || !token}>
+              {t('connect')}
+            </Button>
           </form>
         </details>
       )}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
-      )}
-    </>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </div>
   );
 }
