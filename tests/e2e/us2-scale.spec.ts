@@ -11,11 +11,19 @@ let core: Core;
 test.beforeAll(async () => {
   test.setTimeout(10 * 60_000);
   const seeded = `${SNAPSHOTS}/scale`;
-  if (existsSync(seeded)) { core = await startCore({ name: 'us2-scale', from: seeded }); return; }
+  if (existsSync(seeded)) {
+    core = await startCore({ name: 'us2-scale', from: seeded });
+    return;
+  }
   core = await startCore({ name: 'us2-scale-seed' });
   for (let i = 0; i < COUNT; i++) {
     const n = String(i).padStart(4, '0');
-    await core.api('/works', { title: `Scale Work ${n}`, original_title: `大量作品 ${n}`, developer: studios[i % studios.length], released: `20${10 + (i % 15)}-01-01` });
+    await core.api('/works', {
+      title: `Scale Work ${n}`,
+      original_title: `大量作品 ${n}`,
+      developer: studios[i % studios.length],
+      released: `20${10 + (i % 15)}-01-01`,
+    });
   }
   await new Promise(r => setTimeout(r, 5_000)); // let Core record source state once, like a real first run
   await core.stop();
@@ -23,7 +31,9 @@ test.beforeAll(async () => {
   snapshot(core, 'scale');
   core = await startCore({ name: 'us2-scale', from: seeded });
 });
-test.afterAll(async () => { await core?.stop(); });
+test.afterAll(async () => {
+  await core?.stop();
+});
 
 test('US-2.5 3,000 部：每頁 60、翻到末頁、搜尋與翻頁 < 1 秒、跨頁選取', async ({ page }) => {
   await openApp(page, core);
@@ -56,7 +66,9 @@ test('US-2.5 3,000 部：每頁 60、翻到末頁、搜尋與翻頁 < 1 秒、�
 
   await test.step('依品牌搜尋的計數涵蓋所有頁', async () => {
     await searchCollection(page, 'Whirlpool');
-    await expect(page.getByText(T('filteredWorks', { total: COUNT, count: COUNT / studios.length })).first()).toBeVisible();
+    await expect(
+      page.getByText(T('filteredWorks', { total: COUNT, count: COUNT / studios.length })).first(),
+    ).toBeVisible();
   });
 
   await test.step('跳到末頁', async () => {

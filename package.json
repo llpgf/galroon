@@ -1,6 +1,6 @@
 {
   "name": "galroon",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,12 +9,11 @@
     "desktop": "tauri dev --config apps/desktop/src-tauri/tauri.conf.json",
     "desktop:build": "tauri build --config apps/desktop/src-tauri/tauri.conf.json",
     "test": "vitest run",
-    "prepare:desktop": "python scripts/generate_notices.py && npm run build && cargo build -p galroon-core --bin galroon-core --release && cargo build -p galroon-mcp --bin galroon-mcp --release"
+    "prepare:desktop": "python scripts/generate_notices.py && npm run build && cargo build -p galroon-core --bin galroon-core --release && cargo build -p galroon-mcp --bin galroon-mcp --release",
+    "format": "biome format --write . && cargo fmt --all",
+    "format:check": "biome format . && cargo fmt --all --check"
   },
   "dependencies": {
-    "@fontsource-variable/hanken-grotesk": "^5.3.0",
-    "@fontsource/instrument-serif": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
     "@tauri-apps/plugin-process": "^2.0.0",
@@ -26,6 +25,7 @@
     "react-i18next": "^16.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@playwright/test": "^1.48.2",
     "@tauri-apps/cli": "^2.0.0",
     "@types/react": "^19.0.0",

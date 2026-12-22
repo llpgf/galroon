@@ -1,0 +1,87 @@
+import { useTranslation } from 'react-i18next';
+import { usePreferences } from '../../app/preferences';
+import type { ThemeChoice } from '../../app/themeChoice';
+import { readStored, writeStored } from '../../core/storage';
+import { resolveLanguage } from '../../i18n/i18n';
+import { Segmented } from '../../ui/Segmented';
+import { SettingsGroup, SettingsRow, Switch } from './parts';
+
+const LANGUAGE = 'galroon.language';
+const THEMES: [ThemeChoice, string][] = [
+  ['system', 'system'],
+  ['light', 'themeLight'],
+  ['dark', 'themeDark'],
+];
+
+export function AppearancePanel() {
+  const { t, i18n } = useTranslation();
+  const { theme, setTheme, nameMode, setNameMode, titleMode, setTitleMode, safe, setSafe } = usePreferences();
+  return (
+    <>
+      <SettingsGroup title={t('settingsLook')}>
+        <SettingsRow id="theme" title={t('themeSetting')}>
+          <Segmented
+            className="theme-choice"
+            label={t('themeSetting')}
+            value={theme}
+            onChange={setTheme}
+            options={THEMES.map(([value, key]) => ({
+              value,
+              label: (
+                <>
+                  <span className="theme-preview" data-look={value} aria-hidden="true">
+                    <i />
+                    <i />
+                  </span>
+                  {t(key)}
+                </>
+              ),
+            }))}
+          />
+        </SettingsRow>
+        <SettingsRow id="language" title={t('language')}>
+          <select
+            aria-label={t('language')}
+            value={readStored(LANGUAGE) || 'system'}
+            onChange={e => {
+              const choice = e.target.value === 'system' ? null : e.target.value;
+              writeStored(LANGUAGE, choice);
+              void i18n.changeLanguage(resolveLanguage(choice || navigator.language));
+            }}
+          >
+            <option value="system">{t('system')}</option>
+            <option value="en">English</option>
+            <option value="zh-TW">繁體中文</option>
+          </select>
+        </SettingsRow>
+        <SettingsRow id="safe" title={t('safeMode')} hint={t('safeHint')}>
+          <Switch aria-label={t('safeMode')} checked={safe} onChange={setSafe} />
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title={t('settingsNames')}>
+        <SettingsRow id="titles" title={t('titleDisplay')} hint={t('titleDisplayHint')}>
+          <Segmented
+            label={t('titleDisplay')}
+            value={titleMode}
+            onChange={setTitleMode}
+            options={[
+              { value: 'display', label: t('displayTitle') },
+              { value: 'original', label: t('originalTitleChoice') },
+            ]}
+          />
+        </SettingsRow>
+        <SettingsRow id="names" title={t('nameDisplay')} hint={t('nameDisplayHint')}>
+          <Segmented
+            label={t('nameDisplay')}
+            value={nameMode}
+            onChange={setNameMode}
+            options={[
+              { value: 'romanized', label: t('nameRomanized') },
+              { value: 'original', label: t('nameOriginal') },
+            ]}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+    </>
+  );
+}

@@ -1,0 +1,380 @@
+// States of Settings and of the entrance that the demo Core is not in by itself: connected accounts, paired
+// devices, a Core that is away, a first run. Answers are fulfilled in the page, so other screens are unaffected.
+import type { Page } from '@playwright/test';
+import { works } from './demo/catalog.ts';
+import type { DemoCore } from './demo/core.ts';
+
+type Go = (page: Page, core: DemoCore) => Promise<void>;
+const HOUR = 3600,
+  now = () => Math.floor(Date.now() / 1000);
+
+/** Answers `path` (below /api) with fixed data. */
+export const answer = (page: Page, path: string, json: unknown | ((path: string) => unknown), status = 200) =>
+  page.route(new RegExp(`/api${path}(\\?.*)?$`), route =>
+    route.fulfill({
+      status,
+      json:
+        typeof json === 'function'
+          ? (json as (p: string) => unknown)(new URL(route.request().url()).pathname)
+          : json,
+    }),
+  );
+/** Gives the desktop shell's own commands answers, from the next load on. */
+export const desktop = (page: Page, answers: Record<string, unknown>) =>
+  page.addInitScript(known => {
+    const shell = (window as any).__TAURI_INTERNALS__;
+    const before = shell.invoke;
+    shell.invoke = async (command: string, args: unknown) =>
+      command in known ? structuredClone(known[command]) : before(command, args);
+  }, answers);
+
+const row = (
+  n: number,
+  kind: string,
+  field: string,
+  local: number | null,
+  remote: number | null,
+  more = {},
+) => ({
+  subject_id: 900001 + n,
+  field,
+  title: works[n].title,
+  work_id: `w${n}`,
+  local,
+  remote,
+  base: null,
+  remote_rating: null,
+  kind,
+  candidates: [],
+  fingerprint: `${n}${field}`,
+  ...more,
+});
+const account = {
+  user: { id: 'u12345', username: 'hoshizora' },
+  mode: 'full',
+  automatic: true,
+  initialized: true,
+  last_sync: now() - 3 * HOUR,
+  error: '',
+};
+export const VNDB = {
+  account,
+  running: false,
+  preview: 'p1',
+  rows: [
+    row(0, 'conflict', 'rating', 85, 90),
+    row(4, 'conflict', 'status', 2, 1),
+    row(9, 'match', 'entry', null, 2, {
+      work_id: null,
+      remote_rating: 78,
+      candidates: [{ id: 'w9', title: works[9].title }],
+    }),
+    row(2, 'pull', 'status', 5, 1),
+    row(12, 'import', 'entry', null, 2, { work_id: null, remote_rating: 87 }),
+    row(6, 'push', 'status', 2, 5),
+    row(7, 'push', 'rating', 80, null),
+    row(8, 'same', 'status', 2, 2),
+  ],
+};
+const ACCESS = {
+  '/access/status': { configured: true },
+  '/access/devices': [
+    ['desktop', '書房的桌機', 'bypass', 2],
+    ['desktop', 'Claude', 'suggest', 26],
+    ['web_owner', '客廳的平板', null, 5],
+    ['web', '朋友的筆電', null, 500],
+  ].map(([role, name, permission, hours], i) => ({
+    id: `d${i}`,
+    name,
+    role,
+    permission,
+    created: now() - 900 * HOUR,
+    expires: role === 'web' ? now() - 400 * HOUR : null,
+    last_used: now() - Number(hours) * HOUR,
+    revoked: false,
+  })),
+  '/access/pairing-codes': [{ id: 'c1', name: '臥室的筆電', role: 'desktop', expires: now() + 240 }],
+  '/access/network': {
+    status: 'configured',
+    settings: { version: 1, enabled: true, address: '192.168.1.20', port: 14830, hostnames: ['nas.local'] },
+    certificate_sha256:
+      '5f:1e:0a:9c:44:d1:7b:e8:3a:26:90:cd:11:fe:72:08:b5:6d:43:aa:19:e7:0c:58:92:3b:f4:61:d8:07:ce:35',
+    spki_fingerprint: 'sha256:Zm9yIGRlbW8gcHVycG9zZXMgb25seSwgbm90IGEga2V5',
+  },
+};
+const backup = (id: string, hours: number, origin: string, mode: string, more = {}) => ({
+  id,
+  path: `/volume1/backups/galroon/Galroon-backup-2026-12-${id}`,
+  created: now() - hours * HOUR,
+  origin,
+  mode,
+  manifest: {
+    created: now() - hours * HOUR,
+    bytes: 48_300_000,
+    sha256: 'demo',
+    version: 4,
+    schema: 57,
+    library: { id: '3f0c2f3e-demo', name: 'My collection' },
+    artwork: { images: 1240, profiles: 311, bytes: 912_000_000 },
+  },
+  ...more,
+});
+const SCHEDULE = {
+  version: 1,
+  enabled: true,
+  destination: '/volume1/backups/galroon',
+  frequency: 'weekly',
+  minute_utc: 1230,
+  weekday: 0,
+  keep: 14,
+  mode: 'full',
+  artwork: true,
+  last_started: now() - 40 * HOUR,
+  last_success: now() - 40 * HOUR,
+  last_error: null,
+  last_path: null,
+  running: false,
+  next_run: now() + 128 * HOUR,
+  available_bytes: 2_400_000_000_000,
+};
+const CORES = {
+  selected: null,
+  entries: [
+    { id: 'n1', name: 'Living-room NAS', url: 'https://192.168.1.20:14830', library_id: 'a', device_id: 'b' },
+  ],
+};
+const UPDATE = {
+  current: '0.6.0',
+  install_kind: 'desktop',
+  can_self_update: true,
+  enabled: true,
+  checking: false,
+  last_checked: now() - 6 * HOUR,
+  last_error: null,
+  update_available: true,
+  latest: {
+    version: '0.7.0',
+    name: 'Galroon 0.7.0',
+    url: 'https://github.com/llpgf/galroon/releases',
+    notes: '- 整理頁可以一次歸檔整個月份\n- 收藏頁載入更快',
+    published_at: null,
+  },
+};
+
+async function dress(page: Page) {
+  await desktop(page, {
+    list_connections: CORES,
+    restore_history: [
+      { path: '/volume1/snapshots/1', created: now() - 700 * HOUR, library: { name: 'My collection' } },
+    ],
+    diagnostic_logs: {
+      available: true,
+      error: null,
+      text: '2026-12-22T04:30:11Z WARN source offline: NAS Galgame',
+    },
+  });
+  await answer(page, '/vndb_sync(/preview)?', VNDB);
+  for (const [path, data] of Object.entries(ACCESS)) await answer(page, path, data);
+  await answer(page, '/backups', [
+    backup('21-0430', 40, 'scheduled', 'full'),
+    backup('17-2210', 130, 'manual', 'portable'),
+    backup('14-0430', 208, 'scheduled', 'full'),
+    backup('07-0430', 376, 'scheduled', 'full', { deleted: true }),
+  ]);
+  await answer(page, '/backups/schedule', SCHEDULE);
+  await answer(page, '/backups/inspect', backup('17-2210', 130, 'manual', 'portable').manifest);
+  await answer(page, '/translation/settings', {
+    provider: 'openai',
+    base_url: '',
+    default_base_url: 'https://api.openai.com/v1/',
+    model: 'gpt-4o-mini',
+    default_model: 'gpt-4o-mini',
+    target_language: 'zh-TW',
+    system_prompt: '',
+    keep_original_names: true,
+    has_api_key: true,
+    configured: true,
+    untranslated_works: 12,
+    total_works: 39,
+    untranslated_characters: 48,
+    total_characters: 171,
+  });
+}
+const section =
+  (name: string, then?: (page: Page) => Promise<unknown>): Go =>
+  async page => {
+    await dress(page);
+    await page.evaluate(hash => (location.hash = hash), `#/settings${name && '/' + name}`);
+    await page.reload();
+    await page.locator('.settings').waitFor();
+    await page.waitForTimeout(700);
+    await then?.(page);
+    await page.waitForTimeout(400);
+  };
+const press = (selector: string) => (page: Page) => page.locator(selector).first().click();
+/** Reloads into the entrance: Core fails with this message, or with none never answers. */
+const entrance =
+  (failure: string): Go =>
+  async page => {
+    await desktop(page, { list_connections: CORES });
+    await page.addInitScript(message => {
+      const shell = (window as any).__TAURI_INTERNALS__;
+      const before = shell.invoke;
+      shell.invoke = async (command: string, args: unknown) => {
+        if (command === 'core_session') {
+          if (message) throw message;
+          return new Promise(() => {});
+        }
+        return before(command, args);
+      };
+    }, failure);
+    await page.reload();
+    await page.locator('.entry').waitFor();
+    await page.waitForTimeout(900);
+  };
+const signIn: Go = async page => {
+  await page.addInitScript(() => {
+    (window as any).isTauri = false;
+  });
+  await answer(page, '/access/me', { error: 'Sign in' }, 401);
+  await page.reload();
+  await page.locator('.entry').waitFor();
+};
+const BACKUPS_FOUND = {
+  searched: ['/volume1/backups'],
+  candidates: [
+    ['Galroon-backup-2026-12-21', 40, 'full', 'scheduled'],
+    ['Galroon-backup-2026-12-17', 130, 'portable', 'manual'],
+  ].map(([name, hours, mode, origin]) => ({
+    path: `/volume1/backups/${name}`,
+    name,
+    created: now() - Number(hours) * HOUR,
+    version: 4,
+    mode,
+    origin,
+    bytes: 48_300_000,
+    sha256: 'demo',
+    schema: 57,
+    has_artwork: true,
+    artwork_bytes: 912_000_000,
+    library: { id: 'demo', name: 'My collection', revision: 3 },
+    spki_fingerprint: null,
+    core_version: '0.6.0',
+  })),
+};
+const firstRun =
+  (then?: (page: Page) => Promise<unknown>): Go =>
+  async page => {
+    await answer(page, '/access/status', { configured: false });
+    await answer(page, '/setup/restore/candidates', BACKUPS_FOUND);
+    await answer(page, '/setup/restore/inspect', {
+      path: BACKUPS_FOUND.candidates[0].path,
+      manifest: {},
+      mode: 'full',
+      origin: 'scheduled',
+      sha256: 'demo',
+      schema: 57,
+      works: 412,
+      resources: 803,
+      files: 9120,
+      roots: 2,
+      spki_fingerprint: 'sha256:Zm9yIGRlbW8gcHVycG9zZXMgb25seSwgbm90IGEga2V5',
+      device_id: 'demo',
+      requires_original_offline: true,
+      network_address: '192.168.1.20',
+      network_address_local: false,
+    });
+    await page.reload();
+    await page.locator('.entry-options').waitFor();
+    await then?.(page);
+    await page.waitForTimeout(300);
+  };
+
+export const SETTINGS_ROUTES: [string, Go, boolean?][] = [
+  ['settings', section(''), true],
+  ['settings-search', section('', page => page.locator('.settings-search input').fill('備份'))],
+  ['settings-collection', section('collection'), true],
+  ['settings-sync', section('sync'), true],
+  ['settings-sync-review', section('sync', press('.set-attention .btn'))],
+  ['settings-sync-connect', section('sync', press('.sync-account:nth-of-type(2) .set-control .btn'))],
+  ['settings-translation', section('translation'), true],
+  ['settings-translation-service', section('translation', press('#setting-translation .btn'))],
+  ['settings-devices', section('devices'), true],
+  ['settings-pair', section('devices', press('.set-group:nth-of-type(2) > header .btn-s'))],
+  [
+    'settings-revoke',
+    section('devices', async page => {
+      await page.locator('.set-row .popover-anchor > button').nth(1).click();
+      await page.locator('.menu-item').click();
+    }),
+  ],
+  ['settings-core', section('core'), true],
+  ['settings-backup', section('backup'), true],
+  [
+    'settings-schedule',
+    section('backup', press('.set-group:nth-of-type(1) .set-row:nth-child(2) .set-control .btn')),
+  ],
+  ['settings-restore', section('backup', press('#setting-restore .btn'))],
+  [
+    'settings-restore-preview',
+    section('backup', async page => {
+      await press('#setting-restore .btn')(page);
+      await page.locator('.set-pick > button').nth(1).click();
+    }),
+  ],
+  [
+    'settings-about',
+    async page => {
+      await answer(page, '/updates', UPDATE);
+      await section('about')(page, undefined as never);
+    },
+  ],
+  [
+    'update-banner',
+    async page => {
+      await answer(page, '/updates', UPDATE);
+      await section('')(page, undefined as never);
+      await page.locator('.update-banner summary').click();
+    },
+  ],
+  ['entry-connecting', entrance('')],
+  ['entry-offline', entrance('Connection refused (os error 111)')],
+  ['entry-repair', entrance('credential_invalid')],
+  ['entry-signin', signIn],
+  [
+    'entry-signin-password',
+    async (page, core) => {
+      await signIn(page, core);
+      await page.getByRole('radio').nth(1).click();
+    },
+  ],
+  ['entry-firstrun', firstRun()],
+  [
+    'entry-firstrun-source',
+    firstRun(async page => {
+      await page.locator('.entry-options > button').first().click();
+      await page.locator('.entry-actions .btn-quiet').click();
+    }),
+  ],
+  ['entry-firstrun-restore', firstRun(page => page.locator('.entry-options > button').nth(1).click())],
+  [
+    'entry-firstrun-inspect',
+    firstRun(async page => {
+      await page.locator('.entry-options > button').nth(1).click();
+      await page.locator('.entry-options > button').first().click();
+    }),
+  ],
+  [
+    'offline-banner',
+    async page => {
+      await page.evaluate(() => {
+        (window as any).__TAURI_INTERNALS__.invoke = async () => {
+          throw 'Connection refused (os error 111)';
+        };
+      });
+      await page.route('**/api/**', route => route.abort('connectionrefused'));
+      await page.locator('.connection-banner .btn-primary').waitFor({ timeout: 40_000 });
+      await page.waitForTimeout(600);
+    },
+  ],
+];

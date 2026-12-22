@@ -38,7 +38,7 @@ Response fields: `source` (`id`, `title`, `revision`, `root_id`), filtered `tota
 
 Current frontend additionally requires `capabilities.resource_grouping_scoped: true`; older Core builds must be updated before entering the collection. API1/schema41 remain unchanged.
 
-GET `/resources/page` accepts optional `root_id` and `exclude_id` strings (up to512 bytes each). Filtering precedes60-result paging; cursor scope includes both fields and rejects reuse with different values. Omitted values retain unscoped behavior. Prior unscoped cursors default both fields to empty.
+GET `/resources/page` accepts optional `root_id` and `exclude_id` strings (up to512 bytes each). Filtering precedes60-result paging; cursor scope includes both fields and rejects reuse with different values. Omitted values retain unscoped behavior. Prior unscoped cursors default both fields to empty. `role` (one of the binding roles) narrows the same way; clients use it only when `/context` reports `resource_role_filter`.
 
 GET `/resources/{id}/members` and regroup previews include nullable `work_title` and `edition_label` on each exact binding. These labels participate in the preview digest; changed labels require a fresh preview before applying. Missing labels retain identity fallback in the frontend. Grouping changes catalog membership only. Per-resource member snapshots remain complete arrays.
 
@@ -102,11 +102,26 @@ Normal catalog edits carry the current revision; stale values fail. Tag/List and
 
 Do not retry every POST automatically. After a timeout/disconnect, inspect the affected record, receipt or job before retrying a result-unknown write. Task creation/control responses and Activity state, rather than a button click, establish execution state. Pause/cancel take effect at safe checkpoints; failed/interrupted is not completed.
 
-Most domain/validation failures currently use HTTP 400 with `{ "error": "..." }`; they are not consistently HTTP 409. Missing/invalid authentication uses 401, denied access uses 403, and pinned-collection mismatch uses 409. Framework malformed-input and unknown-route errors can differ from that JSON envelope. Treat HTTP status and response shape defensively, and display meaningful error text without exposing credentials.
+A failed request answers `{"error":"...","code":"...","params":{...}}`. `error` is an English sentence for people, logs and AI assistants. `code` is stable and is what programs should compare; `params` holds the parts that vary, as text, and is absent when there are none. A failure without `code` (HTTP 400) is a malformed request or a fault that has no fixed sentence. `crates/core/src/say.rs` lists every code, and `src/core/coreMessages.json` is the generated copy that the app uses for its translations and to recognise the sentences of older Cores.
+
+| HTTP | Meaning | Examples |
+| --- | --- | --- |
+| 400 | the request cannot be used as it is | `title_required`, `sign_in_failed` |
+| 401 | not signed in | `sign_in_required`, `credential_invalid` |
+| 403 | not allowed for this device | `desktop_only`, `owner_only`, `permission_mode` |
+| 404 | gone or never existed | `not_found`, `work_not_found` |
+| 409 | does not fit the current state | `revision_conflict`, `preview_changed`, `destination_exists`, `collection_changed` |
+| 429 | too many tries | `too_many_attempts` |
+| 500 | Core could not do it | `internal_error`, `collection_unwritable` |
+| 502 | VNDB, Bangumi, a shop or a translation service failed | `vndb_unreachable`, `bangumi_rejected` |
+| 503 | busy; the same request can work in a moment | `queries_busy`, `backup_running` |
+| 507 | a disk is full | `disk_full` |
+
+Texts kept in the catalog get the same treatment when they are read: tasks and source watching add `message_code` and `message_params`, reminders and matching attempts `reason_code` and `reason_params`. Catalogs written by older releases are covered, because the code is found from the stored text. Cores up to 0.6.0 send neither `code` (with a few exceptions) nor any status but 400, 401, 403 and 503. Framework malformed-input and unknown-route errors can differ from that JSON envelope. Treat HTTP status and response shape defensively, and display meaningful error text without exposing credentials.
 
 ## Paging and privacy
 
-`GET /api/jobs` preserves the legacy latest100 array. `GET /api/jobs?paged=true` returns `{items,next}` with at most100 tasks and an opaque next cursor; pass it URL-encoded as `before` with `paged=true`. Older pages preserve creation order and an insertion ceiling, while task states are read fresh on each request. Later insertions appear when returning to the latest page. Cursors belong to the current collection/session and must be discarded after switching or restoring. No task spec or credentials are returned.
+`GET /api/jobs` preserves the legacy latest100 array. `GET /api/jobs?paged=true` returns `{items,next}` with at most100 tasks and an opaque next cursor; pass it URL-encoded as `before` with `paged=true`. Older pages preserve creation order and an insertion ceiling, while task states are read fresh on each request. Later insertions appear when returning to the latest page. Cursors belong to the current collection/session and must be discarded after switching or restoring. No task spec or credentials are returned. Each task also names what it was about when that is known: `root_id` and `source` (label) with the relative `scope` for scans, `resource` (title) for copies.
 
 Lists, smart snapshots, profiles, history and search use endpoint-specific cursors. Keep cursors opaque and in the context in which they were returned. A page is not the complete collection. Stable smart snapshot pages remain pinned until the client explicitly adopts updated results; full conversion uses the complete snapshot.
 
@@ -127,7 +142,7 @@ The exact route declarations live in `crates/core/src/lib.rs`; each handler's Ru
 
 API responses/logs use request correlation IDs where supplied. Review diagnostics locally; do not put credentials in URLs, test output, issue descriptions or API examples. See [USER_GUIDE.md](../user/USER_GUIDE.md) for recovery and [SUPPORT.md](../user/SUPPORT.md) for deployment limits.
 
-`GET /api/jobs/{id}` returns the same projected task fields for exact timeline inspection. `GET /api/timeline` remains Desktop/owner only. Schema41 adds transactional file-plan/operation/transfer transition events with IDs and state summaries; paths, raw errors and transfer specs are excluded. The plan/task endpoints provide the current details. A migration boundary records existing counts without inventing older events.
+`GET /api/jobs/{id}` returns the same projected task fields for exact timeline inspection. `GET /api/timeline` remains Desktop/owner only. Schema41 adds transactional file-plan/operation/transfer transition events with IDs and state summaries; paths, raw errors and transfer specs are excluded. The plan/task endpoints provide the current details. Entries carry the current `resource` and `work` names when they still exist; `?decisions=true` leaves out the step-by-step task, matching and transfer records. `GET /api/issues` takes `category=matching` (unmatched files only) or `category=other`. A migration boundary records existing counts without inventing older events.
 
 
 ## Resource page (current source, not yet packaged)

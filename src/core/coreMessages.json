@@ -1,0 +1,911 @@
+{
+  "account_not_connected": [
+    "Connect a Bangumi account first",
+    "Connect a VNDB account first"
+  ],
+  "already_exists": [
+    "This item already exists."
+  ],
+  "another_change_running": [
+    "Another change is in progress. Retry in a moment."
+  ],
+  "archive_empty": [
+    "No extractable files were found",
+    "No supported archive entry found. Files are staged; retry as copy-only."
+  ],
+  "archive_extract_failed": [
+    "Extraction failed. Check password, volumes and available space."
+  ],
+  "archive_not_selected": [
+    "Select a supported archive to extract, or turn off extraction."
+  ],
+  "archive_password_invalid": [
+    "Archive password must be one line of at most 1024 bytes"
+  ],
+  "archive_same_folder": [
+    "Choose a separate destination to extract archives. Existing source files are reused without extraction.",
+    "Existing files cannot be extracted in place. Choose a separate destination."
+  ],
+  "archive_select_volumes": [
+    "Select every file in an archive volume group, or deselect the whole group."
+  ],
+  "archive_tool_missing": [
+    "Archive helper is unavailable",
+    "Archive helper unavailable",
+    "Archive helper is required to verify multipart completeness"
+  ],
+  "archive_unreadable": [
+    "Archive cannot be read: a password, missing volume, or supported format may be required"
+  ],
+  "archive_unsafe": [
+    "Archive has an unsafe path",
+    "Archive uses a reserved Windows filename",
+    "Archive contains links; extraction requires manual review",
+    "Archive contains duplicate or case-conflicting paths",
+    "Archive file conflicts with a directory"
+  ],
+  "archive_verify_failed": [
+    "Archive volume verification failed. Check for a missing last volume, damaged data or a required password."
+  ],
+  "archive_volume_missing": [
+    "A known archive volume is missing or unverified. Reconnect and scan its source."
+  ],
+  "artwork_busy": [
+    "Artwork queue is full; retry",
+    "Artwork download queue is busy; retry"
+  ],
+  "artwork_unavailable": [
+    "Artwork download unavailable",
+    "Artwork download failed",
+    "Artwork download interrupted"
+  ],
+  "backup_damaged": [
+    "Backup content changed or is incomplete",
+    "Backup artwork changed or is incomplete",
+    "Backup database failed its integrity check",
+    "Backup database contains invalid references",
+    "Backup identity changed or is incomplete",
+    "Backup manifest does not match its collection"
+  ],
+  "backup_folder_overlaps": [
+    "Backup destination must be outside the data directory",
+    "Backup destination must be outside library roots"
+  ],
+  "backup_folder_required": [
+    "Choose an existing backup destination folder"
+  ],
+  "backup_folder_unreadable": [
+    "Could not access the backup destination folder: {reason}",
+    "Backup destination is not writable: {reason}"
+  ],
+  "backup_not_deletable": [
+    "Only manual backups can be deleted"
+  ],
+  "backup_not_galroon": [
+    "Not a Galroon backup folder",
+    "Unsupported backup format",
+    "Unsupported backup database version"
+  ],
+  "backup_retry_limit": [
+    "Backup retry is limited to once per hour"
+  ],
+  "backup_running": [
+    "A backup is already running. Retry in a moment."
+  ],
+  "backup_schedule_invalid": [
+    "Invalid backup schedule time, weekday or keep (1-100)"
+  ],
+  "bangumi_failed": [
+    "Bangumi request failed ({status}). Retry sync later."
+  ],
+  "bangumi_link_invalid": [
+    "Enter a Bangumi subject URL or numeric ID",
+    "Enter a Bangumi subject URL",
+    "Invalid Bangumi subject ID"
+  ],
+  "bangumi_linked_elsewhere": [
+    "This Bangumi subject is already linked to another work"
+  ],
+  "bangumi_not_found": [
+    "Bangumi item was not found"
+  ],
+  "bangumi_rate_limit": [
+    "Bangumi rate limit reached. Retry sync later."
+  ],
+  "bangumi_rejected": [
+    "Bangumi authorization failed. Reconnect with a valid personal token.",
+    "Bangumi token is unavailable. Reconnect your account."
+  ],
+  "bangumi_subject_invalid": [
+    "Choose a Bangumi game subject"
+  ],
+  "bangumi_unreachable": [
+    "Bangumi is unavailable. Your local changes are saved; retry sync later."
+  ],
+  "browser_read_only": [
+    "This browser session is read-only"
+  ],
+  "collection_disk_full": [
+    "The disk that holds the collection is full. This change was not saved."
+  ],
+  "collection_locked": [
+    "The collection database is busy. Retry in a moment."
+  ],
+  "collection_name_length": [
+    "Choose a name between 1 and 80 characters"
+  ],
+  "collection_unwritable": [
+    "The collection database cannot be written. Check the disk and its permissions. This change was not saved."
+  ],
+  "collection_view_changed": [
+    "Collection or filters changed. Reload before continuing.",
+    "Collection or filters changed. Reload before selecting works.",
+    "Collection changed. Reload before continuing."
+  ],
+  "copies_differ": [
+    "Copies do not have identical content"
+  ],
+  "core_not_fresh": [
+    "First-run restore is only available on a fresh Core with no owner, roots, works or sessions"
+  ],
+  "cover_not_allowed": [
+    "Cover URL must come from VNDB, Bangumi, DLsite, or an uploaded local image"
+  ],
+  "credential_invalid": [
+    "Credential is no longer valid. Pair again."
+  ],
+  "credential_storage_unavailable": [
+    "System credential storage is unavailable"
+  ],
+  "desktop_only": [
+    "Desktop access required"
+  ],
+  "destination_exists": [
+    "Destination already exists; no file was overwritten",
+    "Destination conflict: nothing overwritten",
+    "Destination is occupied; no files were overwritten",
+    "Destination already exists. Choose another folder."
+  ],
+  "destination_exists_at": [
+    "Destination exists: {path}"
+  ],
+  "destination_in_source": [
+    "Destination cannot be inside source data"
+  ],
+  "destination_required": [
+    "Choose an existing destination folder",
+    "Choose a destination folder with a valid name"
+  ],
+  "device_identity_invalid": [
+    "Local device identity is invalid"
+  ],
+  "device_name_length": [
+    "Choose a device name between 1 and 80 characters"
+  ],
+  "disk_full": [
+    "Insufficient destination space: need {needed} more bytes; {available} bytes are available.",
+    "Insufficient backup space: need {needed} bytes, available {available}"
+  ],
+  "dlsite_code_invalid": [
+    "Invalid DLsite product code"
+  ],
+  "dlsite_failed": [
+    "DLsite returned HTTP {status} for {code}"
+  ],
+  "dlsite_not_found": [
+    "DLsite has no record for {code}"
+  ],
+  "dlsite_search_failed": [
+    "DLsite search returned HTTP {status}"
+  ],
+  "edition_date_invalid": [
+    "Use YYYY, YYYY-MM or YYYY-MM-DD for the edition date"
+  ],
+  "edition_in_use_preferred": [
+    "Clear this work preferred edition before removing the work from the edition"
+  ],
+  "edition_in_use_resources": [
+    "Move this work's resources out of the edition before removing the work"
+  ],
+  "edition_label_length": [
+    "Enter an edition label up to 300 characters"
+  ],
+  "edition_needs_work": [
+    "Choose at least one active work for this edition"
+  ],
+  "edition_not_of_work": [
+    "The edition does not belong to this work",
+    "Edition does not belong to this work"
+  ],
+  "edition_notes_too_long": [
+    "Edition notes are limited to 10000 bytes"
+  ],
+  "edition_platforms_invalid": [
+    "Use up to 20 platform names of 1 to 50 bytes"
+  ],
+  "edition_vndb_id_invalid": [
+    "VNDB release IDs start with r followed by digits"
+  ],
+  "entity_name_length": [
+    "Name must contain 1–300 characters without control characters"
+  ],
+  "file_in_use": [
+    "{name} is open in another program. Close it there and try again."
+  ],
+  "file_not_allowed": [
+    "Galroon is not allowed to read or move {name}. Check the permissions of its folder."
+  ],
+  "file_unreachable": [
+    "{name} cannot be reached. Check that its disk or shared folder is connected."
+  ],
+  "files_missing": [
+    "{missing} files missing after enumeration; {unverified} files not yet verified. Review the source and scan before changing files."
+  ],
+  "files_new_unscanned": [
+    "{file} appeared after the last scan. Scan this source first so it moves with the resource."
+  ],
+  "files_unverified": [
+    "This resource contains missing or unverified files. Reconnect its source and scan it before continuing.",
+    "Resource has no available files",
+    "Resource has no usable files"
+  ],
+  "folder_is_protected": [
+    "This folder overlaps Galroon's own data, identity or control folder. Choose a folder outside it."
+  ],
+  "grouping_same_work": [
+    "Choose a different destination work"
+  ],
+  "hash_done": [
+    "Duplicate check complete. Review results in Quarantine."
+  ],
+  "image_empty": [
+    "Image file is empty"
+  ],
+  "image_too_large": [
+    "Cover image exceeds 16 MiB limit",
+    "Artwork exceeds size limit"
+  ],
+  "image_type": [
+    "Only PNG, JPEG, and WebP images are supported"
+  ],
+  "internal_error": [
+    "Internal error"
+  ],
+  "job_action_unavailable": [
+    "Action not available for this job state"
+  ],
+  "job_crashed": [
+    "Task stopped unexpectedly: {reason}"
+  ],
+  "job_interrupted": [
+    "Core restarted. Resume when ready."
+  ],
+  "job_stopped": [
+    "Task stopped at a safe checkpoint"
+  ],
+  "job_superseded": [
+    "Source mapping changed. Start a new task; previous staging is retained."
+  ],
+  "keep_another_copy": [
+    "Choose a different copy to retain",
+    "Both entries refer to the same path"
+  ],
+  "keep_copy_unavailable": [
+    "The copy to retain is itself in quarantine. Restore it first or choose another copy.",
+    "The copy to retain is part of another file plan. Finish that plan first, or choose another copy."
+  ],
+  "kinds_empty": [
+    "Choose at least one resource"
+  ],
+  "kinds_too_many": [
+    "Apply at most 1000 changes at a time"
+  ],
+  "list_deleted": [
+    "Restore this list before editing",
+    "Restore the smart list before editing"
+  ],
+  "list_edition_needed": [
+    "Save a local edition before selecting a preference"
+  ],
+  "list_exists": [
+    "List already exists"
+  ],
+  "list_name_required": [
+    "List name required",
+    "Valid name and request ID required"
+  ],
+  "list_not_found": [
+    "List not found",
+    "Smart list not found"
+  ],
+  "list_text_invalid": [
+    "Invalid list text",
+    "Description is too long or contains unsupported control characters"
+  ],
+  "managed_folder_fixed": [
+    "This collection uses one managed folder: {folder}. Select that folder. To relink it after an external move, use Change source location."
+  ],
+  "managed_folder_in_resource": [
+    "Managed folder must not be inside the resource"
+  ],
+  "managed_folder_offline": [
+    "Reconnect the managed folder before organizing files."
+  ],
+  "managed_folder_overlaps": [
+    "The managed folder must be separate from source, quarantine and other managed folders."
+  ],
+  "managed_folder_required": [
+    "Choose an existing managed folder"
+  ],
+  "match_ambiguous": [
+    "Multiple works have equally strong evidence."
+  ],
+  "match_dlsite_failed": [
+    "DLsite lookup failed ({reason}). Choose the work manually."
+  ],
+  "match_done": [
+    "Matching complete. Uncertain resources remain Unmatched."
+  ],
+  "match_first": [
+    "Match this resource to a work first"
+  ],
+  "match_missing_titles": [
+    "Source title evidence is missing."
+  ],
+  "match_no_candidate": [
+    "No VNDB candidate found."
+  ],
+  "match_no_title": [
+    "No usable work title in this resource."
+  ],
+  "match_not_checked": [
+    "Not checked against VNDB yet."
+  ],
+  "match_number_conflict": [
+    "The title and candidate have different sequel numbers."
+  ],
+  "match_other_name": [
+    "A different source name needs review: {name}"
+  ],
+  "match_partial_title": [
+    "Only a partial title matches; the subtitle or edition needs confirmation."
+  ],
+  "match_release_conflict": [
+    "The folder's brand and release date belong to a different work with the same name."
+  ],
+  "match_search_incomplete": [
+    "Search incomplete. Refresh when VNDB is available."
+  ],
+  "match_superseded": [
+    "Superseded by newer automatic matching run"
+  ],
+  "match_too_many": [
+    "VNDB has too many works with this name to be sure. Choose the work manually."
+  ],
+  "match_unreadable_title": [
+    "Source title cannot be interpreted."
+  ],
+  "match_weak": [
+    "The name is too short or the candidate evidence is not exact."
+  ],
+  "merge_both_linked": [
+    "Both works have Bangumi links. Unlink one before merging."
+  ],
+  "merge_both_synced": [
+    "Both works have VNDB sync links. Unlink one before merging.",
+    "Cannot merge sync links for different VNDB works"
+  ],
+  "move_failed": [
+    "Move {from} to {to} failed: {reason}"
+  ],
+  "no_source_value": [
+    "No source value exists for {field}"
+  ],
+  "no_vndb_source": [
+    "This work has no VNDB source"
+  ],
+  "not_found": [
+    "This item no longer exists. Refresh and try again."
+  ],
+  "nothing_to_move": [
+    "There are no files to move"
+  ],
+  "original_occupied": [
+    "Original location is occupied. Restore cannot overwrite it.",
+    "Another catalog resource occupies the original location. Resolve it before undoing this move.",
+    "Another catalog file occupies an original target path."
+  ],
+  "original_occupied_at": [
+    "Original location is occupied; undo cannot overwrite it: {path}"
+  ],
+  "other_volume": [
+    "Cross-volume moves are not supported. Choose a folder on the source volume.",
+    "Managed folder must be on the same volume",
+    "Quarantine must be on the same volume"
+  ],
+  "owner_changed": [
+    "Owner settings changed. Sign in again."
+  ],
+  "owner_exists": [
+    "An owner is already configured"
+  ],
+  "owner_not_set_up": [
+    "Set up the owner in the local Windows app first",
+    "Set up the owner before pairing a device"
+  ],
+  "owner_only": [
+    "Local owner access required",
+    "Owner access required for full backups"
+  ],
+  "pairing_code_invalid": [
+    "Pairing code is invalid or expired"
+  ],
+  "password_length": [
+    "Use a password of at least 12 characters and at most 1024 bytes"
+  ],
+  "permission_mode": [
+    "This device's permission mode ({mode}) does not allow this change. The owner can change it in Settings > Access."
+  ],
+  "plan_changed": [
+    "Plan has changed or is not awaiting approval",
+    "Resource location changed during preview. Create a new plan.",
+    "File content changed since preview. Create a new plan.",
+    "Plan integrity check failed"
+  ],
+  "plan_not_approved": [
+    "Preview and approve the exact plan before execution"
+  ],
+  "preview_changed": [
+    "The grouping preview changed. Review it again.",
+    "Preview library changed. Review again.",
+    "Source or exclusions changed. Review the scan again.",
+    "Source mapping changed since preview. Review it again.",
+    "Backup changed since preview. Inspect it again.",
+    "Result scope changed. Review the snapshot again.",
+    "Relationship preview changed. Review the current before and after again.",
+    "Resource changed. Review the suggestions again.",
+    "The file list changed. Refresh the preview and select your files again.",
+    "Candidate identity changed. Resolve it again."
+  ],
+  "quarantine_folder_required": [
+    "Choose a quarantine folder"
+  ],
+  "queries_busy": [
+    "Other collection queries are running. Retry in a moment.",
+    "Other work queries are running. Retry in a moment."
+  ],
+  "regroup_files_needed": [
+    "Choose distinct files to regroup"
+  ],
+  "regroup_other_source": [
+    "Resources must belong to the same source. Moving files is a separate reviewed operation."
+  ],
+  "regroup_same_resource": [
+    "Choose another resource"
+  ],
+  "regroup_title_length": [
+    "Enter a resource title of 1 to 200 characters"
+  ],
+  "remote_changed": [
+    "Bangumi preview changed. Preview again.",
+    "Bangumi or local state changed. Preview again.",
+    "Bangumi collection changed. Preview again.",
+    "Bangumi collection changed during paging. Preview again."
+  ],
+  "resource_has_plan": [
+    "Finish the existing approved plan for this resource first",
+    "Finish the existing approved file plan for this resource first.",
+    "Finish the approved or partially executed file plans for these resources before regrouping",
+    "Finish restoring or moving these resource files before regrouping"
+  ],
+  "resource_not_found": [
+    "Resource not found",
+    "Resource is unavailable"
+  ],
+  "restore_confirm_offline": [
+    "Confirm that the original Core is offline before restoring a full backup"
+  ],
+  "restore_needs_full": [
+    "Full restore requires a full backup"
+  ],
+  "results_busy": [
+    "Other previews are running. Retry in a moment.",
+    "Other computations are running. Retry in a moment.",
+    "This smart list is already computing. Retry when it finishes."
+  ],
+  "results_changed": [
+    "Resources changed. Restart from the first page.",
+    "Resource files changed. Restart from the first page.",
+    "Edition choices changed. Restart the search.",
+    "Edition labels changed. Retry before reviewing.",
+    "Snapshot expired. Reload the smart list to review current results.",
+    "Collection changed during computation. Retry to use the latest data.",
+    "Relationship decisions changed during search. Retry."
+  ],
+  "revision_conflict": [
+    "This work changed. Reload before editing.",
+    "A work changed. Reload the grouping preview.",
+    "The work changed. Reload the grouping preview.",
+    "Resource bindings changed. Reload the grouping preview.",
+    "A selected work changed. Reload first.",
+    "A selected work changed. Reload the collection and try again.",
+    "List changed. Reload first.",
+    "List changed. Reload from the first page.",
+    "Entry changed",
+    "Tag changed. Reload before editing.",
+    "Tag changed or deleted. Reload before editing.",
+    "Tag impact changed. Reload and review deletion again.",
+    "Tag or collection changed. Refresh tags before continuing.",
+    "Collection changed. Close and reopen the edition editor before saving.",
+    "Edition changed. Close and reopen the edition editor before saving.",
+    "Edition membership changed. Close and reopen the editor.",
+    "Edition changed. Reload before saving.",
+    "Resource changed. Reload its references before saving.",
+    "Work changed. Reload before selecting a preferred edition.",
+    "Relationship corrections changed. Reload before editing.",
+    "Relationship decisions changed. Reload first.",
+    "Entity changed. Reload before editing.",
+    "Watch settings changed. Reload before saving.",
+    "Destination resource changed. Reload the preview.",
+    "File membership changed. Reload the preview.",
+    "Source resource changed. Reload its files.",
+    "Private classifications changed. Reload the split preview.",
+    "Smart list changed. Reload before editing.",
+    "Smart list changed. Reload before computing.",
+    "Collection name changed. Refresh before saving.",
+    "Issue changed. Refresh before retrying.",
+    "Issue changed. Refresh before trying again.",
+    "Issue changed. Refresh before reviewing the source."
+  ],
+  "role_invalid": [
+    "Invalid resource role"
+  ],
+  "rule_repair": [
+    "Repair missing or deleted tag conditions before saving",
+    "Repair missing or deleted tag conditions before previewing",
+    "Repair tag dependencies before computing. Previous results are retained."
+  ],
+  "rule_too_complex": [
+    "A rule can contain at most 64 conditions and groups",
+    "Use nonempty groups, at most two levels"
+  ],
+  "rule_values": [
+    "Select 1–100 bounded values per condition"
+  ],
+  "scan_backup_folder": [
+    "Catalog backup folders cannot be scanned as game sources"
+  ],
+  "scan_done": [
+    "Scan complete"
+  ],
+  "scan_done_with_errors": [
+    "Scan completed with errors. Some folders could not be read."
+  ],
+  "scan_name_skipped": [
+    "File name is not valid UTF-8 and was skipped: {name}"
+  ],
+  "scan_scope_invalid": [
+    "Scope must be a relative folder inside the source",
+    "Scope is not a source directory"
+  ],
+  "search_text_required": [
+    "Search text required",
+    "Enter a title or VNDB work ID (up to 4096 bytes)"
+  ],
+  "search_too_long": [
+    "Collection search is too long",
+    "Edition search is too long",
+    "Collection query is too long"
+  ],
+  "select_files_first": [
+    "Review and select the files before starting a transfer",
+    "Select one or more distinct files to copy"
+  ],
+  "select_works": [
+    "Select works first"
+  ],
+  "sign_in_busy": [
+    "A sign-in is already being checked. Try again shortly."
+  ],
+  "sign_in_failed": [
+    "Unable to sign in"
+  ],
+  "sign_in_required": [
+    "Authentication required"
+  ],
+  "source_changed": [
+    "Source changed during verification",
+    "Source disappeared before execution",
+    "A selected source file changed. Scan the source and refresh the preview.",
+    "Source changed since this task was queued. Scan the source and create a new task.",
+    "Source changed since the transfer was queued. Create a new task.",
+    "Source changed during transfer",
+    "Source changed since this check was queued. Scan the source and start a new duplicate check.",
+    "Source changed while opening the file",
+    "Source changed during hashing",
+    "Catalog changed while hashing. Scan the source and start a new check.",
+    "Catalog location changed. Start a new duplicate check."
+  ],
+  "source_exists": [
+    "This source already uses that folder"
+  ],
+  "source_folder_required": [
+    "Choose a source folder",
+    "Choose an existing source folder",
+    "Source must be a folder"
+  ],
+  "source_id_required": [
+    "Source identifier is required"
+  ],
+  "source_needs_scan": [
+    "This source needs a complete scan before its contents are verified."
+  ],
+  "source_offline": [
+    "A selected source is unavailable. Reconnect it before checking duplicates.",
+    "Reconnect the original source folder before undoing this move."
+  ],
+  "source_overlaps": [
+    "The new folder overlaps another source"
+  ],
+  "source_plan_partial": [
+    "A file plan for this source was only partly executed. Retry it until it completes before changing the source location."
+  ],
+  "sources_required": [
+    "Choose one or more distinct sources"
+  ],
+  "split_incomplete": [
+    "Choose resources and enter a title for the new work"
+  ],
+  "split_review_needed": [
+    "Review tag and list inheritance before splitting",
+    "Choose inheritance for each tag and list entry"
+  ],
+  "spoilers_hidden": [
+    "Relationship editing includes hidden credits. Enable spoilers to review them."
+  ],
+  "status_unknown": [
+    "Unknown status"
+  ],
+  "steam_failed": [
+    "Steam returned HTTP {status}"
+  ],
+  "steam_id_invalid": [
+    "Enter a Steam app ID or store link"
+  ],
+  "steam_not_found": [
+    "Steam has no game with this app ID"
+  ],
+  "suggestion_changed": [
+    "Conflict: resource or suggestion changed. Reload before confirming."
+  ],
+  "suggestions_unverified": [
+    "Only verified suggestions may be batch confirmed"
+  ],
+  "sync_busy": [
+    "VNDB sync is busy. Retry in a moment.",
+    "Bangumi sync is busy. Retry in a moment."
+  ],
+  "sync_cannot_clear": [
+    "Bangumi cannot clear a collection status"
+  ],
+  "sync_card_exists": [
+    "This Bangumi subject already has a card. Use Group works to attach the local resources to that card.",
+    "This VNDB subject already has a card. Use Group works to attach the local resources to that card.",
+    "This subject already has a local card",
+    "Link the existing VNDB card instead of creating a duplicate"
+  ],
+  "sync_card_other_work": [
+    "This card belongs to a different VNDB work"
+  ],
+  "sync_choose_work": [
+    "Choose a local work",
+    "Choose a matching candidate or link from the work page"
+  ],
+  "sync_hide_only_empty": [
+    "Only cards without local resources can be hidden here"
+  ],
+  "sync_ignore_only_unlinked": [
+    "Only unlinked subjects can be ignored"
+  ],
+  "sync_link_first": [
+    "Link a local work before uploading"
+  ],
+  "sync_no_status": [
+    "Bangumi has no collection status for this work",
+    "VNDB has no collection status for this work",
+    "No VNDB status to clear"
+  ],
+  "sync_not_linked": [
+    "Work is not linked to Bangumi",
+    "Work is not linked to VNDB"
+  ],
+  "sync_other_account": [
+    "Disconnect the current Bangumi account before switching accounts",
+    "Disconnect the current VNDB account before switching accounts"
+  ],
+  "sync_preview_changed": [
+    "Bangumi preview expired. Preview again.",
+    "Bangumi status changed after preview. Preview again.",
+    "Statuses are no longer equal",
+    "VNDB preview expired. Preview again.",
+    "VNDB value changed after preview. Preview again.",
+    "Values are no longer equal",
+    "VNDB preview changed. Preview again.",
+    "VNDB or local state changed. Preview again.",
+    "VNDB list changed during pagination"
+  ],
+  "sync_restore_first": [
+    "Restore this hidden card before syncing"
+  ],
+  "sync_review_first": [
+    "Review the first sync before enabling automatic sync"
+  ],
+  "sync_status_ambiguous": [
+    "VNDB has no unambiguous play status. Choose the local status explicitly."
+  ],
+  "sync_token_invalid": [
+    "Enter a valid Bangumi personal token",
+    "Enter a valid VNDB personal token"
+  ],
+  "tag_exists": [
+    "A custom tag with this name already exists."
+  ],
+  "tag_merge_same": [
+    "Choose another tag to merge into."
+  ],
+  "tag_name_length": [
+    "Use a tag name of 1–80 characters without control characters."
+  ],
+  "tag_target_gone": [
+    "The target tag is unavailable. Reload first."
+  ],
+  "tag_undo_gone": [
+    "Tag links changed. Undo is unavailable.",
+    "Work identities changed. Review tag assignments instead."
+  ],
+  "tasks_running": [
+    "Pause running tasks and wait for file operations to finish first"
+  ],
+  "title_required": [
+    "A title is required",
+    "Titles cannot be empty",
+    "Work title required"
+  ],
+  "too_many_attempts": [
+    "Too many attempts. Wait one minute and try again.",
+    "Too many attempt sources. Wait one minute and try again."
+  ],
+  "too_many_pairing_codes": [
+    "Five pairing codes are already active. Wait for one to expire."
+  ],
+  "too_many_selected": [
+    "Select 1–10000 works; refine the filters before continuing",
+    "Select 1–10000 distinct works",
+    "Select 1–10000 works",
+    "Too many selected works."
+  ],
+  "translation_empty": [
+    "LLM returned an empty translation",
+    "Provider returned an empty reply"
+  ],
+  "translation_failed": [
+    "LLM translation failed: {reason}"
+  ],
+  "translation_key_required": [
+    "API key is required for this provider",
+    "Configure an LLM provider and API key first"
+  ],
+  "translation_running": [
+    "A batch translation is already running"
+  ],
+  "translation_source_empty": [
+    "Source description is empty"
+  ],
+  "translation_test_failed": [
+    "Connection test failed: {reason}"
+  ],
+  "translation_text_too_long": [
+    "Source text is too long (max {limit} characters)",
+    "System prompt exceeds {limit} characters"
+  ],
+  "translation_url_invalid": [
+    "Base URL must be a valid http:// or https:// URL",
+    "Base URL must use http:// or https://",
+    "Base URL must not contain credentials, query parameters, or fragments"
+  ],
+  "trial_account": [
+    "The test version never changes your VNDB or Bangumi list."
+  ],
+  "trial_backups": [
+    "Scheduled backups are off in the test version."
+  ],
+  "trial_files": [
+    "The test version only changes files in its sample collection. Nothing was changed."
+  ],
+  "trial_pairing": [
+    "The test version only opens its own collections. It does not connect to another Core."
+  ],
+  "undo_exists": [
+    "This move already has an active or completed undo plan. Open that plan instead."
+  ],
+  "undo_latest_first": [
+    "The resource moved again. Undo its latest move first."
+  ],
+  "undo_not_completed": [
+    "Only a completed organization plan can be undone. Finish its pending operations first."
+  ],
+  "undo_unavailable": [
+    "This older plan has no original-location snapshot and cannot be undone automatically.",
+    "The original source mapping changed. Automatic undo cannot use the old paths.",
+    "A moved file changed after the original preview. Automatic undo cannot accept changed content.",
+    "Resource membership changed. Review its files before undoing this move.",
+    "A selected file moved or became unavailable. Review the current source before undoing.",
+    "Original plan integrity check failed"
+  ],
+  "vndb_already_linked": [
+    "This card is already paired with VNDB"
+  ],
+  "vndb_cooling_down": [
+    "VNDB is cooling down. Try again in a few minutes."
+  ],
+  "vndb_id_invalid": [
+    "Invalid VNDB work identifier",
+    "Invalid VNDB work ID",
+    "Invalid VNDB work identity"
+  ],
+  "vndb_link_invalid": [
+    "Enter a VNDB URL or v ID",
+    "Enter a VNDB visual novel ID such as v17",
+    "Enter a VNDB visual novel URL"
+  ],
+  "vndb_linked_elsewhere": [
+    "Another card already has this VNDB work. Use Group works to merge the two cards."
+  ],
+  "vndb_not_found": [
+    "VNDB work not found",
+    "VNDB entry not found",
+    "VNDB release not found"
+  ],
+  "vndb_rate_limit": [
+    "VNDB rate limit reached. Retry sync later."
+  ],
+  "vndb_refused": [
+    "VNDB returned {status}. Try again later.",
+    "VNDB returned {status}; try again later"
+  ],
+  "vndb_rejected": [
+    "VNDB authorization failed. Reconnect with listread and listwrite permissions.",
+    "VNDB token is unavailable. Reconnect your account."
+  ],
+  "vndb_search_busy": [
+    "Another VNDB search is running. Try again shortly."
+  ],
+  "vndb_sync_failed": [
+    "VNDB request failed ({status}). Retry sync later."
+  ],
+  "vndb_sync_unreachable": [
+    "VNDB is unavailable. Retry sync later."
+  ],
+  "vndb_token_permissions": [
+    "VNDB token requires listread and listwrite permissions"
+  ],
+  "vndb_unreachable": [
+    "VNDB could not be reached within 8 seconds. Try again later."
+  ],
+  "vndb_unreadable": [
+    "VNDB returned an unreadable response",
+    "VNDB returned no results field",
+    "VNDB response has no title"
+  ],
+  "watch_first_scan": [
+    "Scan to cover changes before watching began."
+  ],
+  "work_not_found": [
+    "Work not found",
+    "Work not found or merged",
+    "Work is unavailable"
+  ],
+  "year_range_invalid": [
+    "Invalid year range"
+  ]
+}

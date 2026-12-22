@@ -1,0 +1,316 @@
+/* What stands before the collection, and what floats over it: connecting, signing in, first run, updates. */
+:where(.entry-options > button) {
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  text-align: inherit;
+}
+.entry {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 40px 24px 9vh;
+}
+.entry-box {
+  width: min(420px, 100%);
+  margin: auto;
+}
+.entry-wide .entry-box {
+  width: min(600px, 100%);
+}
+.entry-brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 30px;
+  font-size: 18px;
+  font-weight: 660;
+  letter-spacing: -0.01em;
+}
+.entry-brand .brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.entry-brand .btn-icon {
+  position: absolute;
+  right: calc(100% + 8px);
+}
+.entry h1 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 660;
+  line-height: 1.3;
+}
+.entry-hint {
+  margin: 8px 0 0;
+  font-size: 14.5px;
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+.entry .progress {
+  width: 160px;
+  height: 3px;
+  margin: 26px 0 0;
+}
+.entry h1 ~ :is(form, .entry-form, .entry-options, .entry-actions, .entry-list-head, .notice) {
+  margin-top: 26px;
+}
+.entry .notice {
+  margin-bottom: 0;
+}
+.entry-form,
+.entry-form > form {
+  display: grid;
+  gap: 18px;
+}
+.entry-form > .notice {
+  margin: 0;
+}
+.entry-form > .segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.entry-form > .segmented button {
+  height: 32px;
+}
+.entry-form :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-height: 42px;
+}
+.entry-form label small {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.entry-form label .entry-wrong {
+  color: var(--danger);
+}
+.entry-form > form > .btn {
+  width: 100%;
+}
+.entry-inline {
+  display: flex;
+  gap: 8px;
+}
+.entry-inline input {
+  flex: 1;
+  min-width: 0;
+}
+.entry-inline .btn {
+  min-height: 42px;
+}
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.entry-actions .btn {
+  min-height: 42px;
+}
+.entry-options {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--bg-raised);
+  overflow: hidden;
+}
+.entry-options > button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 17px 18px;
+}
+.entry-options > button + button {
+  border-top: 1px solid var(--line);
+}
+.entry-options > button:hover {
+  background: var(--fill);
+}
+.entry-options > button:focus-visible {
+  outline-offset: -3px;
+}
+.entry-options svg {
+  flex: none;
+  color: var(--text-2);
+}
+.entry-options svg:last-child {
+  color: var(--muted);
+}
+.entry-options .choice-icon {
+  flex: none;
+}
+.entry-options span:not(.choice-icon) {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.entry-options strong {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.entry-options small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.entry-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.entry-list-head h2 {
+  margin: 0;
+}
+.entry .entry-list-head + * {
+  margin-top: 8px;
+}
+.entry-options + .hint {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.entry-detail {
+  margin-top: 26px;
+}
+.entry-detail p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Over the paused page while Core is away */
+.connection-banner {
+  position: fixed;
+  z-index: 200;
+  top: 14px;
+  left: 50%;
+  display: flex;
+  gap: 13px;
+  width: min(560px, calc(100vw - 24px));
+  padding: 16px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--shadow-2);
+  transform: translateX(-50%);
+  animation: appear 0.2s 0.35s both;
+}
+.connection-banner[data-waiting] {
+  align-items: center;
+  width: auto;
+  padding: 9px 16px 9px 13px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.connection-banner > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warn);
+}
+.connection-banner[data-waiting] > svg {
+  margin: 0;
+  color: var(--accent);
+}
+.connection-banner > div {
+  flex: 1;
+  min-width: 0;
+}
+.connection-banner strong {
+  font-weight: 600;
+}
+.connection-banner p {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+}
+.connection-banner .connection-error {
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.connection-banner .row {
+  margin-top: 13px;
+}
+
+/* In the corner, above the page and never part of it */
+.update-banner {
+  position: fixed;
+  z-index: 40;
+  right: 20px;
+  bottom: 20px;
+  width: min(380px, calc(100vw - 24px));
+  padding: 9px 10px 9px 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--shadow-2);
+  font-size: 13.5px;
+  animation: toast 0.24s var(--ease);
+}
+.update-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.update-line strong {
+  flex: 1;
+  font-weight: 600;
+}
+.update-banner > p {
+  margin: 2px 26px 4px 0;
+  font-size: 13px;
+}
+.update-banner > .notice {
+  margin: 8px 5px 6px 0;
+}
+.update-banner > details p {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.update-banner > details .row {
+  margin: 10px 0 5px;
+}
+.update-notes {
+  max-height: 240px;
+  margin: 8px 0;
+  overflow: auto;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.update-progress {
+  display: grid;
+  gap: 7px;
+  padding: 5px 5px 7px 0;
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 760px) {
+  .entry {
+    padding: 28px 20px;
+  }
+  .entry-brand .btn-icon {
+    position: static;
+    margin: 0 -4px 0 -8px;
+  }
+  .update-banner {
+    right: 12px;
+    bottom: 72px;
+  }
+}

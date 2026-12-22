@@ -174,7 +174,7 @@ galroon-pair:v1?addr=<host>:<port>&code=<12 hex>&fp=<SPKI SHA-256，base32 無�
 
 ### 4.5 桌面客戶端的傳輸方式（R5）
 
-**採用：本機轉發代理**（2026-10-15 實機驗收後啟用本節原定備案）。IPC 原型的 5 MiB 圖片延遲與記憶體未通過下列門檻；JSON 分頁已通過。原始 IPC 方案保留於下文，實測記錄見 `LAN_PR5_REPORT.md`。
+**採用：本機轉發代理**（2026-10-15 實機驗收後啟用本節原定備案）。IPC 原型的 5 MiB 圖片延遲與記憶體未通過下列門檻；JSON 分頁已通過。原始 IPC 方案保留於下文，實測記錄見 Git 歷史中的 `LAN_PR5_REPORT.md`。
 
 代理只綁定 `127.0.0.1` 的動態埠，每次桌面啟動使用新的隨機密鑰，接受指定桌面 Origin。`core_session` 的遠端 `token` 仍為空；另外回傳 `proxy_url` 與 `proxy_key`。NAS bearer 只留在原生端，轉送仍經 SPKI verifier，固定到選定的連線並核對 library/device。大型圖片分段轉送，套用同一大小上限、60 秒總逾時、8 請求限制與連線取消。代理不持久化密鑰，不接受任意上游或 redirect，不重送寫入。
 

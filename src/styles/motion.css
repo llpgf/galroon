@@ -1,0 +1,94 @@
+/*
+ * Moving between pages (src/ui/motion.ts starts it). The sidebar stays, the page changes under it, and the cover of
+ * the work that was opened or left travels between its two places.
+ */
+::view-transition {
+  background: var(--bg);
+  /* The new page can be used while it is still arriving. */
+  pointer-events: none;
+}
+.app > .side {
+  view-transition-name: side;
+}
+::view-transition-group(side),
+::view-transition-image-pair(side),
+::view-transition-old(side),
+::view-transition-new(side) {
+  animation-duration: 0.01s;
+}
+::view-transition-old(root) {
+  animation: page-out 0.14s ease-in both;
+}
+::view-transition-new(root) {
+  animation: page-in 0.3s 0.05s var(--ease) both;
+}
+:root[data-passage="open"]::view-transition-new(root) {
+  animation-name: page-open;
+}
+:root[data-passage="close"]::view-transition-new(root) {
+  animation-name: page-close;
+}
+:root[data-passage="swap"]::view-transition-old(root),
+:root[data-passage="swap"]::view-transition-new(root) {
+  animation-duration: 0.32s;
+  animation-delay: 0s;
+}
+:root[data-passage="swap"]::view-transition-new(root) {
+  animation-name: fade-in;
+}
+[data-travels] {
+  view-transition-name: cover;
+}
+::view-transition-group(cover) {
+  z-index: 2;
+  animation-duration: 0.42s;
+  animation-timing-function: cubic-bezier(0.3, 0.75, 0.15, 1);
+}
+/* The picture that was pressed is the one that travels; the other takes over once it has arrived. */
+::view-transition-old(cover) {
+  z-index: 1;
+  height: 100%;
+  mix-blend-mode: normal;
+  animation: cover-hand-over 0.42s both;
+}
+::view-transition-new(cover) {
+  height: 100%;
+  mix-blend-mode: normal;
+  animation: none;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes page-open {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+}
+@keyframes page-close {
+  from {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cover-hand-over {
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

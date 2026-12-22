@@ -1,0 +1,197 @@
+// Movement between and inside pages, for someone who has not asked for less of it. The other tests run without.
+import { expect, test, type Page } from '@playwright/test';
+import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+
+let stage: Stage, page: Page, errors: string[];
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
+  stage = await setStage(browser, 'motion');
+});
+test.afterAll(() => stage?.stop());
+test.beforeEach(async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 860 },
+    reducedMotion: 'no-preference',
+  });
+  page = await context.newPage();
+  errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await connect(page, stage.core, 'en');
+});
+test.afterEach(async () => {
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+const go = async (hash: string) => {
+  await page.goto(`${ORIGIN}/${hash}`);
+  await page.getByRole('navigation').first().waitFor();
+};
+const cards = () => page.locator('.work-grid .work-card');
+/** Holds every running animation at one moment, so it can be looked at. */
+const hold = async (ms: number, name: string) => {
+  await page.evaluate(ms => {
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = ms;
+    }
+  }, ms);
+  await page.screenshot({ path: `test-output/ui/motion-${name}.png`, animations: 'allow' });
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) animation.play();
+  });
+};
+const travelling = () =>
+  page.evaluate(() =>
+    document
+      .getAnimations()
+      .some(a => (a.effect as KeyframeEffect | null)?.pseudoElement === '::view-transition-group(cover)'),
+  );
+const still = () =>
+  expect.poll(() => page.evaluate(() => document.documentElement.dataset.passage)).toBeUndefined();
+
+test('a cover travels from its card to the work and back to the same card', async () => {
+  await go('#/library');
+  await expect(cards().first().locator('.cover-frame[data-shape]')).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await page.waitForTimeout(700);
+  const card = cards().nth(15);
+  await card.locator('.work-card-open').click();
+  await expect.poll(travelling, { intervals: [10] }).toBe(true);
+  await hold(150, 'open');
+  await still();
+  await expect(page.locator('.work-info h1')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.goBack();
+  await expect.poll(travelling, { intervals: [10] }).toBe(true);
+  await hold(150, 'back');
+  await still();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(700, -1);
+  // Nothing keeps a name that would tie the next passage to the wrong cover.
+  expect(await page.locator('[data-travels]').count()).toBe(0);
+});
+
+test('the way back ends at the cover that was opened, also when the work is on the page twice', async () => {
+  await go('#/home');
+  await expect(page.locator('.home-row .cover-frame[data-shape]').first()).toBeVisible();
+  const ids = await page
+    .locator('.home-hero-strip [data-cover]')
+    .evaluateAll(all => all.map(cover => cover.getAttribute('data-cover')!));
+  const row = page
+    .locator('.home-row')
+    .filter({ has: page.locator(ids.map(id => `[data-cover="${id}"]`).join()) });
+  await row.first().click();
+  await expect(page.locator('.work-info h1')).toBeVisible();
+  await still();
+  await page.goBack();
+  await expect(page.locator('.home-row [data-travels]')).toHaveCount(1, { timeout: 1000 });
+  await still();
+});
+
+test('going on at once is never held up by a movement', async () => {
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  const menu = page.getByRole('navigation').first();
+  for (const name of ['Statistics', 'Home', 'Settings', 'Collection']) {
+    await menu.getByRole('button', { name }).click({ timeout: 1500 });
+  }
+  await expect(page).toHaveURL(/#\/library/);
+  await expect(cards().first()).toBeVisible();
+  await still();
+});
+
+test('works glide to their new places when the order changes', async () => {
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  await page.waitForTimeout(900);
+  const moving = page.evaluate(
+    () =>
+      new Promise<number>(done => {
+        const until = performance.now() + 4000;
+        const look = () => {
+          const found = document
+            .getAnimations()
+            .filter(a => ((a.effect as KeyframeEffect)?.target as Element)?.matches?.('.work-card')).length;
+          if (found || performance.now() > until) done(found);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  await page.getByRole('radio', { name: /^Completed/ }).click();
+  expect(await moving).toBeGreaterThan(3);
+  await hold(120, 'filter');
+  await expect(cards()).toHaveCount(13);
+});
+
+test('covers lean toward the mouse and lie flat again', async () => {
+  await go('#/library');
+  const art = cards().nth(2).locator('.work-card-art');
+  await expect(art.locator('.cover-frame[data-shape]')).toBeVisible();
+  await page.waitForTimeout(900);
+  const box = (await art.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.85, box.y + box.height * 0.15, { steps: 4 });
+  await expect(art).toHaveAttribute('data-tilt', '');
+  await page.waitForTimeout(350);
+  await page.screenshot({
+    path: 'test-output/ui/motion-tilt.png',
+    clip: { x: box.x - 220, y: box.y - 40, width: 640, height: box.height + 110 },
+  });
+  await page.mouse.move(700, 20);
+  await expect(art).not.toHaveAttribute('data-tilt', '');
+});
+
+test('closed sheets and menus leave nothing behind', async () => {
+  test.setTimeout(20_000);
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  await cards().first().locator('.work-card-art').hover();
+  await cards().first().locator('.work-card-tools button').first().click();
+  await expect(page.locator('.popover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.popover')).toHaveCount(0);
+  await go('#/lists');
+  await page
+    .getByRole('button', { name: /new list/i })
+    .first()
+    .click();
+  await page.getByRole('button', { name: /Manual list/ }).click();
+  await expect(page.locator('dialog.sheet')).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.sheet')).toHaveCount(0);
+  await expect(page.locator('[data-leaving]')).toHaveCount(0);
+});
+
+test('the marker of a choice slides to the next one', async () => {
+  await go('#/home');
+  const nav = page.getByRole('navigation').first();
+  await expect(nav).toHaveAttribute('data-glide', 'on');
+  const y = () => nav.evaluate(node => parseFloat(node.style.getPropertyValue('--glide-y')));
+  const before = await y();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: 'test-output/ui/motion-home.png' });
+  await page.locator('.home-hero-strip button').nth(3).click();
+  await expect.poll(travelling, { intervals: [10] }).toBe(true);
+  await expect(page.locator('.home-hero-cover [data-travels]')).toHaveCount(1);
+  await hold(140, 'hero');
+  await still();
+  await nav.getByRole('button', { name: 'Statistics' }).click();
+  await expect.poll(y).toBeGreaterThan(before);
+});
+
+test('a list can be put in order while its works are still gliding', async () => {
+  await go('#/lists');
+  await page.locator('.list-tile', { hasText: '音樂神作' }).click();
+  const entries = page.locator('.list-entry');
+  await expect(entries).toHaveCount(4);
+  await still();
+  const titles = () => entries.locator('.work-card-open').allInnerTexts();
+  const [a, b, c, d] = await titles();
+  await entries.first().locator('.list-entry-grip').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(titles).toEqual([b, c, a, d]);
+  await page.waitForTimeout(600);
+  await entries.nth(3).locator('.list-entry-grip').dragTo(entries.first());
+  await expect.poll(async () => (await titles())[0]).toBe(d);
+});

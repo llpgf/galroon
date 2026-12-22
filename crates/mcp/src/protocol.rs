@@ -26,20 +26,21 @@ pub async fn handle(tools: &Tools, message: Value) -> Option<Value> {
     let method = message["method"].as_str().unwrap_or("");
     // Notifications (no id) and responses to our own requests never get a reply.
     let id = id?;
-    if message.get("method").is_none() {
-        return None;
-    }
+    message.get("method")?;
     let params = &message["params"];
     Some(match method {
         "initialize" => {
             let requested = params["protocolVersion"].as_str().unwrap_or("");
             let version = VERSIONS.iter().find(|v| **v == requested).copied().unwrap_or(VERSIONS[0]);
-            reply(&id, json!({
-                "protocolVersion": version,
-                "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "galroon", "title": "Galroon", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": INSTRUCTIONS,
-            }))
+            reply(
+                &id,
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {"listChanged": false}},
+                    "serverInfo": {"name": "galroon", "title": "Galroon", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": INSTRUCTIONS,
+                }),
+            )
         }
         "ping" => reply(&id, json!({})),
         "tools/list" => reply(&id, json!({"tools": crate::tools::definitions()})),
@@ -50,7 +51,8 @@ pub async fn handle(tools: &Tools, message: Value) -> Option<Value> {
             if !crate::tools::exists(name) {
                 return Some(failure(&id, -32602, &format!("Unknown tool: {name}")));
             }
-            let arguments = if params["arguments"].is_null() { json!({}) } else { params["arguments"].clone() };
+            let arguments =
+                if params["arguments"].is_null() { json!({}) } else { params["arguments"].clone() };
             // Tool failures are results, so the model can read them and recover.
             let (text, is_error) = match tools.call(name, &arguments).await {
                 Ok(value) => (crate::tools::render(&value), false),
@@ -62,7 +64,11 @@ pub async fn handle(tools: &Tools, message: Value) -> Option<Value> {
     })
 }
 
-pub async fn serve<In: AsyncBufRead + Unpin, Out: AsyncWrite + Unpin>(tools: Tools, input: In, mut output: Out) -> std::io::Result<()> {
+pub async fn serve<In: AsyncBufRead + Unpin, Out: AsyncWrite + Unpin>(
+    tools: Tools,
+    input: In,
+    mut output: Out,
+) -> std::io::Result<()> {
     let mut lines = input.lines();
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {

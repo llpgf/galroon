@@ -1,0 +1,250 @@
+// The monthly batch: match what arrived, file it, take it back, and set duplicates aside. Real files on disk.
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+
+const OUT = process.env.GALROON_UI_OUT || 'test-output/ui';
+const HOME = '/tmp/galroon-ui/organize';
+const FILED = join(HOME, 'Filed'),
+  ASIDE = join(HOME, 'Aside');
+let stage: Stage, page: Page, errors: string[];
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(180_000);
+  rmSync(HOME, { recursive: true, force: true });
+  stage = await setStage(browser, 'organize');
+  // Automatic matching starts with the first visit and would change the list while it is being worked through.
+  await stage.core.api('/matching/start', {});
+  // Saving artwork runs alongside anything; every other task holds file moves back.
+  const working = async () =>
+    (await stage.core.api<{ items: { kind: string; state: string }[] }>('/jobs?paged=true')).items.filter(
+      job => job.kind !== 'artwork' && ['queued', 'running'].includes(job.state),
+    ).length;
+  await expect.poll(working, { timeout: 90_000 }).toBe(0);
+  mkdirSync(FILED, { recursive: true });
+  mkdirSync(ASIDE, { recursive: true });
+  mkdirSync(OUT, { recursive: true });
+});
+test.afterAll(() => stage?.stop());
+test.beforeEach(async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 1600, height: 900 },
+    reducedMotion: 'reduce',
+    colorScheme: 'dark',
+  });
+  page = await context.newPage();
+  errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await connect(page, stage.core, 'zh-TW');
+  // The system folder dialog always answers with the same folder.
+  await page.addInitScript(folder => {
+    const tauri = (window as any).__TAURI_INTERNALS__,
+      invoke = tauri.invoke;
+    tauri.invoke = (command: string, args: unknown) =>
+      command === 'plugin:dialog|open' ? Promise.resolve(folder) : invoke(command, args);
+  }, ASIDE);
+});
+test.afterEach(async () => {
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+/** Core paces its questions to VNDB, so an answer can take a few seconds. */
+const ANSWER = { timeout: 20_000 };
+/** A move waits for running tasks. */
+const MOVED = { timeout: 25_000 };
+const go = async (hash: string) => {
+  await page.goto(`${ORIGIN}/${hash}`);
+  await page.getByRole('navigation').first().waitFor();
+};
+const shot = async (name: string) => {
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82 });
+};
+const tab = (name: string) => page.getByRole('tab', { name: new RegExp('^' + name) });
+type Part = {
+  id: string;
+  path: string;
+  revision: number;
+  work_id: string | null;
+  bindings: { role: string }[];
+};
+const part = async (name: string) =>
+  (await stage.core.api<Part[]>('/resources')).find(r => r.path.endsWith(name))!;
+const saves = (work: string) =>
+  page.locator('.file-group', { hasText: work }).locator('.file-row', { hasText: 'セーブ' });
+
+test('leads from the home page to the stage that is waiting', async () => {
+  await go('#/');
+  const strip = page.getByRole('navigation', { name: '待處理' });
+  await strip.locator('[data-step="file"]').click();
+  await expect(tab('待歸檔')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.file-group').first()).toBeVisible();
+  await page.goBack();
+  await strip.locator('[data-step="match"]').click();
+  await expect(tab('待配對')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.inbox-list button').first()).toBeVisible();
+});
+
+test('works through unmatched folders with the keyboard, and takes one back', async () => {
+  await go('#/organize');
+  const items = page.locator('.inbox-list button');
+  await expect(items.first()).toBeVisible();
+  const count = await items.count();
+  expect(count).toBe(7);
+  await items.filter({ hasText: '硝子の街' }).click();
+  await expect(page.locator('.finder-best h3')).toHaveText('硝子の街のソナタ', ANSWER);
+  // Only part of the title matches, so nothing is accepted until a person says so.
+  await expect(page.locator('.finder-best .btn-primary')).toHaveCount(0);
+  await page.getByRole('searchbox', { name: '標題或原文名稱' }).fill('硝子の街のソナタ');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.finder-best .btn-primary')).toBeVisible(ANSWER);
+  await page.locator('.match-panel h2').focus();
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.match-trail')).toContainText('硝子の街のソナタ');
+  await expect(items).toHaveCount(count - 1);
+  await expect.poll(async () => (await part('硝子の街 初回限定版')).work_id).toBeTruthy();
+  // Focus moved to the next one, so the work can go on from the keyboard.
+  await expect(page.locator('.match-panel h2')).toBeFocused();
+  const second = await page.locator('.match-panel h2').textContent();
+  await page.keyboard.press('l');
+  await expect(items.last()).toContainText(second!);
+  await page.locator('.match-trail').getByRole('button', { name: '復原' }).click();
+  await expect(items).toHaveCount(count);
+  expect((await part('硝子の街 初回限定版')).work_id).toBeNull();
+});
+
+test('files parts under their work, shows where, and puts them back', async () => {
+  await go('#/organize');
+  await tab('待歸檔').click();
+  const groups = page.locator('.file-group');
+  await expect(groups.first()).toBeVisible();
+  const row = saves('夏空のアステリズム');
+  await expect(row.locator('.file-target')).toContainText('Save data');
+  await expect(row.locator('.file-target')).not.toContainText('[');
+  // Everything is chosen to begin with. Keep two save files only.
+  await page.getByRole('checkbox', { name: '全部選取' }).click();
+  await row.getByRole('checkbox').check();
+  await saves('ノクターン・レゾナンス').getByRole('checkbox').check();
+  const start = page.locator('.file-dock .btn-primary');
+  await expect(start).toHaveText('歸檔 2 項');
+  await expect(start).toBeDisabled();
+  await page.locator('.file-destination input').fill(FILED);
+  await shot('organize-file-chosen-dark');
+  await start.click();
+  await expect(page.locator('.file-report')).toContainText('已歸檔 2 項', MOVED);
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('.file-into')).toContainText('Filed');
+  await shot('organize-filed-dark');
+  const moved = await part('全CGセーブデータ.zip');
+  expect(moved).toBeTruthy();
+  await tab('全部檔案').click();
+  await expect(page.locator('.all-list li[data-state="filed"]').first()).toBeVisible();
+  await tab('待歸檔').click();
+  await page.getByRole('button', { name: /復原上一批/ }).click();
+  await expect(page.locator('.file-report')).toContainText('移回原處', MOVED);
+  await expect(row).toHaveCount(1);
+  expect(existsSync(join(HOME, 'NAS/Galgame/夏空のアステリズム 全CGセーブデータ.zip'))).toBe(true);
+});
+
+test('changes what a part is from the list, and its folder follows', async () => {
+  await go('#/organize');
+  await tab('待歸檔').click();
+  const row = page.locator('.file-row', { hasText: '夏空のアステリズム 店舗特典' });
+  await expect(row.locator('.file-target')).toContainText('Extras');
+  await row.getByRole('combobox').selectOption({ label: '廣播劇／語音特典' });
+  await expect(row.locator('.file-target')).toContainText('Drama');
+  await expect.poll(async () => (await part('夏空のアステリズム 店舗特典')).bindings[0].role).toBe('drama');
+  await row.getByRole('combobox').selectOption({ label: '特典' });
+  await expect(row.locator('.file-target')).toContainText('Extras');
+});
+
+test('suggests the clearer type of a part that was matched by hand', async () => {
+  await go('#/organize');
+  await tab('待配對').click();
+  await page.locator('.inbox-list button', { hasText: 'コトリの森 全CG' }).click();
+  await page.getByRole('searchbox', { name: '標題或原文名稱' }).fill('コトリの森の魔女');
+  await page.keyboard.press('Enter');
+  await page.locator('.finder-best .btn-primary').click();
+  await expect(page.locator('.match-trail')).toContainText('コトリの森の魔女');
+  await tab('待歸檔').click();
+  const row = page.locator('.file-row', { hasText: 'コトリの森 全CG' });
+  await row.scrollIntoViewIfNeeded();
+  await expect(row.getByRole('button', { name: '改為存檔' })).toBeVisible();
+  await shot('organize-file-kind-dark');
+  await row.getByRole('button', { name: '改為存檔' }).click();
+  await expect(row.locator('.file-target')).toContainText('Save data');
+  await expect(row.locator('.file-tip')).toHaveCount(0);
+});
+
+test('reviews, approves and carries out a single move, then its undo', async () => {
+  await go('#/organize');
+  await tab('待歸檔').click();
+  const row = saves('夏空のアステリズム');
+  await row.getByRole('button', { name: /更多動作/ }).click();
+  await row.getByRole('button', { name: /只檢查並移動/ }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet).toContainText('檢查這次移動', MOVED);
+  await expect(sheet.locator('.plan-route')).toContainText('Save data');
+  await shot('organize-plan-dark');
+  await expect(sheet.getByRole('button', { name: /現在移動/ })).toHaveCount(0);
+  await sheet.getByRole('button', { name: '核准' }).click(MOVED);
+  await sheet.getByRole('button', { name: /現在移動 1 個檔案/ }).click();
+  await expect(sheet.locator('.plan-state')).toHaveText('已完成', MOVED);
+  await sheet.getByRole('button', { name: /復原這次移動/ }).click();
+  await expect(sheet).toContainText('檢查復原', MOVED);
+  await sheet.getByRole('button', { name: '核准' }).click(MOVED);
+  await sheet.getByRole('button', { name: /現在移動/ }).click(MOVED);
+  await expect(sheet.locator('.plan-state')).toHaveText('已完成', MOVED);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+});
+
+test('finds copies, sets one aside and restores it', async () => {
+  test.setTimeout(90_000);
+  await go('#/quarantine');
+  await shot('quarantine-empty-dark');
+  await page.getByRole('button', { name: '開始尋找' }).click();
+  const groups = page.locator('.copy-group');
+  await expect(groups.first()).toBeVisible({ timeout: 60_000 });
+  await shot('quarantine-found-dark');
+  const spare = groups.first().locator('li:not([data-keep])').first();
+  const name = (await spare.locator('strong').textContent())!;
+  await spare.getByRole('button', { name: '隔離' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: '核准' }).click(MOVED);
+  await sheet.getByRole('button', { name: /現在移動/ }).click(MOVED);
+  await expect(sheet.locator('.plan-state')).toHaveText('已完成', MOVED);
+  await page.keyboard.press('Escape');
+  const aside = page.getByRole('region', { name: '已隔離的檔案' }).locator('li', { hasText: name });
+  await expect(aside).toHaveCount(1);
+  await shot('quarantine-aside-dark');
+  await aside.getByRole('button', { name: '還原' }).click();
+  await sheet.getByRole('button', { name: '核准' }).click(MOVED);
+  await sheet.getByRole('button', { name: /現在移動/ }).click(MOVED);
+  await expect(sheet.locator('.plan-state')).toHaveText('已完成', MOVED);
+  await page.keyboard.press('Escape');
+  await expect(aside.getByRole('button', { name: '還原' })).toHaveCount(0);
+});
+
+test("shows an assistant's proposal first and applies it only when accepted", async () => {
+  const resource = await part('冬物語セット');
+  await stage.core.api(`/resources/${resource.id}/suggestions`, {
+    revision: resource.revision,
+    works: ['v900033'],
+    query: '冬の終わりのシンフォニア',
+    rationale: '資料夾裡的說明檔提到了這部作品的名稱。',
+  });
+  await go('#/organize');
+  await tab('待配對').click();
+  await page.locator('.inbox-list button', { hasText: '冬物語セット' }).click();
+  const proposal = page.getByRole('region', { name: 'AI 建議' });
+  await expect(proposal).toContainText('v900033');
+  await expect(proposal.getByText('說明檔')).toBeHidden();
+  expect((await part('冬物語セット')).work_id).toBeNull();
+  await shot('organize-assistant-dark');
+  await proposal.getByRole('button', { name: '採用' }).click();
+  await expect(page.locator('.inbox-list button', { hasText: '冬物語セット' })).toHaveCount(0);
+  await expect.poll(async () => (await part('冬物語セット')).work_id).toBeTruthy();
+});

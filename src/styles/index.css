@@ -1,0 +1,17 @@
+/* Layers from weakest to strongest: elements, shared components, the shell, then each area's own screens. */
+@layer base, ui, app, features;
+@import "./tokens.css";
+@import "./base.css" layer(base);
+@import "./motion.css" layer(base);
+@import "./ui.css" layer(ui);
+@import "./shell.css" layer(app);
+@import "./home.css" layer(features);
+@import "./library.css" layer(features);
+@import "./work.css" layer(features);
+@import "./lists.css" layer(features);
+@import "./stats.css" layer(features);
+@import "./settings.css" layer(features);
+@import "./entry.css" layer(features);
+@import "./work-sections.css" layer(features);
+@import "./activity.css" layer(features);
+@import "./organize.css" layer(features);

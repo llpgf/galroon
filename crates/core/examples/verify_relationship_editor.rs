@@ -1,16 +1,60 @@
 //! Generated-only HTTP acceptance for the exact relationship editor.
-use galroon_core::local_core::{self,Session};
-use serde_json::{json,Value};use std::{fs,path::PathBuf,time::Duration};
-fn client()->reqwest::Client{reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(20)).build().unwrap()}
-async fn call(s:&Session,path:&str,body:Option<Value>)->Value{let req=if let Some(body)=body{client().post(format!("{}/api{path}",s.url)).json(&body)}else{client().get(format!("{}/api{path}",s.url))};let response=req.bearer_auth(&s.token).send().await.unwrap();let status=response.status();let text=response.text().await.unwrap();assert!(status.is_success(),"{path}: {status}: {text}");serde_json::from_str(&text).unwrap()}
-async fn save(s:&Session,edit:&Value)->Value{let p=call(s,"/vns/v1/relationship-corrections/preview",Some(json!({"edit":edit,"spoilers":true}))).await;let body=json!({"edit":edit,"spoilers":true,"preview_digest":p["preview_digest"]});call(s,"/vns/v1/relationship-corrections",Some(body.clone())).await;body}
-#[tokio::main]async fn main(){
- let args:Vec<_>=std::env::args().collect();let output=PathBuf::from(&args[1]);let exe=PathBuf::from(&args[2]).canonicalize().unwrap();assert!(!output.exists());fs::create_dir_all(&output).unwrap();let output=output.canonicalize().unwrap();let state=output.join("state");fs::create_dir(&state).unwrap();
- let raw=json!({"vn":{"id":"v1","title":"Generated exact editor work","developers":[],"staff":[{"id":"s1","aid":1,"role":"scenario","name":"First source alias"},{"id":"s1","aid":2,"role":"scenario","name":"Second source alias"},{"id":"s1","aid":1,"role":"music","name":"Other source role"}],"va":[],"relations":[]},"characters":[],"more":false,"fetched_at":galroon_core::db::now()});
- {let db=galroon_core::db::open(&state.join("library.sqlite")).unwrap();galroon_core::access::setup(&db,"Generated-editor-acceptance-729!",false).unwrap();let c=db.lock().unwrap();c.execute("INSERT INTO settings(key,value) VALUES('exploration.v4.work.v1.1',?1)",[raw.to_string()]).unwrap();
- for(id,kind,name,aliases)in [("s2","person","Canonical person",json!([{"aid":9,"name":"Actual alias"}])),("c2","character","Generated character",Value::Null),("p2","company","Generated studio",Value::Null),("v2","work","Generated related work",Value::Null)]{c.execute("INSERT INTO settings(key,value) VALUES(?1,?2)",rusqlite::params![format!("relationship.candidate.{id}"),json!({"id":id,"kind":kind,"name":name,"aliases":aliases,"fetched_at":galroon_core::db::now()}).to_string()]).unwrap();}}
- let first=local_core::connect_or_start(state.clone(),exe.clone()).await.unwrap();let rs=state.clone();let re=exe.clone();let out=output.clone();
- let result=tokio::spawn(async move{
+use galroon_core::local_core::{self, Session};
+use serde_json::{json, Value};
+use std::{fs, path::PathBuf, time::Duration};
+fn client() -> reqwest::Client {
+    reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(20)).build().unwrap()
+}
+async fn call(s: &Session, path: &str, body: Option<Value>) -> Value {
+    let req = if let Some(body) = body {
+        client().post(format!("{}/api{path}", s.url)).json(&body)
+    } else {
+        client().get(format!("{}/api{path}", s.url))
+    };
+    let response = req.bearer_auth(&s.token).send().await.unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert!(status.is_success(), "{path}: {status}: {text}");
+    serde_json::from_str(&text).unwrap()
+}
+async fn save(s: &Session, edit: &Value) -> Value {
+    let p =
+        call(s, "/vns/v1/relationship-corrections/preview", Some(json!({"edit":edit,"spoilers":true}))).await;
+    let body = json!({"edit":edit,"spoilers":true,"preview_digest":p["preview_digest"]});
+    call(s, "/vns/v1/relationship-corrections", Some(body.clone())).await;
+    body
+}
+#[tokio::main]
+async fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let output = PathBuf::from(&args[1]);
+    let exe = PathBuf::from(&args[2]).canonicalize().unwrap();
+    assert!(!output.exists());
+    fs::create_dir_all(&output).unwrap();
+    let output = output.canonicalize().unwrap();
+    let state = output.join("state");
+    fs::create_dir(&state).unwrap();
+    let raw = json!({"vn":{"id":"v1","title":"Generated exact editor work","developers":[],"staff":[{"id":"s1","aid":1,"role":"scenario","name":"First source alias"},{"id":"s1","aid":2,"role":"scenario","name":"Second source alias"},{"id":"s1","aid":1,"role":"music","name":"Other source role"}],"va":[],"relations":[]},"characters":[],"more":false,"fetched_at":galroon_core::db::now()});
+    {
+        let db = galroon_core::db::open(&state.join("library.sqlite")).unwrap();
+        galroon_core::access::setup(&db, "Generated-editor-acceptance-729!", false).unwrap();
+        let c = db.lock().unwrap();
+        c.execute("INSERT INTO settings(key,value) VALUES('exploration.v4.work.v1.1',?1)", [raw.to_string()])
+            .unwrap();
+        for (id, kind, name, aliases) in [
+            ("s2", "person", "Canonical person", json!([{"aid":9,"name":"Actual alias"}])),
+            ("c2", "character", "Generated character", Value::Null),
+            ("p2", "company", "Generated studio", Value::Null),
+            ("v2", "work", "Generated related work", Value::Null),
+        ] {
+            c.execute("INSERT INTO settings(key,value) VALUES(?1,?2)",rusqlite::params![format!("relationship.candidate.{id}"),json!({"id":id,"kind":kind,"name":name,"aliases":aliases,"fetched_at":galroon_core::db::now()}).to_string()]).unwrap();
+        }
+    }
+    let first = local_core::connect_or_start(state.clone(), exe.clone()).await.unwrap();
+    let rs = state.clone();
+    let re = exe.clone();
+    let out = output.clone();
+    let result=tokio::spawn(async move{
   assert_eq!(call(&first,"/relationship-candidates/s2",None).await["aliases"][0]["aid"],9);
   let source=json!({"kind":"staff","id":"s1","aid":1,"role":"scenario","note":""});
   let correction=json!({"id":"staff-rebind","replaces":source,"link":{"key":{"kind":"staff","id":"s2","aid":9,"role":"scenario","note":""},"name":"Actual alias","character_name":null,"spoiler":0}});
@@ -48,5 +92,10 @@ async fn save(s:&Session,edit:&Value)->Value{let p=call(s,"/vns/v1/relationship-
   local_core::request(&restored_state,&re,"stop").await.unwrap();
   json!({"offline_history_restore_through_http":true,"separate_core_http":true,"candidate_actual_alias":true,"add_rebind_hide_undo":true,"other_alias_and_role_preserved":true,"spoiler_forward_reverse":true,"preview_broad_conflict":true,"receipt_replay_after_restart_and_later_edits":true,"web_private_routes_403":true,"raw_cache_unchanged":true,"backup_restore_history_receipts":true,"source_files":0,"collection_works":0,"schema":galroon_core::db::SCHEMA_VERSION})
  }).await;
- let _=local_core::request(&state,&exe,"stop").await;let _=local_core::request(&output.join("restored"),&exe,"stop").await;let mut report=result.expect("Validation failed; stop attempted");report["core_sha256"]=json!(galroon_core::plans::hash(&exe).unwrap().1);fs::write(output.join("report.json"),serde_json::to_vec_pretty(&report).unwrap()).unwrap();println!("{report}");
+    let _ = local_core::request(&state, &exe, "stop").await;
+    let _ = local_core::request(&output.join("restored"), &exe, "stop").await;
+    let mut report = result.expect("Validation failed; stop attempted");
+    report["core_sha256"] = json!(galroon_core::plans::hash(&exe).unwrap().1);
+    fs::write(output.join("report.json"), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    println!("{report}");
 }

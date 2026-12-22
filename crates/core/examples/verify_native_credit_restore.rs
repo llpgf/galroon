@@ -1,18 +1,52 @@
 //! Restore an already native-saved generated credit without repeating editor writes.
-use galroon_core::{backup, local_core::{self, Session}, plans};
+use galroon_core::{
+    backup,
+    local_core::{self, Session},
+    plans,
+};
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 fn snapshot(path: &Path) -> BTreeMap<String, Vec<String>> {
     let c = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     assert_eq!(c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
-    assert_eq!(c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get::<_, i64>(0)).unwrap(),
+        0
+    );
     let mut result = BTreeMap::new();
-    for table in ["works", "releases", "work_releases", "work_preferences", "relation_corrections", "relation_correction_history", "relation_correction_requests", "relation_correction_targets", "relation_overrides", "relation_override_history", "relation_override_requests"] {
+    for table in [
+        "works",
+        "releases",
+        "work_releases",
+        "work_preferences",
+        "relation_corrections",
+        "relation_correction_history",
+        "relation_correction_requests",
+        "relation_correction_targets",
+        "relation_overrides",
+        "relation_override_history",
+        "relation_override_requests",
+    ] {
         let mut q = c.prepare(&format!("SELECT * FROM {table}")).unwrap();
         let columns = q.column_count();
-        let mut rows = q.query_map([], |r| Ok((0..columns).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join("\n"))).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
-        rows.sort(); result.insert(table.into(), rows);
+        let mut rows = q
+            .query_map([], |r| {
+                Ok((0..columns)
+                    .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
+                    .collect::<Vec<_>>()
+                    .join("\n"))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        rows.sort();
+        result.insert(table.into(), rows);
     }
     result
 }
@@ -38,10 +72,15 @@ async fn main() {
     let exe = PathBuf::from(&args[2]).canonicalize().unwrap();
     let output = PathBuf::from(&args[3]);
     let allowed = PathBuf::from("test-output/mvp-goal").canonicalize().unwrap();
-    assert!(state.starts_with(&allowed) && output.parent().unwrap().canonicalize().unwrap().starts_with(&allowed));
-    assert!(!output.exists()); fs::create_dir(&output).unwrap();
-    let output = output.canonicalize().unwrap(); let restored = output.join("restored");
-    let backups = output.join("backups"); fs::create_dir(&backups).unwrap();
+    assert!(
+        state.starts_with(&allowed) && output.parent().unwrap().canonicalize().unwrap().starts_with(&allowed)
+    );
+    assert!(!output.exists());
+    fs::create_dir(&output).unwrap();
+    let output = output.canonicalize().unwrap();
+    let restored = output.join("restored");
+    let backups = output.join("backups");
+    fs::create_dir(&backups).unwrap();
     let first = local_core::connect_or_start(state.clone(), exe.clone()).await.unwrap();
     let (s, e, r, o) = (state.clone(), exe.clone(), restored.clone(), output.clone());
     let outcome = tokio::spawn(async move {

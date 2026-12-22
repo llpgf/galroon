@@ -26,7 +26,11 @@ impl Tools {
     }
 
     pub fn fixed(core: Core) -> Self {
-        Self { options: config::Options::default(), fixed: true, core: tokio::sync::Mutex::new(Some(Arc::new(core))) }
+        Self {
+            options: config::Options::default(),
+            fixed: true,
+            core: tokio::sync::Mutex::new(Some(Arc::new(core))),
+        }
     }
 
     async fn core(&self) -> R<Arc<Core>> {
@@ -66,7 +70,14 @@ impl Tools {
     }
 }
 
-fn tool(name: &str, title: &str, description: &str, read_only: bool, properties: Value, required: &[&str]) -> Value {
+fn tool(
+    name: &str,
+    title: &str,
+    description: &str,
+    read_only: bool,
+    properties: Value,
+    required: &[&str],
+) -> Value {
     json!({
         "name": name,
         "title": title,
@@ -155,7 +166,10 @@ pub fn definitions() -> Vec<Value> {
 /// second plan: reuse a ready organize plan that covers exactly this resource's files under `destination`.
 async fn ready_plan(core: &Core, resource: &str, destination: &str) -> R<Option<Value>> {
     let plans = core.get("/plans", &[]).await?;
-    let candidates: Vec<&Value> = plans.as_array().map(|a| a.iter().filter(|p| p["kind"] == "organize" && p["state"] == "ready").collect()).unwrap_or_default();
+    let candidates: Vec<&Value> = plans
+        .as_array()
+        .map(|a| a.iter().filter(|p| p["kind"] == "organize" && p["state"] == "ready").collect())
+        .unwrap_or_default();
     if candidates.is_empty() {
         return Ok(None);
     }
@@ -164,19 +178,31 @@ async fn ready_plan(core: &Core, resource: &str, destination: &str) -> R<Option<
     for _ in 0..100 {
         let query: Vec<(&str, String)> = cursor.iter().map(|c| ("before", c.clone())).collect();
         let page = core.get(&format!("/resources/{resource}/members/page"), &query).await?;
-        files.extend(page["items"].as_array().into_iter().flatten().filter_map(|f| f["id"].as_str().map(str::to_owned)));
+        files.extend(
+            page["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f["id"].as_str().map(str::to_owned)),
+        );
         match page["next"].as_str() {
             Some(next) => cursor = Some(next.to_owned()),
             None => break,
         }
     }
     let root = std::path::Path::new(destination);
-    Ok(candidates.into_iter().find(|plan| {
-        let items = plan["items"].as_array().map(Vec::as_slice).unwrap_or_default();
-        !items.is_empty()
-            && items.len() == files.len()
-            && items.iter().all(|i| i["file_id"].as_str().is_some_and(|id| files.contains(id)) && i["target"].as_str().is_some_and(|t| std::path::Path::new(t).starts_with(root)))
-    }).cloned())
+    Ok(candidates
+        .into_iter()
+        .find(|plan| {
+            let items = plan["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+            !items.is_empty()
+                && items.len() == files.len()
+                && items.iter().all(|i| {
+                    i["file_id"].as_str().is_some_and(|id| files.contains(id))
+                        && i["target"].as_str().is_some_and(|t| std::path::Path::new(t).starts_with(root))
+                })
+        })
+        .cloned())
 }
 
 pub fn exists(name: &str) -> bool {
@@ -196,14 +222,20 @@ fn need_i64(args: &Value, key: &str) -> R<i64> {
 }
 
 fn segment(id: &str) -> R<&str> {
-    if id.is_empty() || id.len() > 128 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b':') {
+    if id.is_empty()
+        || id.len() > 128
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b':')
+    {
         return Err(format!("Invalid id: {id}"));
     }
     Ok(id)
 }
 
 fn strings(args: &Value, key: &str) -> Vec<String> {
-    args[key].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(str::to_owned).collect()).unwrap_or_default()
+    args[key]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str()).map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 fn pick(v: &Value, keys: &[&str]) -> Value {
@@ -238,13 +270,32 @@ fn bounded(v: &Value) -> Value {
             }
             Value::Array(out)
         }
-        Value::Object(map) => Value::Object(map.iter().filter(|(k, _)| k.as_str() != "cover" && k.as_str() != "source_json").map(|(k, v)| (k.clone(), bounded(v))).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(k, _)| k.as_str() != "cover" && k.as_str() != "source_json")
+                .map(|(k, v)| (k.clone(), bounded(v)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
 
 fn work(v: &Value) -> Value {
-    let mut out = pick(v, &["id", "title", "original_title", "vndb_id", "developer", "released", "status", "favorite", "resources", "revision"]);
+    let mut out = pick(
+        v,
+        &[
+            "id",
+            "title",
+            "original_title",
+            "vndb_id",
+            "developer",
+            "released",
+            "status",
+            "favorite",
+            "resources",
+            "revision",
+        ],
+    );
     out["tags"] = names(&v["tags"], 12);
     if let Some(notes) = v["notes"].as_str().filter(|s| !s.is_empty()) {
         out["notes"] = json!(clip(notes, 200));
@@ -253,8 +304,27 @@ fn work(v: &Value) -> Value {
 }
 
 fn resource(v: &Value) -> Value {
-    let mut out = pick(v, &["id", "title", "path", "kind", "files", "bytes", "missing", "work_id", "primary_work_title", "release", "root_id", "revision", "auto_match_reason"]);
-    if !v["suggestion"].is_null() { out["suggestion"] = bounded(&v["suggestion"]); }
+    let mut out = pick(
+        v,
+        &[
+            "id",
+            "title",
+            "path",
+            "kind",
+            "files",
+            "bytes",
+            "missing",
+            "work_id",
+            "primary_work_title",
+            "release",
+            "root_id",
+            "revision",
+            "auto_match_reason",
+        ],
+    );
+    if !v["suggestion"].is_null() {
+        out["suggestion"] = bounded(&v["suggestion"]);
+    }
     if v["bindings"].as_array().is_some_and(|b| b.len() > 1) {
         out["bindings"] = bounded(&v["bindings"]);
     }
@@ -263,7 +333,10 @@ fn resource(v: &Value) -> Value {
 
 fn candidate(v: &Value) -> Value {
     let mut out = pick(v, &["id", "title", "alttitle", "released", "match"]);
-    out["developers"] = json!(v["developers"].as_array().map(|d| d.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>()).unwrap_or_default());
+    out["developers"] = json!(v["developers"]
+        .as_array()
+        .map(|d| d.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>())
+        .unwrap_or_default());
     out["tags"] = names(&v["tags"], 8);
     if let Some(d) = v["description"].as_str() {
         out["description"] = json!(clip(d, 240));
@@ -284,13 +357,21 @@ pub fn render(v: &Value) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}\n[Truncated: response exceeded {MAX_OUTPUT} bytes. Narrow the query or use paging.]", &text[..end])
+    format!(
+        "{}\n[Truncated: response exceeded {MAX_OUTPUT} bytes. Narrow the query or use paging.]",
+        &text[..end]
+    )
 }
 
 async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
     match name {
         "galroon_overview" => {
-            let (context, dashboard, me, issues) = tokio::try_join!(core.get("/context", &[]), core.get("/dashboard", &[]), core.get("/access/me", &[]), core.get("/issues", &[]))?;
+            let (context, dashboard, me, issues) = tokio::try_join!(
+                core.get("/context", &[]),
+                core.get("/dashboard", &[]),
+                core.get("/access/me", &[]),
+                core.get("/issues", &[])
+            )?;
             Ok(json!({
                 "collection": pick(&context["library"], &["id", "name"]),
                 "core_version": context["core"]["version"],
@@ -304,13 +385,23 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
         "search_collection" => {
             let mut tags: Vec<String> = Vec::new();
             for tag in strings(args, "tags").iter().chain(strings(args, "exclude_tags").iter()) {
-                let key = if tag.starts_with("custom:") { tag.clone() } else { format!("value:{}", normalized(tag)) };
+                let key = if tag.starts_with("custom:") {
+                    tag.clone()
+                } else {
+                    format!("value:{}", normalized(tag))
+                };
                 if !tags.contains(&key) {
                     tags.push(key);
                 }
             }
-            let excluded: Vec<String> = strings(args, "exclude_tags").iter().map(|t| if t.starts_with("custom:") { t.clone() } else { format!("value:{}", normalized(t)) }).collect();
-            let value = |key: &str| opt(args, key).map(|v| format!("value:{}", normalized(v))).unwrap_or_default();
+            let excluded: Vec<String> = strings(args, "exclude_tags")
+                .iter()
+                .map(
+                    |t| if t.starts_with("custom:") { t.clone() } else { format!("value:{}", normalized(t)) },
+                )
+                .collect();
+            let value =
+                |key: &str| opt(args, key).map(|v| format!("value:{}", normalized(v))).unwrap_or_default();
             let query = json!({
                 "query": opt(args, "query").unwrap_or(""),
                 "status": opt(args, "status").unwrap_or("all"),
@@ -322,23 +413,30 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 params.push(("before", cursor.to_owned()));
             }
             let page = core.get("/collection", &params).await?;
-            Ok(json!({"total": page["total"], "matching": page["filtered"], "status_counts": page["status_counts"], "items": items(&page["items"], work), "next": page["next"]}))
+            Ok(
+                json!({"total": page["total"], "matching": page["filtered"], "status_counts": page["status_counts"], "items": items(&page["items"], work), "next": page["next"]}),
+            )
         }
         "get_work" => {
             let id = segment(need(args, "work_id")?)?;
             let (detail_path, assets_path) = (format!("/works/{id}"), format!("/works/{id}/assets"));
-            let (detail, assets) = tokio::try_join!(core.get(&detail_path, &[]), core.get(&assets_path, &[]))?;
+            let (detail, assets) =
+                tokio::try_join!(core.get(&detail_path, &[]), core.get(&assets_path, &[]))?;
             Ok(json!({"work": bounded(&detail), "assets": bounded(&assets)}))
         }
         "list_resources" => {
             let mut params = Vec::new();
-            for (arg, key) in [("status", "status"), ("query", "query"), ("root_id", "root_id"), ("cursor", "before")] {
+            for (arg, key) in
+                [("status", "status"), ("query", "query"), ("root_id", "root_id"), ("cursor", "before")]
+            {
                 if let Some(v) = opt(args, arg) {
                     params.push((key, v.to_owned()));
                 }
             }
             let page = core.get("/resources/page", &params).await?;
-            Ok(json!({"total": page["total"], "items": items(&page["items"], resource), "next": page["next"]}))
+            Ok(
+                json!({"total": page["total"], "items": items(&page["items"], resource), "next": page["next"]}),
+            )
         }
         "list_resource_files" => {
             let id = segment(need(args, "resource_id")?)?;
@@ -350,7 +448,9 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
             }
             let page = core.get(&format!("/resources/{id}/members/page"), &params).await?;
             let file = |v: &Value| pick(v, &["relative", "size", "availability"]);
-            Ok(json!({"total": page["total"], "items": bounded(&json!(page["items"].as_array().map(|a| a.iter().map(file).collect::<Vec<_>>()).unwrap_or_default())), "next": page["next"]}))
+            Ok(
+                json!({"total": page["total"], "items": bounded(&json!(page["items"].as_array().map(|a| a.iter().map(file).collect::<Vec<_>>()).unwrap_or_default())), "next": page["next"]}),
+            )
         }
         "list_issues" => {
             let mut params = vec![("state", opt(args, "state").unwrap_or("open").to_owned())];
@@ -358,11 +458,37 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 params.push(("before", before.to_string()));
             }
             let page = core.get("/issues", &params).await?;
-            Ok(json!({"items": items(&page["items"], |i| pick(i, &["id", "category", "kind", "title", "path", "reason", "source", "resource_id", "state", "revision"])), "next": page["next"]}))
+            Ok(
+                json!({"items": items(&page["items"], |i| pick(i, &["id", "category", "kind", "title", "path", "reason", "source", "resource_id", "state", "revision"])), "next": page["next"]}),
+            )
         }
         "list_jobs" => {
             let jobs = core.get("/jobs", &[]).await?;
-            let recent: Vec<Value> = jobs.as_array().map(|a| a.iter().take(20).map(|j| pick(j, &["id", "kind", "state", "message", "processed", "discovered", "errors", "summary", "created", "updated"])).collect()).unwrap_or_default();
+            let recent: Vec<Value> = jobs
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .take(20)
+                        .map(|j| {
+                            pick(
+                                j,
+                                &[
+                                    "id",
+                                    "kind",
+                                    "state",
+                                    "message",
+                                    "processed",
+                                    "discovered",
+                                    "errors",
+                                    "summary",
+                                    "created",
+                                    "updated",
+                                ],
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             Ok(json!({"jobs": recent}))
         }
         "search_vndb" => {
@@ -387,9 +513,24 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 (Some(id), None) => segment(id)?.to_owned(),
                 (None, Some(vndb)) => {
                     let query = need(args, "query")?;
-                    let found = core.post("/vndb/search", &json!({"query": query, "resource_id": rid})).await?;
-                    let c = found["results"].as_array().and_then(|r| r.iter().find(|c| c["id"] == vndb)).ok_or_else(|| format!("{vndb} was not among the search_vndb results for {query:?}; search again"))?;
-                    let join = |key: &str| c[key].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+                    let found =
+                        core.post("/vndb/search", &json!({"query": query, "resource_id": rid})).await?;
+                    let c = found["results"]
+                        .as_array()
+                        .and_then(|r| r.iter().find(|c| c["id"] == vndb))
+                        .ok_or_else(|| {
+                            format!(
+                                "{vndb} was not among the search_vndb results for {query:?}; search again"
+                            )
+                        })?;
+                    let join = |key: &str| {
+                        c[key]
+                            .as_array()
+                            .map(|a| {
+                                a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join(", ")
+                            })
+                            .unwrap_or_default()
+                    };
                     // Same fields the desktop match dialog stores; Core reuses an existing work with this VNDB id.
                     let created = core.post("/works", &json!({
                         "title": c["title"], "original_title": c["alttitle"].as_str().filter(|s| !s.is_empty()).or(c["title"].as_str()),
@@ -402,8 +543,15 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 _ => return Err("Give exactly one of work_id or vndb_id".into()),
             };
             let release = opt(args, "edition").unwrap_or("Unclassified edition");
-            let result = core.post(&format!("/resources/{rid}/bind"), &json!({"work_id": work_id, "release": release, "revision": revision})).await?;
-            Ok(json!({"matched": true, "resource_id": rid, "work_id": work_id, "edition": release, "result": bounded(&result)}))
+            let result = core
+                .post(
+                    &format!("/resources/{rid}/bind"),
+                    &json!({"work_id": work_id, "release": release, "revision": revision}),
+                )
+                .await?;
+            Ok(
+                json!({"matched": true, "resource_id": rid, "work_id": work_id, "edition": release, "result": bounded(&result)}),
+            )
         }
         "update_work" => {
             let id = segment(need(args, "work_id")?)?;
@@ -436,7 +584,12 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
             let mut params = Vec::new();
             if let Some(after) = args["cursor"].as_i64() {
                 params.push(("after", after.to_string()));
-                params.push(("revision", need_i64(args, "revision").map_err(|_| "revision from the first page is required with cursor".to_string())?.to_string()));
+                params.push((
+                    "revision",
+                    need_i64(args, "revision")
+                        .map_err(|_| "revision from the first page is required with cursor".to_string())?
+                        .to_string(),
+                ));
             }
             core.get(&format!("/lists/{id}"), &params).await.map(|v| bounded(&v))
         }
@@ -452,7 +605,9 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
             if ids.is_empty() || ids.len() > 60 {
                 return Err("work_ids must contain 1 to 60 ids".into());
             }
-            let found = core.get("/works/lookup", &[("ids", json!(ids).to_string()), ("local", "true".into())]).await?;
+            let found = core
+                .get("/works/lookup", &[("ids", json!(ids).to_string()), ("local", "true".into())])
+                .await?;
             if found["missing"].as_array().is_some_and(|m| !m.is_empty()) {
                 return Err(format!("Unknown or merged work ids: {}", found["missing"]));
             }
@@ -462,13 +617,21 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
         }
         "list_plans" => {
             let plans = core.get("/plans", &[]).await?;
-            Ok(json!({"plans": plans.as_array().map(|a| a.iter().take(30).map(|p| pick(p, &["id", "kind", "state", "created"])).collect::<Vec<_>>()).unwrap_or_default()}))
+            Ok(
+                json!({"plans": plans.as_array().map(|a| a.iter().take(30).map(|p| pick(p, &["id", "kind", "state", "created"])).collect::<Vec<_>>()).unwrap_or_default()}),
+            )
         }
         "preview_organize" => {
             let (resource, destination) = (segment(need(args, "resource_id")?)?, need(args, "destination")?);
             let plan = match ready_plan(core, resource, destination).await? {
                 Some(plan) => plan,
-                None => core.post_long("/plans/organize", &json!({"resource_id": resource, "destination": destination})).await?,
+                None => {
+                    core.post_long(
+                        "/plans/organize",
+                        &json!({"resource_id": resource, "destination": destination}),
+                    )
+                    .await?
+                }
             };
             let moves = items(&plan["items"], |i| pick(i, &["source", "target", "size"]));
             Ok(json!({

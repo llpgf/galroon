@@ -8,11 +8,7 @@ use std::{
 };
 async fn stop(state: &Path, exe: &Path) {
     local_core::request(state, exe, "stop").await.unwrap();
-    let f = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(state.join("core.lock"))
-        .unwrap();
+    let f = fs::OpenOptions::new().read(true).write(true).open(state.join("core.lock")).unwrap();
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
         if fs2::FileExt::try_lock_exclusive(&f).is_ok() {
@@ -37,55 +33,33 @@ async fn main() {
     let new = PathBuf::from(&args[3]).canonicalize().unwrap();
     let old_schema: i64 = args.get(4).map(|v| v.parse().unwrap()).unwrap_or(15);
     let new_schema: i64 = args.get(5).map(|v| v.parse().unwrap()).unwrap_or(35);
-    let initial = local_core::connect_or_start(state.clone(), old.clone())
-        .await
-        .unwrap();
+    let initial = local_core::connect_or_start(state.clone(), old.clone()).await.unwrap();
     stop(&state, &old).await;
     let path = state.join("library.sqlite");
     let c = rusqlite::Connection::open(&path).unwrap();
-    assert_eq!(
-        c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        old_schema
-    );
+    assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), old_schema);
     c.execute("INSERT INTO works(id,title,original_title,vndb_id,description,developer,released,tags,status,favorite,notes,source_json,overrides,revision) VALUES('upgrade-work','Generated multilingual title','生成作品 テスト','v1','Generated biography','Generated studio','2020-02-03','[\"Generated tag\"]','playing',1,'Private generated notes','{\"fixture\":true}','{\"title\":true}',7)",[]).unwrap();
-    c.execute(
-        "INSERT INTO settings(key,value) VALUES('upgrade.fixture','retained setting')",
-        [],
-    )
-    .unwrap();
+    c.execute("INSERT INTO settings(key,value) VALUES('upgrade.fixture','retained setting')", []).unwrap();
     drop(c);
     let prior = read(&path);
     let saved:String=prior.query_row("SELECT json_array(id,title,original_title,vndb_id,description,developer,released,tags,status,favorite,notes,source_json,overrides,revision) FROM works WHERE id='upgrade-work'",[],|r|r.get(0)).unwrap();
     drop(prior);
     if let Some(installer) = args.get(6) {
-        assert_eq!(
-            old, new,
-            "In-place installer mode requires the same executable path"
-        );
+        assert_eq!(old, new, "In-place installer mode requires the same executable path");
         let destination = old.parent().unwrap().canonicalize().unwrap();
-        let workspace = std::env::current_dir()
-            .unwrap()
-            .join("test-output")
-            .canonicalize()
-            .unwrap();
+        let workspace = std::env::current_dir().unwrap().join("test-output").canonicalize().unwrap();
         assert!(
             destination.starts_with(workspace),
             "Installer destination must remain in generated test-output"
         );
-        let destination = destination
-            .to_string_lossy()
-            .trim_start_matches(r"\\?\")
-            .to_owned();
+        let destination = destination.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
         let exit = std::process::Command::new(PathBuf::from(installer).canonicalize().unwrap())
             .raw_arg(format!("/S /UPDATE /D={destination}"))
             .status()
             .unwrap();
         assert!(exit.success(), "Installer failed: {exit}");
     }
-    let upgraded = local_core::connect_or_start(state.clone(), new.clone())
-        .await
-        .unwrap();
+    let upgraded = local_core::connect_or_start(state.clone(), new.clone()).await.unwrap();
     let rs = state.clone();
     let re = new.clone();
     let installer_update = args.get(6).is_some();
@@ -102,10 +76,6 @@ async fn main() {
     let stopped = local_core::request(&state, &new, "stop").await;
     let report = outcome.expect("Upgrade verification failed; stop attempted");
     stopped.unwrap();
-    fs::write(
-        output.join("report.json"),
-        serde_json::to_vec_pretty(&report).unwrap(),
-    )
-    .unwrap();
+    fs::write(output.join("report.json"), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     println!("{report}");
 }

@@ -1,29 +1,24 @@
-# Repository organization
+# What is in this repository
 
-The repository root is the directory containing `Cargo.toml` and `package.json`. Its local folder name can differ from the future GitHub repository name. Existing source, build and installed-app paths were retained during preparation.
+| Folder | Contents |
+| --- | --- |
+| `src/` | The interface, with its tests beside the code |
+| `crates/core/`, `crates/mcp/` | Core and the assistant server |
+| `apps/desktop/src-tauri/` | The Windows app and its installer |
+| `docker/`, `scripts/nas/` | Core on a NAS |
+| `tests/ui/` | Pictures and flows of every screen, with a fictional collection |
+| `tests/windows/` | The test version beside the released one, on a real Windows |
+| `tests/e2e/` | Acceptance stories against a private set of files, run by hand |
+| `docs/` | Guides, how things work, plans and release notes |
+| `scripts/` | Notices, repository checks, Windows helpers |
+| `third-party/`, `tools/7zip/` | Licences, their sources, and the bundled 7-Zip |
 
-## Committed structure
+Build output, catalogs, sessions, keys and downloaded installers are ignored by Git. Game files and real collections
+never belong here, and neither do pictures of them: use the fictional collection.
 
-- `src/`, `crates/`, `apps/`, `assets/`, `public/`: application source and source assets.
-- `docs/user/`: user guide and support boundaries.
-- `docs/development/`: architecture, API contract and this repository guide.
-- `docs/features/`: detailed implementation notes, including dated evidence limitations.
-- `scripts/`: reusable build and repository checks.
-- `third-party/`: retained notices, provenance and license-required source archives.
-- `tools/7zip/runtime/`: only `7z.exe`, `7z.dll` and `License.txt` are upload candidates. Downloaded setup programs and unused language/UI files remain local.
+`python scripts/check_repository.py` looks for secrets, private paths, broken links between documents and missing
+installer resources. Keep both lockfiles. After changing dependencies, run `python scripts/generate_notices.py`.
 
-## Local-only structure
-
-- `docs/local-history/`: acceptance ledgers, old status/handoff files and `planning/` originals.
-- `scripts/local-history/`: historical, output-specific install/package commands and prepared-demo launcher.
-- `test-output/`, `output/`, `.playwright-cli/`: generated samples, installers, logs and screenshots.
-- `target/`, `dist/`, `node_modules/`: build products and installed dependencies.
-- `.galroon/`, catalog databases, device/session JSON, environment files and private keys: local state.
-
-The workspace's sibling `design/` and `sandbox_data/` are outside this repository. They are not implicitly authorized for upload. No original game data was moved or deleted.
-
-## Maintaining the GitHub repository
-
-Run `python scripts/check_repository.py`, inspect `git status --short`, then review the exact staged files. Keep `Cargo.lock` and `package-lock.json`. Required vendored source archives are deliberate exceptions to excluding generated archives; retain their manifests and licenses. Put built installers in a later GitHub Release, not in source history.
-
-The publication repository is https://github.com/llpgf/galroon, with `master` as its default branch. The organized source tree replaces the earlier prototype in a normal commit; earlier versions remain in Git history. Galroon is licensed under GPL-3.0-only; see the root LICENSE and COPYRIGHT files. Third-party license terms remain separate. The original acceptance records do not become passing evidence merely because the source tree is ready for Git.
+Releases are made by pushing a version tag, which only the owner does. The version is in `package.json`, the crate
+manifests and `apps/desktop/src-tauri/tauri.conf.json`. The old `v0.5.0` tag belongs to a prototype, so releases went
+from 0.4.0 to 0.6.0.
