@@ -5,7 +5,8 @@ import type { Work } from '../../core/api';
 import { HomePanel } from '../home/HomePanel';
 import { LibraryBrowser } from './LibraryBrowser';
 import { StatsPanel } from '../stats/StatsPanel';
-import { CollectionWorkDetail } from '../work/CollectionWorkDetail';
+import { ALL_STATUSES } from '../../ui/Status';
+import { WorkActions } from '../work/WorkActions';
 import { newCondition } from '../lists/smartLists';
 const fixture = vi.hoisted(() => ({ items: [] as Work[] }));
 vi.mock('../../core/useCollectionPage', () => ({
@@ -20,10 +21,7 @@ vi.mock('../../core/useCollectionPage', () => ({
     pageIndex: 0,
   }),
 }));
-vi.mock('../../core/api', () => ({ api: vi.fn(), readApi: vi.fn() }));
-vi.mock('../work/WorkExperience', () => ({
-  WorkExperience: ({ actions }: { actions: React.ReactNode }) => <div>{actions}</div>,
-}));
+vi.mock('../../core/api', () => ({ api: vi.fn(), readApi: vi.fn(), collectionStorageKey: (k: string) => k }));
 const noop = () => {};
 beforeEach(async () => {
   vi.stubGlobal('localStorage', { getItem: () => null });
@@ -62,8 +60,8 @@ it('keeps five home columns and adds the no-status count link', () => {
     />,
   );
   expect(html).toContain('無狀態 1 部');
-  expect(html.match(/class="home-column column-/g)).toHaveLength(5);
-  expect(html).not.toContain('column-none');
+  expect(html.match(/class="home-column"/g)).toHaveLength(5);
+  expect(html).not.toContain('class="home-column" data-status="none"');
   expect(html).not.toContain('home-tab-none');
   expect(html).toContain('想玩');
 });
@@ -80,14 +78,13 @@ it('offers no status as a collection segment and badges only the explicit status
       onAdd={noop}
       onSource={noop}
       onSelect={noop}
-      onStudio={noop}
       titleMode="display"
       setTitleMode={noop}
     />,
   );
-  expect(html).toContain('status-dot-none');
-  expect(html).toContain('cover-status status-backlog');
-  expect(html).not.toContain('cover-status status-none');
+  expect(html).toContain('aria-checked="true"><span class="status-label" data-status="none">');
+  expect(html).toContain('class="status-dot" data-status="backlog"');
+  expect(html).not.toContain('class="status-dot" data-status="none"');
   expect(html).toContain('想玩');
 });
 it('includes no status in statistics while new smart conditions remain want-to-play', () => {
@@ -97,30 +94,20 @@ it('includes no status in statistics while new smart conditions remain want-to-p
   expect(html).toContain('想玩');
   expect(newCondition()).toMatchObject({ predicate: { values: ['backlog'] } });
 });
-it('starts the work status selector with no status followed by want-to-play', () => {
+it('offers every status on the work page, no status first', () => {
   const html = renderToStaticMarkup(
-    <CollectionWorkDetail
-      work={fixture.items[0]}
-      canWrite
-      safe
-      titleMode="display"
-      onBack={noop}
-      onWork={noop}
-      roots={[]}
+    <WorkActions
+      work={fixture.items[1]}
       busy={false}
-      act={async fn => {
-        await fn();
-      }}
-      refresh={async () => {}}
+      canWrite
+      spoilers={false}
+      onSpoilers={noop}
+      onUpdate={noop}
+      onRate={noop}
       onEdit={noop}
       onGroup={noop}
-      onReferences={noop}
-      onAcquire={noop}
-      onOrganize={noop}
     />,
   );
-  expect(html).toContain(
-    '<option value="none" selected="">無狀態</option><option value="backlog">想玩</option>',
-  );
-  expect(html.match(/<option /g)).toHaveLength(6);
+  expect(html).toContain('aria-label="遊玩狀態: 想玩"');
+  expect(ALL_STATUSES).toEqual(['none', 'playing', 'backlog', 'completed', 'on_hold', 'dropped']);
 });

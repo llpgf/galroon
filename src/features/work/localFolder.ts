@@ -41,6 +41,8 @@ export function saveLocalRoot(rootId: string, path: string) {
 
 export type ResolvedResourcePath = {
   corePath: string;
+  /** What to put on the clipboard: the path as this device sees it when the source folder is mapped. */
+  copyPath: string;
   openPath: string | null;
   needsMapping: boolean;
   mappedRoot: string;
@@ -57,6 +59,7 @@ export function resolveResourcePath(resource: Resource, roots: Root[]): Resolved
   if (isLocalDesktop()) {
     return {
       corePath,
+      copyPath: corePath,
       openPath: corePath || null,
       needsMapping: false,
       mappedRoot: '',
@@ -65,11 +68,14 @@ export function resolveResourcePath(resource: Resource, roots: Root[]): Resolved
       rootCorePath,
     };
   }
+  // A browser can't open folders, but a mapped source still gives it a path that works on this computer.
   const mappedRoot = savedLocalRoot(resource.root_id);
-  if (isDesktop && mappedRoot) {
+  if (mappedRoot) {
+    const mapped = joinResourcePath(mappedRoot, resource.path);
     return {
       corePath,
-      openPath: joinResourcePath(mappedRoot, resource.path),
+      copyPath: mapped,
+      openPath: isDesktop ? mapped : null,
       needsMapping: false,
       mappedRoot,
       rootId: resource.root_id,
@@ -79,6 +85,7 @@ export function resolveResourcePath(resource: Resource, roots: Root[]): Resolved
   }
   return {
     corePath,
+    copyPath: corePath,
     openPath: null,
     needsMapping: isDesktop,
     mappedRoot: '',

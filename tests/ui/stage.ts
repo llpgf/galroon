@@ -1,0 +1,105 @@
+// The demo collection as something a browser can open: shared by the screenshots and the flow tests.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Browser, Page } from '@playwright/test';
+import { coverSvg, portraitSvg } from './demo/art.ts';
+import { calendarTitles, charactersOf, works } from './demo/catalog.ts';
+import { DemoCore } from './demo/core.ts';
+import { seed } from './demo/seed.ts';
+import { DemoVndb } from './demo/vndb.ts';
+
+const ROOT = '/tmp/galroon-ui';
+const ART = '/tmp/galroon-ui/art';
+export const ORIGIN = 'http://127.0.0.1:14921';
+
+async function paint(browser: Browser) {
+  mkdirSync(ART, { recursive: true });
+  const page = await browser.newPage({ viewport: { width: 500, height: 700 } });
+  const draw = async (name: string, svg: string, width: number, height: number) => {
+    const file = join(ART, name);
+    if (existsSync(file)) return;
+    await page.setContent(`<body style="margin:0">${svg}</body>`);
+    writeFileSync(
+      file,
+      await page.screenshot({ type: 'jpeg', quality: 86, clip: { x: 0, y: 0, width, height } }),
+    );
+  };
+  for (const work of works.filter(w => !w.bare)) {
+    await draw(`cv${work.id.slice(1)}.jpg`, coverSvg(work), 500, 700);
+    for (const c of charactersOf(work))
+      await draw(`ch${c.id.slice(1)}.jpg`, portraitSvg(c.id, c.hair), 300, 420);
+  }
+  for (const [i, title] of calendarTitles.entries())
+    await draw(
+      `calendar${i}.jpg`,
+      coverSvg({
+        id: `v${77 + i * 13}`,
+        title,
+        latin: '',
+        studio: works[(i * 3) % 36].studio,
+        scene: works[(i * 5) % 36].scene,
+        hue: (i * 47) % 360,
+      }),
+      500,
+      700,
+    );
+  await page.close();
+}
+export type Stage = { core: DemoCore; stop: () => Promise<void> };
+/** A Core of its own with the demo collection, a stand-in VNDB, and the painted covers. */
+export async function setStage(browser: Browser, name: string): Promise<Stage> {
+  const state = join(ROOT, name, 'state');
+  await seed(state, join(ROOT, name, 'NAS/Galgame'));
+  await paint(browser);
+  const vndb = await new DemoVndb().start();
+  const core = await DemoCore.start(state, {
+    GALROON_VNDB_API: vndb.url,
+    GALROON_DLSITE_API: 'http://127.0.0.1:9',
+    GALROON_STEAM_API: 'http://127.0.0.1:9',
+  });
+  return {
+    core,
+    stop: async () => {
+      await core.stop();
+      await vndb.stop();
+    },
+  };
+}
+
+/** Points a page at the stage as the desktop app would, with covers served from the painted ones. */
+export async function connect(page: Page, core: DemoCore, language: string) {
+  await page.addInitScript(
+    ({ session, language }) => {
+      localStorage.setItem('galroon.language', language);
+      (window as any).isTauri = true;
+      (window as any).__TAURI_INTERNALS__ = {
+        invoke: async (c: string) => {
+          if (c === 'core_session') return session;
+          throw new Error('Unavailable: ' + c);
+        },
+      };
+    },
+    { session: { ...core.session, url: ORIGIN }, language },
+  );
+  await page.route(`${ORIGIN}/api/**`, async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/artwork') {
+      const [, kind, id] =
+        /t\.vndb\.org\/(cv|ch)\/\d+\/(\d+)\.jpg/.exec(url.searchParams.get('url') || '') || [];
+      const file = join(
+        ART,
+        Number(id) >= 800000 && Number(id) < 900000 ? `calendar${Number(id) % 100}.jpg` : `${kind}${id}.jpg`,
+      );
+      return existsSync(file)
+        ? route.fulfill({ contentType: 'image/jpeg', body: readFileSync(file) })
+        : route.fulfill({ status: 404, body: '{}' });
+    }
+    try {
+      await route.fulfill({
+        response: await route.fetch({ url: core.session.url + url.pathname + url.search }),
+      });
+    } catch {
+      await route.abort('connectionrefused').catch(() => {});
+    }
+  });
+}

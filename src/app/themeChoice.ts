@@ -18,7 +18,7 @@ function paint(choice: ThemeChoice) {
   document.documentElement.dataset.theme = theme;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', theme === 'light' ? '#f2f2f7' : '#000000');
+    ?.setAttribute('content', theme === 'light' ? '#f7f7fa' : '#0b0c10');
 }
 export function applyTheme(choice: ThemeChoice) {
   try {

@@ -38,7 +38,11 @@ export const ARTWORK_RETRY_DELAYS = [1500, 5000, 15000];
  * Core is busy on first open still appears without leaving the page.
  */
 export function useArtworkState(source: string | undefined, target?: RefObject<Element | null>) {
-  const generation = useSyncExternalStore(subscribeClientArtwork, clientArtworkGeneration);
+  const generation = useSyncExternalStore(
+    subscribeClientArtwork,
+    clientArtworkGeneration,
+    clientArtworkGeneration,
+  );
   const [near, setNear] = useState(!target);
   useEffect(() => {
     if (!target?.current) return;

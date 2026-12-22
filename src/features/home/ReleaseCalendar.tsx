@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, type Work } from '../../core/api';
-import { CachedImage } from '../../ui/CachedImage';
+import { Button, IconButton } from '../../ui/Button';
+import { Cover, titleLang } from '../../ui/Cover';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { Rail } from '../../ui/Rail';
 import type { DiscoveryWork } from '../work/discovery';
 
 export type Release = {
@@ -116,110 +119,128 @@ export function ReleaseCalendar({
     }
   };
 
+  // Releases share a column per day, so the row reads as a timeline. Undated ones wait at the end.
+  const days: { key: string; date: Date | null; releases: Release[] }[] = [];
+  for (const release of [...releases].sort((a, b) => sortKey(a).localeCompare(sortKey(b)))) {
+    const exact = /^\d{4}-\d{2}-\d{2}$/.test(release.released),
+      key = exact ? release.released : 'undated';
+    const last = days.at(-1);
+    if (last?.key === key) last.releases.push(release);
+    else
+      days.push({
+        key,
+        date: exact ? new Date(release.released + 'T00:00:00') : null,
+        releases: [release],
+      });
+  }
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const next = offset === 0 ? days.find(day => day.date && day.date >= today)?.key : undefined;
+
   return (
-    <section className="home-tile home-calendar" aria-labelledby="home-calendar-title" aria-busy={loading}>
+    <section className="home-section" aria-labelledby="home-calendar-title" aria-busy={loading}>
       <header>
-        <div>
-          <h2 id="home-calendar-title">{t('homeCalendar')}</h2>
-          {!loading && !error && (
-            <span>
-              {owned
+        <h2 id="home-calendar-title">{t('homeCalendar')}</h2>
+        <span className="home-section-fact" aria-live="polite" title={t('homeCalendarNote')}>
+          {heading}
+          {!loading &&
+            !error &&
+            ' · ' +
+              (owned
                 ? t('homeCalendarSummaryOwned', { count: releases.length, owned })
-                : t('homeCalendarSummary', { count: releases.length })}
-            </span>
+                : t('homeCalendarSummary', { count: releases.length }))}
+        </span>
+        <div className="home-section-tools">
+          {offset !== 0 && (
+            <Button variant="link" onClick={() => setMonth(current)}>
+              {t('homeCalendarToday')}
+            </Button>
           )}
-        </div>
-        <div className="home-calendar-nav">
-          <button
-            className="home-round"
-            aria-label={t('homeCalendarPrevious')}
-            disabled={offset <= -reach}
-            onClick={() => go(-1)}
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <strong aria-live="polite">{heading}</strong>
-          <button
-            className="home-round"
-            aria-label={t('homeCalendarNext')}
-            disabled={offset >= reach}
-            onClick={() => go(1)}
-          >
-            <ChevronRight size={16} />
-          </button>
-          <button className="home-calendar-today" disabled={offset === 0} onClick={() => setMonth(current)}>
-            {t('homeCalendarToday')}
-          </button>
+          <IconButton label={t('homeCalendarPrevious')} disabled={offset <= -reach} onClick={() => go(-1)}>
+            <ChevronLeft size={18} />
+          </IconButton>
+          <IconButton label={t('homeCalendarNext')} disabled={offset >= reach} onClick={() => go(1)}>
+            <ChevronRight size={18} />
+          </IconButton>
         </div>
       </header>
-      <div className="home-calendar-ticks" aria-hidden="true">
-        {Array.from({ length: reach * 2 + 1 }, (_, i) => i - reach).map(step => (
-          <span key={step} className={step === offset ? 'on' : step === 0 ? 'now' : undefined} />
-        ))}
-      </div>
       {error ? (
-        <p className="home-calendar-empty" role="alert">
-          {t('homeCalendarError', { message: error })}
-        </p>
+        <Notice tone="warn">{t('homeCalendarError', { message: error })}</Notice>
       ) : loading ? (
-        <p className="home-calendar-empty">{t('loading')}</p>
+        <div className="release-loading">
+          <Skeleton className="skeleton-cover" count={8} />
+        </div>
       ) : releases.length === 0 ? (
-        <p className="home-calendar-empty">{t('homeCalendarNone')}</p>
+        <p className="hint">{t('homeCalendarNone')}</p>
       ) : (
-        <ol className="home-calendar-list">
-          {releases.map(release => {
-            const exact = /^\d{4}-\d{2}-\d{2}$/.test(release.released),
-              date = new Date(release.released + 'T00:00:00');
-            const title =
-              titleMode === 'original'
-                ? release.original_title || release.title
-                : release.title || release.original_title;
-            const body = (
-              <>
-                <span className="home-calendar-day">
-                  {exact ? (
-                    <>
-                      <strong>{date.getDate()}</strong>
-                      <small>{weekday.format(date)}</small>
-                    </>
-                  ) : (
-                    <small>{t('homeCalendarUndated')}</small>
-                  )}
-                </span>
-                <span className="home-calendar-cover cover">
-                  {release.image && !safe && <CachedImage source={release.image.url} />}
-                </span>
-                <span className="home-calendar-text">
-                  <strong>{title}</strong>
-                  <span>{release.producers.join('、')}</span>
-                </span>
-                {release.work_id && (
-                  <span className={'home-calendar-badge status-' + release.status}>
-                    {t(release.status === 'backlog' ? 'homeCalendarWanted' : 'homeCalendarOwned')}
-                  </span>
-                )}
-              </>
-            );
-            return (
-              <li key={release.vn_id}>
-                {release.work_id ? (
-                  <button className="home-calendar-row" onClick={() => void open(release.work_id!)}>
-                    {body}
-                  </button>
+        <Rail
+          key={month}
+          label={heading}
+          className="release-rail"
+          startAt={next ? `[data-day="${next}"]` : undefined}
+        >
+          {days.map(day => (
+            <section
+              key={day.key}
+              className="release-day"
+              data-day={day.key}
+              data-past={(day.date && day.date < today) || undefined}
+              data-next={day.key === next || undefined}
+            >
+              <h3>
+                {day.date ? (
+                  <>
+                    <strong>{day.date.getDate()}</strong>
+                    {weekday.format(day.date)}
+                  </>
                 ) : (
-                  <button
-                    className="home-calendar-row"
-                    onClick={() => onReference(releaseReference(release))}
-                  >
-                    {body}
-                  </button>
+                  t('homeCalendarUndated')
                 )}
-              </li>
-            );
-          })}
-        </ol>
+              </h3>
+              <ul>
+                {day.releases.map(release => {
+                  const title =
+                    titleMode === 'original'
+                      ? release.original_title || release.title
+                      : release.title || release.original_title;
+                  return (
+                    <li key={release.vn_id}>
+                      <button
+                        type="button"
+                        className="release"
+                        data-owned={!!release.work_id || undefined}
+                        onClick={() =>
+                          release.work_id
+                            ? void open(release.work_id)
+                            : onReference(releaseReference(release))
+                        }
+                      >
+                        <Cover
+                          id={release.vn_id}
+                          title={release.original_title || release.title}
+                          studio={release.producers[0]}
+                          source={release.image?.url}
+                          hidden={safe}
+                        />
+                        <strong lang={titleLang(title)}>{title}</strong>
+                        <small>
+                          {release.work_id && (
+                            <span className="release-owned">
+                              {t(release.status === 'backlog' ? 'homeCalendarWanted' : 'homeCalendarOwned')}
+                            </span>
+                          )}
+                          {release.producers.join('、')}
+                        </small>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </Rail>
       )}
-      <p className="home-calendar-note">{t('homeCalendarNote')}</p>
     </section>
   );
 }
+const sortKey = (release: Release) => (/^\d{4}-\d{2}-\d{2}$/.test(release.released) ? release.released : '~');
