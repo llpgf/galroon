@@ -129,6 +129,18 @@ messages! {
         "desktop_only" {
             DESKTOP_ONLY = "Desktop access required",
         }
+        "trial_files" {
+            TRIAL_FILES = "The test version only changes files in its sample collection. Nothing was changed.",
+        }
+        "trial_account" {
+            TRIAL_ACCOUNT = "The test version never changes your VNDB or Bangumi list.",
+        }
+        "trial_backups" {
+            TRIAL_BACKUPS = "Scheduled backups are off in the test version.",
+        }
+        "trial_pairing" {
+            TRIAL_PAIRING = "The test version only opens its own collections. It does not connect to another Core.",
+        }
         "browser_read_only" {
             BROWSER_READ_ONLY = "This browser session is read-only",
         }

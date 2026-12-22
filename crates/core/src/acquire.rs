@@ -296,6 +296,9 @@ pub fn create_selected(
             }
         }
     }
+    if !reuse_existing {
+        crate::trial::files([dest.as_path()])?;
+    }
     let final_folder = if reuse_existing {
         dest.clone()
     } else {
@@ -482,6 +485,7 @@ fn inner(db: &Db, jid: &str, password: Option<&str>) -> R<()> {
         return finish(db, jid, &spec);
     }
     let stage = Path::new(&spec.destination).join(format!(".galroon-{}", jid));
+    crate::trial::files([stage.as_path()])?;
     plans::validate_chain(&stage)?;
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let copied = stage.join("files");

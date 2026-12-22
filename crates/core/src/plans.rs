@@ -116,6 +116,11 @@ fn same_volume(a: &Path, b: &Path) -> R<bool> {
     }
 }
 pub fn no_replace_move(a: &Path, b: &Path) -> R<()> {
+    crate::trial::files([a, b])?;
+    publish(a, b)
+}
+/// The move itself. For files Galroon has just written, wherever the person asked for them.
+pub(crate) fn publish(a: &Path, b: &Path) -> R<()> {
     validate_chain(a)?;
     validate_chain(b)?;
     if b.exists() {
@@ -475,6 +480,7 @@ pub fn execute(db: &Db, pid: &str) -> R<Value> {
             return Err(crate::say::PLAN_INTEGRITY.into());
         }
         let items = serde_json::from_str::<Vec<Item>>(&payload).map_err(|e| e.to_string())?;
+        crate::trial::files(items.iter().flat_map(|i| [Path::new(&i.source), Path::new(&i.target)]))?;
         if kind == "undo_organize" {
             crate::undo::validate(&c, pid, &items)?;
         }

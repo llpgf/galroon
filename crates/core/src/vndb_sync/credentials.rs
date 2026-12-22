@@ -3,7 +3,7 @@ use std::path::Path;
 // Credential IDs are random per connection and never included in catalog backups.
 #[cfg(any(windows, target_os = "macos"))]
 fn entry(id: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new("Galroon.VNDB", id)
+    keyring::Entry::new(&crate::trial::name("Galroon.VNDB"), id)
         .map_err(|_| Error(crate::say::CREDENTIAL_STORAGE_UNAVAILABLE.into()))
 }
 #[cfg(any(windows, target_os = "macos"))]

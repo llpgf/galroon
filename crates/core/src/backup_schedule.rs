@@ -237,6 +237,9 @@ impl Schedule {
         value
     }
     fn configure(&self, a: &App, v: Settings) -> R<()> {
+        if crate::trial::on() {
+            return Err(crate::say::TRIAL_BACKUPS.into());
+        }
         let _gate = self.gate.try_lock().map_err(|_| crate::say::BACKUP_RUNNING)?;
         let mut state = self.state.lock().unwrap();
         let mut next = state.stored.clone();
@@ -257,6 +260,10 @@ impl Schedule {
         let _ = self.gate.lock().await;
     }
     fn run(&self, a: &App, role: Option<&str>) -> R<Option<PathBuf>> {
+        // Keeping the newest few deletes the rest, and a copied collection carries the identity of the real one.
+        if crate::trial::on() {
+            return if role.is_some() { Err(crate::say::TRIAL_BACKUPS.into()) } else { Ok(None) };
+        }
         let _gate = match self.gate.try_lock() {
             Ok(g) => g,
             Err(_) if role.is_none() => return Ok(None),
@@ -509,6 +516,7 @@ fn delete_manual(a: &App, id: &str) -> R<()> {
         return Ok(());
     }
     let path = Path::new(&path);
+    crate::trial::files([path])?;
     destination(a, path.parent().ok_or("Backup has no parent")?)?;
     folder_manifest(path, &library_id(a)?, Origin::Manual)?;
     destination(a, path)?;

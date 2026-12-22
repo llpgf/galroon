@@ -329,7 +329,7 @@ fn target(id: &str) -> R<Vec<u16>> {
     if !valid_id(id) {
         return Err("Invalid credential reference".into());
     }
-    Ok(format!("Galroon/paired/{id}\0").encode_utf16().collect())
+    Ok(format!("{}/paired/{id}\0", galroon_core::trial::name("Galroon")).encode_utf16().collect())
 }
 #[cfg(windows)]
 fn credential_write(id: &str, token: &str) -> R<()> {

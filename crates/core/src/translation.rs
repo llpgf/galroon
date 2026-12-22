@@ -220,7 +220,7 @@ pub fn migrate(c: &Connection) -> rusqlite::Result<()> {
 // Credential storage follows bangumi/credentials.rs: OS keychain on Windows/macOS, 0600 secret_files on Linux/NAS.
 #[cfg(any(windows, target_os = "macos"))]
 fn cred_entry(id: &str) -> R<keyring::Entry> {
-    keyring::Entry::new("Galroon.Translation", id)
+    keyring::Entry::new(&crate::trial::name("Galroon.Translation"), id)
         .map_err(|_| crate::say::CREDENTIAL_STORAGE_UNAVAILABLE.into())
 }
 #[cfg(any(windows, target_os = "macos"))]

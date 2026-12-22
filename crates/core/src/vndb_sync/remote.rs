@@ -163,6 +163,7 @@ impl Client {
         Ok(self.page(user, json!(["id", "=", format!("v{id}")])).await?.results.into_iter().next())
     }
     pub async fn set_value(&self, id: i64, field: &str, value: i64) -> Result<()> {
+        crate::trial::account().map_err(Error)?;
         let body = patch(field, value)?;
         self.send(reqwest::Method::PATCH, &format!("/ulist/v{id}"), Some(body)).await?;
         Ok(())

@@ -176,6 +176,7 @@ impl Client {
         Ok(Some(value.status))
     }
     pub async fn set_status(&self, id: i64, status: i64, exists: bool) -> Result<()> {
+        crate::trial::account().map_err(Error)?;
         if !(1..=5).contains(&status) {
             return Err(Error(crate::say::BANGUMI_CANNOT_CLEAR.into()));
         }

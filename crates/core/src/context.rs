@@ -110,7 +110,7 @@ pub fn device(dir: &Path) -> R<Device> {
 pub fn snapshot(a: &App, role: &str) -> R<Value> {
     let library = library(&a.db.read()).map_err(|e| e.to_string())?;
     Ok(
-        json!({"library":library,"core":{"device":a.device,"instance_id":a.instance_id,"version":env!("CARGO_PKG_VERSION"),"location":"local","transport":"loopback"},"api":{"min":1,"max":1},"capabilities":{"lan_access":true,"collection_paging":true,"work_scoped_reads":true,"edition_membership_edit":true,"resource_grouping_scoped":true,"resource_members_paging":true,"resource_preview_paging":true,"resource_role_filter":true,"read_catalog":true,"edit_catalog":role!="web","manage_access":role=="owner","file_operations":role!="web","acquire_on_core":role!="web","remote_acquisition":false,"job_lifetime":"core_process","source_availability":"per_source","provider_status":"per_request"}}),
+        json!({"trial":crate::trial::describe(&a.device_dir),"library":library,"core":{"device":a.device,"instance_id":a.instance_id,"version":env!("CARGO_PKG_VERSION"),"location":"local","transport":"loopback"},"api":{"min":1,"max":1},"capabilities":{"lan_access":true,"collection_paging":true,"work_scoped_reads":true,"edition_membership_edit":true,"resource_grouping_scoped":true,"resource_members_paging":true,"resource_preview_paging":true,"resource_role_filter":true,"read_catalog":true,"edit_catalog":role!="web","manage_access":role=="owner","file_operations":role!="web","acquire_on_core":role!="web","remote_acquisition":false,"job_lifetime":"core_process","source_availability":"per_source","provider_status":"per_request"}}),
     )
 }
 pub async fn get(

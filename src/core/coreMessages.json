@@ -804,6 +804,18 @@
     "Base URL must use http:// or https://",
     "Base URL must not contain credentials, query parameters, or fragments"
   ],
+  "trial_account": [
+    "The test version never changes your VNDB or Bangumi list."
+  ],
+  "trial_backups": [
+    "Scheduled backups are off in the test version."
+  ],
+  "trial_files": [
+    "The test version only changes files in its sample collection. Nothing was changed."
+  ],
+  "trial_pairing": [
+    "The test version only opens its own collections. It does not connect to another Core."
+  ],
   "undo_exists": [
     "This move already has an active or completed undo plan. Open that plan instead."
   ],

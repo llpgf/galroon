@@ -80,6 +80,10 @@ pub fn normalize_endpoint(raw: &str, fingerprint: Option<&str>) -> R<(String, Op
 
 /// Tauri's app_local_data_dir for identifier app.galroon.desktop, or GALROON_DATA like the desktop app.
 pub fn desktop_base() -> Option<PathBuf> {
+    if galroon_core::trial::on() {
+        return std::env::var_os("LOCALAPPDATA")
+            .map(|dir| PathBuf::from(dir).join("app.galroon.desktop.test").join("data"));
+    }
     if let Some(dir) = std::env::var_os("GALROON_DATA") {
         return Some(PathBuf::from(dir));
     }
@@ -188,7 +192,7 @@ pub fn credential_path() -> R<PathBuf> {
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .ok_or("No per-user configuration directory; set GALROON_MCP_TOKEN_FILE")?;
-    Ok(root.join("galroon-mcp").join("credential.json"))
+    Ok(root.join(galroon_core::trial::name("galroon-mcp")).join("credential.json"))
 }
 
 pub fn load_credential() -> R<Credential> {
