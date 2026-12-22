@@ -7,6 +7,8 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mock.invoke }));
 vi.mock('../../core/api', () => ({ ...mock, bytes: (n: number) => `${n} B` }));
 import { mount } from '../../core/testRender';
+import type { Root } from '../../core/api';
+import { sampleDestination } from './sample';
 import { TrialStart } from './TrialStart';
 
 let page: ReturnType<typeof mount>;
@@ -61,4 +63,13 @@ it('stays where it is when something goes wrong', async () => {
   await page.press(/^trialSampleTitle/);
   expect(page.text()).toContain('No room');
   expect(onOpened).not.toHaveBeenCalled();
+});
+
+const root = (path: string) => [{ id: 'r', path, label: '', role: 'source' }] as unknown as Root[];
+it('fills in the folder the sample is filed into, and nothing for a collection of their own', () => {
+  const sample = '\\\\?\\C:\\Users\\me\\test\\sample';
+  expect(sampleDestination(root(sample + '\\1\\library'), sample)).toBe(sample + '\\1\\filed');
+  expect(sampleDestination(root('\\\\?\\UNC\\nas\\library'), sample)).toBe('');
+  expect(sampleDestination([], sample)).toBe('');
+  expect(sampleDestination(root('/games/library'))).toBe('');
 });

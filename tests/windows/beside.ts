@@ -295,13 +295,13 @@ await go('#/organize');
 await page.getByRole('tab', { name: /^待歸檔/ }).click();
 await page.locator('.file-group').first().waitFor();
 await expect(page.locator('.trial-files')).toHaveCount(0);
-const filed = join(sampleRoot.path, '..', 'Filed');
-mkdirSync(filed, { recursive: true });
+const filed = join(sampleRoot.path, '..', 'filed');
 const waiting = page.locator('.file-row');
 const inList = await waiting.count();
 await page.getByRole('checkbox', { name: '全部選取' }).click();
 await page.locator('.file-row').first().getByRole('checkbox').check();
-await page.locator('.file-destination input').fill(filed);
+// The folder that comes with the sample is filled in already.
+await expect(page.locator('.file-destination input')).toHaveValue(/filed$/);
 const chosen = (await waiting.first().locator('.file-name strong').getAttribute('title'))!;
 const held = await hold(join(sampleRoot.path, chosen));
 await page.locator('.file-dock .btn-primary').click();

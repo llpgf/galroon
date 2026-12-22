@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useCatalog, useTrial } from '../../app/catalog';
+import { inside } from './sample';
 
 /** Beside anything that moves files: in a test build only the sample's files move. */
 export function TrialFiles() {
@@ -9,6 +10,6 @@ export function TrialFiles() {
 function OutsideSample({ sample }: { sample: string }) {
   const { t } = useTranslation();
   const { roots } = useCatalog();
-  if (roots.every(root => root.path?.startsWith(sample))) return null;
+  if (inside(roots, sample)) return null;
   return <p className="trial-files">{t('trialFiles')}</p>;
 }

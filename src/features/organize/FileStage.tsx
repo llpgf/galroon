@@ -24,6 +24,8 @@ import { plainPath } from '../../ui/PathText';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { ROLE_ICONS } from '../work/QuickFiles';
 import type { WorkAssets } from '../work/useWorkAssets';
+import { useCatalog, useTrial } from '../../app/catalog';
+import { sampleDestination } from '../trial/sample';
 import { TrialFiles } from '../trial/TrialFiles';
 import { clearBatchResult, fileBatch, finishBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
 import { byWork, filingPath, type BatchCandidates, type BatchItem } from './organizeBatch';
@@ -68,13 +70,15 @@ export function FileStage({
   // What was left out is remembered rather than what was chosen, so anything new is included.
   const [skipped, setSkipped] = useState<string[]>([]),
     [saving, setSaving] = useState<string[]>([]),
-    [destination, setDestination] = useState(''),
+    [picked, setDestination] = useState<string>(),
     [error, setError] = useState('');
   const items = found?.items || [];
   const groups = useMemo(() => byWork(items), [items]);
   const works = useKnownWorks(groups.map(g => g.work_id));
   const kinds = useKinds(items);
   const chosen = items.filter(item => !skipped.includes(item.resource_id));
+  const { roots } = useCatalog();
+  const destination = picked ?? sampleDestination(roots, useTrial()?.sample);
   const target = (found?.managed_root || destination).trim();
   const busy = !!run;
 
@@ -463,7 +467,7 @@ export function FileStage({
                 </span>
               </span>
             ) : (
-              <Destination value={destination} onChange={setDestination} onError={setError} />
+              <Destination value={plainPath(destination)} onChange={setDestination} onError={setError} />
             )}
             {undo}
             <Button

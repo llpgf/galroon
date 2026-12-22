@@ -45,5 +45,7 @@ pub fn unpack(pack: &Path, data: &Path) -> Result<Sample, String> {
     }
     let folder = copy.join("backup");
     let manifest = backup::inspect(&folder)?;
+    // Where its files are filed: the one place a test version may move them to.
+    fs::create_dir(copy.join("filed")).map_err(|e| e.to_string())?;
     Ok(Sample { backup: folder, sha256: manifest.sha256, library: copy.join("library") })
 }
