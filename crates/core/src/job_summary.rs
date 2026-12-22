@@ -14,14 +14,13 @@ pub fn record(
     subject: &str,
     value: &str,
 ) -> rusqlite::Result<()> {
-    c.execute("INSERT INTO job_summary_entries(job_id,dimension,subject,value) SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM job_summary_jobs WHERE job_id=?1) ON CONFLICT(job_id,dimension,subject) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",params![job,dimension,subject,value])?;
+    c.prepare_cached("INSERT INTO job_summary_entries(job_id,dimension,subject,value) SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM job_summary_jobs WHERE job_id=?1) ON CONFLICT(job_id,dimension,subject) DO UPDATE SET value=excluded.value WHERE value<>excluded.value")?.execute(params![job,dimension,subject,value])?;
     Ok(())
 }
 pub fn resource(c: &Connection, job: &str, id: &str) -> rusqlite::Result<()> {
-    let unbound: bool =
-        c.query_row("SELECT EXISTS(SELECT 1 FROM resources WHERE id=?1 AND work_id IS NULL)", [id], |r| {
-            r.get(0)
-        })?;
+    let unbound: bool = c
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM resources WHERE id=?1 AND work_id IS NULL)")?
+        .query_row([id], |r| r.get(0))?;
     record(c, job, "unmatched_resources", id, if unbound { "yes" } else { "no" })
 }
 pub fn read(c: &Connection, job: &str) -> rusqlite::Result<Value> {
