@@ -923,6 +923,9 @@ messages! {
         "hash_done" {
             HASH_DONE = "Duplicate check complete. Review results in Quarantine.",
         }
+        "files_missing" {
+            FILES_MISSING = "{missing} files missing after enumeration; {unverified} files not yet verified. Review the source and scan before changing files.",
+        }
         "watch_first_scan" {
             WATCH_FIRST_SCAN = "Scan to cover changes before watching began.",
         }
