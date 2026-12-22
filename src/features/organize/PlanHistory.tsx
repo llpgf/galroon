@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ShieldCheck, ChevronRight } from 'lucide-react';
+import { ChevronRight, FolderInput } from 'lucide-react';
 import { api, type Plan } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Notice } from '../../ui/Feedback';
+import { PlanState } from './PlanReview';
+
+/** Every move that was planned, newest first. */
 export function PlanHistory({
   plans,
   onOpen,
@@ -11,7 +16,7 @@ export function PlanHistory({
   updatedPlan: Plan | null;
   onOpen: (plan: Plan) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [history, setHistory] = useState<Plan[]>(plans),
     [end, setEnd] = useState(false),
     [busy, setBusy] = useState(false),
@@ -62,34 +67,43 @@ export function PlanHistory({
     }
   };
   return (
-    <section>
-      <h2 className="section-heading">{t('plans')}</h2>
+    <section className="plan-history">
+      <h2>{t('plans')}</h2>
+      {error && <Notice tone="danger">{error}</Notice>}
       {all.length === 0 ? (
-        <p className="muted">{t('noPlans')}</p>
+        <p className="hint">{t('noPlans')}</p>
       ) : (
-        all.map(p => (
-          <button disabled={busy} className="plan-row" key={p.id} onClick={() => void open(p.id)}>
-            <ShieldCheck size={20} />
-            <span>
-              <strong>
-                {t('planKind_' + p.kind)} · {p.items.length} {t('files')}
-              </strong>
-              {p.created && <small>{new Date(p.created * 1000).toLocaleString()}</small>}
-            </span>
-            <span className={`pill ${p.state}`}>{t(p.reversed_by ? 'moveUndone' : p.state)}</span>
-            <ChevronRight size={16} />
-          </button>
-        ))
+        <ul>
+          {all.map(p => (
+            <li key={p.id}>
+              <button type="button" disabled={busy} onClick={() => void open(p.id)}>
+                <FolderInput size={17} aria-hidden="true" />
+                <span>
+                  <strong>{t('planKind_' + p.kind)}</strong>
+                  <small>
+                    {t('filesCount', { count: p.items.length })}
+                    {!!p.created && (
+                      <>
+                        {' · '}
+                        {new Date(p.created * 1000).toLocaleString(i18n.language, {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        })}
+                      </>
+                    )}
+                  </small>
+                </span>
+                <PlanState plan={p} />
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
       {!end && all.length >= 100 && (
-        <button disabled={busy} onClick={() => void more()}>
+        <Button variant="quiet" loading={busy} onClick={() => void more()}>
           {t('olderPlans')}
-        </button>
-      )}
-      {error && (
-        <p role="alert" className="error-text">
-          {error}
-        </p>
+        </Button>
       )}
     </section>
   );

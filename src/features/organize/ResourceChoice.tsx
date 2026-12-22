@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Search } from 'lucide-react';
 import type { Resource } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { Pager } from './Pager';
 import { useResourcePage } from './useResourcePage';
+/** Where the chosen files go: a group of their own, or one that exists in the same source. */
 export function ResourceChoice({
   source,
   value,
@@ -14,49 +19,83 @@ export function ResourceChoice({
   disabled: boolean;
 }) {
   const { t } = useTranslation(),
-    [query, setQuery] = useState('');
+    [query, setQuery] = useState(''),
+    [joining, setJoining] = useState(!!value);
   const page = useResourcePage(query, 'all', 0, source.root_id, source.id),
     rows = page.data?.items || [];
   return (
-    <section className="resource-choice">
-      <label>
-        {t('resourceChoiceSearch')}
-        <input type="search" value={query} disabled={disabled} onChange={e => setQuery(e.target.value)} />
+    <fieldset className="resource-choice" disabled={disabled}>
+      <legend>{t('groupDestination')}</legend>
+      <label className="choice-row">
+        <input
+          type="radio"
+          name="group-kind"
+          checked={!joining}
+          onChange={() => {
+            setJoining(false);
+            onChange(null);
+          }}
+        />
+        {t('newResourceGroup')}
       </label>
-      <label>
-        {t('groupDestination')}
-        <select
-          disabled={disabled || page.loading || !!page.error}
-          value={value?.id || ''}
-          onChange={e => onChange(rows.find(r => r.id === e.target.value) || null)}
-        >
-          <option value="">{t('newResourceGroup')}</option>
-          {value && !rows.some(r => r.id === value.id) && <option value={value.id}>{value.title}</option>}
-          {rows.map(r => (
-            <option key={r.id} value={r.id}>
-              {r.title} · {r.files} {t('files')}
-            </option>
-          ))}
-        </select>
+      <label className="choice-row">
+        <input type="radio" name="group-kind" checked={joining} onChange={() => setJoining(true)} />
+        {t('existingResourceGroup')}
       </label>
-      {page.loading && <p role="status">{t('loading')}</p>}
-      {page.error && (
-        <div role="alert">
-          <p>{page.error}</p>
-          <button disabled={disabled} onClick={page.reload}>
-            {t('retry')}
-          </button>
+      {joining && (
+        <div className="group-pick">
+          {value && !rows.some(r => r.id === value.id) && (
+            <label className="choice-row">
+              <input type="radio" name="group-destination" checked readOnly />
+              <span className="pick-text">
+                <strong>{value.title}</strong>
+              </span>
+            </label>
+          )}
+          {(rows.length > 6 || !!query || page.pageIndex > 0) && (
+            <span className="finder-field">
+              <Search size={15} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={t('resourceChoiceSearch')}
+                placeholder={t('resourceChoiceSearch')}
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+              />
+            </span>
+          )}
+          <div className="choice-list">
+            {rows.map(r => (
+              <label className="choice-row" key={r.id}>
+                <input
+                  type="radio"
+                  name="group-destination"
+                  checked={value?.id === r.id}
+                  onChange={() => onChange(r)}
+                />
+                <span className="pick-text" title={r.path}>
+                  <strong>{r.title}</strong>
+                  <small>{t('filesCount', { count: r.files })}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+          {page.loading && !page.data && <Skeleton className="skeleton-line" count={3} />}
+          {page.error && (
+            <Notice
+              tone="danger"
+              action={
+                <Button size="s" onClick={page.reload}>
+                  {t('retry')}
+                </Button>
+              }
+            >
+              {page.error}
+            </Notice>
+          )}
+          <Pager page={page} label={t('groupDestination')} disabled={disabled} />
         </div>
       )}
-      <div className="inline">
-        <button disabled={disabled || page.loading || page.pageIndex === 0} onClick={page.previous}>
-          {t('previousPage')}
-        </button>
-        <span>{page.pageIndex + 1}</span>
-        <button disabled={disabled || page.loading || !page.data?.next} onClick={page.next}>
-          {t('nextPage')}
-        </button>
-      </div>
-    </section>
+    </fieldset>
   );
 }

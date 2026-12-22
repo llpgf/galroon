@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../core/api', () => ({ api: vi.fn(), bytes: (n: number) => `${n} B` }));
-import { kindChanges, type KindSuggestion } from './ResourceKindsPanel';
+import { kindChanges, type KindSuggestion } from './resourceKinds';
 const s = (rid: string, wid: string, suggested: KindSuggestion['suggested']): KindSuggestion => ({
   resource_id: rid,
   revision: 3,

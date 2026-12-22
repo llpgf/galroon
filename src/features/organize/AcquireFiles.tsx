@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { RefreshCw } from 'lucide-react';
 import { api, bytes, type Resource } from '../../core/api';
+import { Button, IconButton } from '../../ui/Button';
+import { Notice, Skeleton } from '../../ui/Feedback';
+
 type File = { id: string; path: string; relative: string; size: number; archive_entry: boolean };
 type Summary = {
   source_folder: string;
@@ -16,7 +20,8 @@ export type TransferSelection = {
   manifest_digest: string;
   hasArchive: boolean;
 };
-export function AcquireSummary({
+/** The files a transfer takes, all of them unless some are left out. Volumes of one archive go together. */
+export function AcquireFiles({
   resource,
   onSelection,
   disabled = false,
@@ -71,76 +76,81 @@ export function AcquireSummary({
       .map(f => f.id);
     update(summary, checked ? [...new Set([...selected, ...ids])] : selected.filter(id => !ids.includes(id)));
   };
+  const all = !!summary && selected.length === summary.files.length;
   return (
-    <section className="acquire-summary">
-      {summary ? (
-        <>
-          <p aria-live="polite">
-            {t('transferSelection', {
-              count: selected.length,
-              total: summary.files.length,
-              size: bytes(summary.files.filter(f => selected.includes(f.id)).reduce((n, f) => n + f.size, 0)),
-            })}
-          </p>
-          <p>{t('transferSelectionHint')}</p>
-          {summary.volume_groups.length > 0 && (
-            <p>{t('volumeVerificationHint', { count: summary.volume_groups.length })}</p>
-          )}
-          <div className="transfer-selection-actions">
-            <button
+    <section className="acquire-files">
+      {error && (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="s" onClick={() => setRevision(n => n + 1)}>
+              {t('retry')}
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
+      )}
+      {!summary && !error && <Skeleton className="skeleton-row" count={3} />}
+      {summary && (
+        <div className="pick-list">
+          <div className="pick-all">
+            <label>
+              <input
+                type="checkbox"
+                disabled={disabled}
+                checked={all}
+                ref={node => {
+                  if (node) node.indeterminate = !all && selected.length > 0;
+                }}
+                onChange={() => update(summary, all ? [] : summary.files.map(f => f.id))}
+              />
+              <span aria-live="polite">
+                {t('transferSelection', {
+                  count: selected.length,
+                  total: summary.files.length,
+                  size: bytes(
+                    summary.files.filter(f => selected.includes(f.id)).reduce((n, f) => n + f.size, 0),
+                  ),
+                })}
+              </span>
+            </label>
+            <IconButton
+              size="s"
+              label={t('reloadFilePreview')}
               disabled={disabled}
-              onClick={() =>
-                update(
-                  summary,
-                  summary.files.map(f => f.id),
-                )
-              }
+              onClick={() => setRevision(n => n + 1)}
             >
-              {t('selectAllFiles')}
-            </button>
-            <button disabled={disabled} onClick={() => update(summary, [])}>
-              {t('clearFileSelection')}
-            </button>
+              <RefreshCw size={14} />
+            </IconButton>
           </div>
-          <details open>
-            <summary>{t('reviewTransferFiles')}</summary>
-            <div className="transfer-file-list">
-              {summary.files.map(f => {
-                const group = summary.volume_groups.find(g => g.members.includes(f.path));
-                return (
-                  <label className="transfer-file" key={f.id}>
+          <ul>
+            {summary.files.map(f => {
+              const group = summary.volume_groups.find(g => g.members.includes(f.path));
+              return (
+                <li key={f.id}>
+                  <label>
                     <input
                       type="checkbox"
                       disabled={disabled}
                       checked={selected.includes(f.id)}
                       onChange={e => toggle(f, e.target.checked)}
                     />
-                    <span>
-                      <span className="path" title={f.path}>
-                        {f.relative}
-                      </span>
-                      <small>
-                        {bytes(f.size)}
-                        {group && <> · {t('transferVolume', { count: group.members.length })}</>}
-                      </small>
+                    <span className="pick-text" title={f.path}>
+                      <span className="mono">{f.relative}</span>
+                      {group && <small>{t('transferVolume', { count: group.members.length })}</small>}
                     </span>
+                    <span className="file-size">{bytes(f.size)}</span>
                   </label>
-                );
-              })}
-            </div>
-          </details>
-        </>
-      ) : (
-        !error && <p role="status">{t('loading')}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
+      {!!summary?.volume_groups.length && (
+        <p className="hint">{t('volumeVerificationHint', { count: summary.volume_groups.length })}</p>
       )}
-      <button onClick={() => setRevision(n => n + 1)} disabled={disabled || (!summary && !error)}>
-        {t('reloadFilePreview')}
-      </button>
     </section>
   );
 }

@@ -1,12 +1,22 @@
-import { useEditionLabels } from '../work/useEditionLabels';
-import { useCollectionPage } from '../../core/useCollectionPage';
-import { emptyFilters } from '../library/library';
-import { useOwnedWorks, OwnedWorksNotice } from '../../core/useOwnedWorks';
-import { EditionChoice } from '../work/EditionChoice';
-import { useCallback, useState, useEffect, useRef } from 'react';
+import { useCallback, useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
-import { api, type Resource, type Binding } from '../../core/api';
+import { usePreferences } from '../../app/preferences';
+import { api, type Binding, type Resource } from '../../core/api';
+import { coreText } from '../../core/coreText';
+import { useCollectionPage } from '../../core/useCollectionPage';
+import { OwnedWorksNotice, useOwnedWorks } from '../../core/useOwnedWorks';
+import { Button, IconButton } from '../../ui/Button';
+import { Cover, titleLang } from '../../ui/Cover';
+import { Drawer } from '../../ui/Drawer';
+import { Notice, Skeleton } from '../../ui/Feedback';
+import { emptyFilters } from '../library/library';
+import { EditionChoice } from '../work/EditionChoice';
+import { useEditionLabels } from '../work/useEditionLabels';
+import { Pager } from './Pager';
+import { ROLES } from './resourceKinds';
+
+/** Which works, editions and roles a resource belongs to. One of them is where its files are filed. */
 export function ResourceReferences({
   resource,
   onClose,
@@ -16,7 +26,8 @@ export function ResourceReferences({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t, i18n } = useTranslation(),
+    { safe } = usePreferences();
   const [bindings, setBindings] = useState<Binding[]>(resource.bindings),
     [primary, setPrimary] = useState(resource.work_id || ''),
     [labels, setLabels] = useState<Record<string, string>>({}),
@@ -24,22 +35,6 @@ export function ResourceReferences({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [query, setQuery] = useState('');
-  const dialog = useRef<HTMLDialogElement>(null),
-    heading = useRef<HTMLHeadingElement>(null),
-    search = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const node = dialog.current;
-    node?.showModal();
-    return () => {
-      node?.close();
-      if (origin?.isConnected) origin.focus({ preventScroll: true });
-    };
-  }, []);
-  useEffect(() => {
-    if (review) heading.current?.focus();
-    else search.current?.focus();
-  }, [review]);
   const page = useCollectionPage(
     {
       filters: emptyFilters,
@@ -50,6 +45,7 @@ export function ResourceReferences({
       locale: i18n.language,
     },
     0,
+    12,
   );
   const works = page.data?.items || [];
   const selectedWorks = useOwnedWorks(
@@ -94,175 +90,172 @@ export function ResourceReferences({
       setBusy(false);
     }
   };
+  const waiting =
+    selectedWorks.loading || !!selectedWorks.error || selectedLabels.loading || !!selectedLabels.error;
+  const others = works.filter(w => !bindings.some(b => b.work_id === w.id));
   return (
-    <dialog
-      ref={dialog}
-      className="resource-references-modal"
-      aria-labelledby="references-title"
-      onKeyDown={e => {
-        if (e.key !== 'Tab') return;
-        const controls = Array.from(
-          e.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])',
-          ),
-        ).filter(el => el.getClientRects().length > 0);
-        const first = controls[0],
-          last = controls.at(-1);
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last?.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first?.focus();
-        }
-      }}
-      onCancel={e => {
-        e.preventDefault();
-        if (!busy) onClose();
-      }}
-    >
-      <aside className="drawer">
-        <button className="drawer-close" disabled={busy} aria-label={t('close')} onClick={onClose}>
-          <X size={18} />
-        </button>
-        <h2 ref={heading} tabIndex={-1} id="references-title">
-          {t('resourceReferences')}
-        </h2>
-        <p>{t('referencesHint')}</p>
-        <p className="path">{resource.path}</p>
-        {!review ? (
+    <Drawer
+      wide
+      title={t(review ? 'reviewReferences' : 'resourceReferences')}
+      subtitle={<span className="mono">{resource.path}</span>}
+      locked={busy}
+      onClose={onClose}
+      footer={
+        review ? (
           <>
-            <label>
-              {t('findWorks')}
-              <input ref={search} type="search" value={query} onChange={e => setQuery(e.target.value)} />
-            </label>
-            {page.loading && <p role="status">{t('loading')}</p>}
-            {page.error && (
-              <div role="alert">
-                <p>{page.error}</p>
-                <button onClick={page.reload}>{t('retry')}</button>
-              </div>
-            )}
-            {works.map(w => {
-              const binding = bindings.find(b => b.work_id === w.id);
-              return (
-                <section className="reference-choice" key={w.id}>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={!!binding}
-                      onChange={e => toggle(w.id, e.target.checked)}
-                    />
-                    {w.title}
-                  </label>
-                  {binding && (
-                    <>
-                      <EditionChoice
-                        workId={w.id}
-                        value={binding.release_id}
-                        selectedLabel={
-                          binding.release_id ? selectedLabels.labels[binding.release_id] : undefined
-                        }
-                        onChange={id => change(w.id, { release_id: id })}
-                        onLabels={receiveLabels}
-                      />
-                      <label>
-                        {t('resourceRole')}
-                        <select
-                          value={binding.role}
-                          onChange={e => change(w.id, { role: e.target.value as Binding['role'] })}
-                        >
-                          {(
-                            ['main', 'patch', 'extra', 'soundtrack', 'drama', 'save', 'unknown'] as const
-                          ).map(role => (
-                            <option key={role} value={role}>
-                              {t('role_' + role)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="checkbox-label">
-                        <input
-                          type="radio"
-                          name="primaryWork"
-                          checked={primary === w.id}
-                          onChange={() => setPrimary(w.id)}
-                        />
-                        {t('physicalPrimary')}
-                      </label>
-                    </>
-                  )}
-                </section>
-              );
-            })}
-            <div className="inline">
-              <button disabled={page.loading || page.pageIndex === 0} onClick={page.previous}>
-                {t('previousPage')}
-              </button>
-              <span>{page.pageIndex + 1}</span>
-              <button disabled={page.loading || !page.data?.next} onClick={page.next}>
-                {t('nextPage')}
-              </button>
-            </div>
-            <OwnedWorksNotice state={selectedWorks} />
-            {selectedLabels.loading && <p role="status">{t('loading')}</p>}
-            {selectedLabels.error && (
-              <div role="alert">
-                <p>{selectedLabels.error}</p>
-                <button onClick={selectedLabels.retry}>{t('retry')}</button>
-              </div>
-            )}
-            <footer>
-              <button
-                className="primary"
-                disabled={
-                  busy ||
-                  selectedWorks.loading ||
-                  !!selectedWorks.error ||
-                  selectedLabels.loading ||
-                  !!selectedLabels.error
-                }
-                onClick={() => setReview(true)}
-              >
-                {t('reviewReferences')}
-              </button>
-            </footer>
+            <Button disabled={busy} onClick={() => setReview(false)}>
+              {t('back')}
+            </Button>
+            <Button variant="primary" loading={busy} onClick={() => void submit()}>
+              {t('confirmReferences')}
+            </Button>
           </>
         ) : (
-          <>
-            <p>{t('primaryReview', { work: primary ? name(primary) : t('unmatched') })}</p>
-            {bindings.length === 0 ? (
-              <p>{t('removeReferencesHint')}</p>
-            ) : (
-              bindings.map(b => (
-                <div className="plan-item" key={b.work_id}>
-                  <h3>{name(b.work_id)}</h3>
-                  <p>
+          <Button variant="primary" disabled={busy || waiting} onClick={() => setReview(true)}>
+            {t('reviewReferences')}
+          </Button>
+        )
+      }
+    >
+      {error && <Notice tone="danger">{coreText(t, error)}</Notice>}
+      {!review ? (
+        <>
+          <p className="hint">{t('referencesHint')}</p>
+          <ul className="reference-list">
+            {bindings.map(b => (
+              <li key={b.work_id}>
+                <header>
+                  <strong>{name(b.work_id)}</strong>
+                  <IconButton
+                    size="s"
+                    label={t('removeReference', { work: name(b.work_id) })}
+                    onClick={() => toggle(b.work_id, false)}
+                  >
+                    <X size={15} />
+                  </IconButton>
+                </header>
+                <div className="reference-fields">
+                  <EditionChoice
+                    workId={b.work_id}
+                    value={b.release_id}
+                    selectedLabel={b.release_id ? selectedLabels.labels[b.release_id] : undefined}
+                    onChange={id => change(b.work_id, { release_id: id })}
+                    onLabels={receiveLabels}
+                  />
+                  <label>
+                    {t('resourceRole')}
+                    <select
+                      value={b.role}
+                      onChange={e => change(b.work_id, { role: e.target.value as Binding['role'] })}
+                    >
+                      {ROLES.map(role => (
+                        <option key={role} value={role}>
+                          {t('role_' + role)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                {bindings.length > 1 && (
+                  <label className="choice-row">
+                    <input
+                      type="radio"
+                      name="primaryWork"
+                      checked={primary === b.work_id}
+                      onChange={() => setPrimary(b.work_id)}
+                    />
+                    {t('physicalPrimary')}
+                  </label>
+                )}
+              </li>
+            ))}
+            {!bindings.length && <li className="hint">{t('unmatched')}</li>}
+          </ul>
+          <OwnedWorksNotice state={selectedWorks} />
+          {selectedLabels.error && (
+            <Notice
+              tone="danger"
+              action={
+                <Button size="s" onClick={selectedLabels.retry}>
+                  {t('retry')}
+                </Button>
+              }
+            >
+              {selectedLabels.error}
+            </Notice>
+          )}
+          <section className="reference-add">
+            <h3>{t('addReference')}</h3>
+            <span className="finder-field">
+              <Search size={16} aria-hidden="true" />
+              <input
+                data-autofocus
+                type="search"
+                aria-label={t('findWorks')}
+                placeholder={t('findWorks')}
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+              />
+            </span>
+            {page.error && (
+              <Notice
+                tone="danger"
+                action={
+                  <Button size="s" onClick={page.reload}>
+                    {t('retry')}
+                  </Button>
+                }
+              >
+                {page.error}
+              </Notice>
+            )}
+            {page.loading && !page.data && <Skeleton className="skeleton-row" count={4} />}
+            <ul className="finder-list">
+              {others.map(w => (
+                <li key={w.id}>
+                  <Cover id={w.id} title={w.title} source={w.cover} hidden={safe} />
+                  <span className="finder-text">
+                    <strong lang={titleLang(w.title)}>{w.title}</strong>
+                    <small>{[w.developer, w.released].filter(Boolean).join(' · ')}</small>
+                  </span>
+                  <Button
+                    size="s"
+                    icon={<Plus size={15} />}
+                    aria-label={`${t('linkWork')}: ${w.title}`}
+                    onClick={() => toggle(w.id, true)}
+                  >
+                    {t('linkWork')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {page.data && !works.length && <p className="hint">{t('noResults')}</p>}
+            <Pager page={page} label={t('addReference')} />
+          </section>
+        </>
+      ) : (
+        <>
+          <p>{t('primaryReview', { work: primary ? name(primary) : t('unmatched') })}</p>
+          {bindings.length === 0 ? (
+            <Notice tone="warn">{t('removeReferencesHint')}</Notice>
+          ) : (
+            <ul className="group-result">
+              {bindings.map(b => (
+                <li key={b.work_id}>
+                  <strong>{name(b.work_id)}</strong>
+                  <small>
                     {b.release_id
                       ? selectedLabels.labels[b.release_id] || labels[b.release_id] || b.release_id
                       : t('noEdition')}{' '}
                     · {t('role_' + b.role)}
-                  </p>
-                </div>
-              ))
-            )}
-            <p>{t('referencesNoMoves')}</p>
-            <footer>
-              <button disabled={busy} onClick={() => setReview(false)}>
-                {t('back')}
-              </button>
-              <button className="primary" disabled={busy} onClick={() => void submit()}>
-                {t('confirmReferences')}
-              </button>
-            </footer>
-          </>
-        )}
-        {error && (
-          <p className="error-text" role="alert">
-            {error}
-          </p>
-        )}
-      </aside>
-    </dialog>
+                  </small>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="hint">{t('referencesNoMoves')}</p>
+        </>
+      )}
+    </Drawer>
   );
 }

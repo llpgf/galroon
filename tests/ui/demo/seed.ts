@@ -64,7 +64,17 @@ export async function seed(state: string, library: string) {
       }
     };
     const scan = async () => {
-      await core.api('/scans', { root_id: root.id, scope: '', exclude: [] }).catch(() => {});
+      // Core refuses a scan while a match is running.
+      for (let i = 0; ; i++) {
+        await settle();
+        const refused = await core
+          .api('/scans', { root_id: root.id, scope: '', exclude: [] })
+          .then(() => null)
+          .catch((e: Error) => e);
+        if (!refused) break;
+        if (i >= 40) throw refused;
+        await new Promise(r => setTimeout(r, 250));
+      }
       await settle();
     };
     await scan();

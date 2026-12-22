@@ -26,6 +26,8 @@ const subscribeHash = (listener: () => void) => {
 };
 const readHash = () => window.location.hash;
 
+/** Organize from left to right: find the work, file it, everything there is. */
+export type OrganizeStage = 'unmatched' | 'to_file' | 'all';
 export type LibraryView = { status: string; query: string; seed: { filters: Filters; at: number } | null };
 type Navigation = {
   route: Route;
@@ -39,8 +41,9 @@ type Navigation = {
   library: LibraryView;
   setLibrary: (change: Partial<LibraryView>) => void;
   openLibrary: (status?: string, filters?: Partial<Filters>, query?: string) => void;
-  organizeStatus: string;
-  setOrganizeStatus: (status: string) => void;
+  /** The stage of Organize to show; '' lets the page open on the first one with something to do. */
+  organizeStatus: OrganizeStage | '';
+  setOrganizeStatus: (stage: OrganizeStage) => void;
   seedOf: (id: string) => { work: Work; search?: DiscoveryQuery } | undefined;
 };
 const NavigationContext = createContext<Navigation | null>(null);
@@ -58,7 +61,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const hash = useSyncExternalStore(subscribeHash, readHash);
   const route = useMemo(() => parseRoute(hash) || HOME, [hash]);
   const [library, setLibraryState] = useState<LibraryView>({ status: 'all', query: '', seed: null });
-  const [organizeStatus, setOrganizeStatus] = useState('all');
+  const [organizeStatus, setOrganizeStatus] = useState<OrganizeStage | ''>('');
   const [reference, setReference] = useState<DiscoveryWork | null>(null);
   const seeds = useRef(new Map<string, { work: Work; search?: DiscoveryQuery }>()).current;
   const positions = useRef(new Map<string, number>()).current;

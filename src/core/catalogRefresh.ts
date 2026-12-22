@@ -18,7 +18,7 @@ export async function readCatalogView(target: string | null) {
     access.can_write ? api<Isolated[]>('/quarantine') : Promise.resolve([]),
     api<CatalogChange>('/changes'),
     api<CollectionContext>('/context'),
-    api<{ works: number; unassigned: number; revision: number }>('/dashboard'),
+    api<{ works: number; unassigned: number; resources?: number; revision: number }>('/dashboard'),
     target
       ? api<Work>(`/works/${encodeURIComponent(target)}`).catch(e => {
           if (e instanceof Error && e.message === 'Work not found or merged') return null;

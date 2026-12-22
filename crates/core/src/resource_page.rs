@@ -21,6 +21,9 @@ pub struct Options {
     root_id: String,
     #[serde(default)]
     exclude_id: String,
+    /// Only resources bound with this role to any work.
+    #[serde(default)]
+    role: String,
     before: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
@@ -34,6 +37,8 @@ struct Cursor {
     root_id: String,
     #[serde(default)]
     exclude_id: String,
+    #[serde(default)]
+    role: String,
     offset: i64,
 }
 pub async fn read(State(a): State<App>, h: HeaderMap, Query(q): Query<Options>) -> crate::Result<Value> {
@@ -44,6 +49,7 @@ fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
         || q.exclude_id.len() > 512
         || q.query.len() > 512
         || !["", "all", "matched", "unmatched"].contains(&q.status.as_str())
+        || !(q.role.is_empty() || crate::resource_kinds::ROLES.contains(&q.role.as_str()))
     {
         return Err(ApiError("Invalid resource query".into()));
     }
@@ -62,6 +68,7 @@ fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
             || cursor.status != q.status
             || cursor.root_id != q.root_id
             || cursor.exclude_id != q.exclude_id
+            || cursor.role != q.role
             || cursor.offset < 0
         {
             return Err(ApiError("Resources changed. Restart from the first page.".into()));
@@ -78,16 +85,18 @@ fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
         |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
     )?;
     let search = q.query.to_lowercase();
-    let filter=" FROM resources r JOIN roots rt ON rt.id=r.root_id WHERE EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id) AND (?1 IN ('','all') OR (?1='matched' AND r.work_id IS NOT NULL) OR (?1='unmatched' AND r.work_id IS NULL)) AND (?3='' OR r.root_id=?3) AND (?4='' OR r.id<>?4) AND (?2='' OR instr(resource_search_lower(r.title||' '||r.relative_path),?2)>0)";
+    let filter=" FROM resources r JOIN roots rt ON rt.id=r.root_id WHERE EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id) AND (?1 IN ('','all') OR (?1='matched' AND r.work_id IS NOT NULL) OR (?1='unmatched' AND r.work_id IS NULL)) AND (?3='' OR r.root_id=?3) AND (?4='' OR r.id<>?4) AND (?2='' OR instr(resource_search_lower(r.title||' '||r.relative_path),?2)>0) AND (?5='' OR EXISTS(SELECT 1 FROM resource_bindings b WHERE b.resource_id=r.id AND b.role=?5))";
     let total: i64 = c.query_row(
         &format!("SELECT count(*){filter}"),
-        params![q.status, search, q.root_id, q.exclude_id],
+        params![q.status, search, q.root_id, q.exclude_id, q.role],
         |r| r.get(0),
     )?;
     let mut statement =
-        c.prepare(&format!("SELECT r.id{filter} ORDER BY r.title,r.id LIMIT 61 OFFSET ?5"))?;
+        c.prepare(&format!("SELECT r.id{filter} ORDER BY r.title,r.id LIMIT 61 OFFSET ?6"))?;
     let mut ids = statement
-        .query_map(params![q.status, search, q.root_id, q.exclude_id, offset], |r| r.get::<_, String>(0))?
+        .query_map(params![q.status, search, q.root_id, q.exclude_id, q.role, offset], |r| {
+            r.get::<_, String>(0)
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let more = ids.len() > 60;
     ids.truncate(60);
@@ -104,6 +113,7 @@ fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
                 status: q.status.clone(),
                 root_id: q.root_id.clone(),
                 exclude_id: q.exclude_id.clone(),
+                role: q.role.clone(),
                 offset: offset + 60,
             })
             .map_err(|e| ApiError(e.to_string()))?,
@@ -168,6 +178,15 @@ mod tests {
             page(&c, &Options { query: "r124".into(), ..Default::default() }).ok().unwrap()["total"],
             1
         );
+        let of_role = |role: &str| page(&c, &Options { role: role.into(), ..Default::default() });
+        assert_eq!(of_role("patch").ok().unwrap()["total"], 125);
+        assert_eq!(of_role("save").ok().unwrap()["total"], 0);
+        assert!(of_role("invalid").is_err());
+        assert!(page(
+            &c,
+            &Options { role: "patch".into(), before: Some(cursor.clone()), ..Default::default() }
+        )
+        .is_err());
         let mut foreign: Value = serde_json::from_str(&cursor).unwrap();
         foreign["library"] = json!("another");
         assert!(page(&c, &Options { before: Some(foreign.to_string()), ..Default::default() }).is_err());
@@ -368,6 +387,7 @@ mod scale_tests {
                             status: String::new(),
                             root_id: String::new(),
                             exclude_id: String::new(),
+                            role: String::new(),
                             offset,
                         })
                         .unwrap(),

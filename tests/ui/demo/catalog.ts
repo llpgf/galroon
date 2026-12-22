@@ -287,11 +287,33 @@ export const works: DemoWork[] = [
 
 /** Newly arrived folders that nothing has matched yet: this month's batch. */
 export const inbox: [string, 'dir' | 'file', number][] = [
-  ['[261225][Koharu Works] 聖夜のクラウンメイデン DL版', 'dir', 5200],
+  ['聖夜のクラウンメイデン DL版', 'dir', 5200],
   ['聖夜のクラウンメイデン 予約特典ドラマCD', 'dir', 260],
   ['RJ990777', 'dir', 830],
   ['冬物語セット', 'dir', 2900],
   ['1368659', 'dir', 3100],
+  ['硝子の街 初回限定版', 'dir', 4300],
+  ['コトリの森 全CGセーブデータ', 'dir', 3],
+];
+
+/** Works only the stand-in VNDB knows: two that share a name, so a person has to choose. */
+export const unowned = [
+  {
+    id: 'v800008',
+    title: 'Seiya no Crown Maiden',
+    alttitle: '聖夜のクラウンメイデン',
+    released: '2026-12-25',
+    studio: 'Lumière Soft',
+    description: '平安夜失蹤的王冠，與自稱是聖誕老人學徒的少女。',
+  },
+  {
+    id: 'v800021',
+    title: 'Seiya no Crown Maiden (2019)',
+    alttitle: '聖夜のクラウンメイデン',
+    released: '2019-12-20',
+    studio: 'NOCTURNE',
+    description: '十年後的平安夜，王冠再次失蹤。',
+  },
 ];
 
 const NAMES: [string, string][] = [

@@ -860,6 +860,7 @@ export type CollectionContext = {
   capabilities: {
     resource_preview_paging?: boolean;
     resource_members_paging?: boolean;
+    resource_role_filter?: boolean;
     resource_grouping_scoped?: boolean;
     edition_membership_edit?: boolean;
     work_scoped_reads?: boolean;

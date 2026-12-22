@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import {
-  api,
   folder,
   isLocalDesktop,
   type Job,
@@ -10,6 +9,7 @@ import {
   type Work,
 } from '../core/api';
 import { AcquireDrawer } from '../features/organize/AcquireDrawer';
+import { whenIdle } from '../features/organize/organizeBatch';
 import { OrganizeDrawer } from '../features/organize/OrganizeDrawer';
 import { PlanDrawer } from '../features/organize/PlanDrawer';
 import { MatchDrawer } from '../features/organize/MatchDrawer';
@@ -49,8 +49,11 @@ export type Dialog =
 type Dialogs = {
   open: (dialog: Dialog) => void;
   close: () => void;
-  /** Asks where to move a resource, then shows the plan for review. Nothing moves before approval. */
-  previewMove: (resource: Resource) => void;
+  /**
+   * Shows the plan for moving a resource, for review. Nothing moves before approval. Asks where to unless the
+   * destination is known already.
+   */
+  previewMove: (resource: Resource, destination?: string | null) => void;
   lastPlan: Plan | null;
 };
 const DialogContext = createContext<Dialogs | null>(null);
@@ -70,14 +73,14 @@ export function DialogProvider({ children }: { children: ReactNode }) {
     setDialog(next);
   }, []);
   const close = useCallback(() => setDialog(null), []);
-  const previewMove = (resource: Resource) => {
-    if (!isLocalDesktop()) return open({ kind: 'organize', resource });
+  const previewMove = (resource: Resource, known?: string | null) => {
+    if (!known && !isLocalDesktop()) return open({ kind: 'organize', resource });
     void act(async () => {
-      const destination = await folder();
+      const destination = known || (await folder());
       if (destination)
         open({
           kind: 'plan',
-          plan: await api<Plan>('/plans/organize', { resource_id: resource.id, destination }),
+          plan: await whenIdle<Plan>('/plans/organize', { resource_id: resource.id, destination }),
         });
     });
   };

@@ -38,7 +38,7 @@ Response fields: `source` (`id`, `title`, `revision`, `root_id`), filtered `tota
 
 Current frontend additionally requires `capabilities.resource_grouping_scoped: true`; older Core builds must be updated before entering the collection. API1/schema41 remain unchanged.
 
-GET `/resources/page` accepts optional `root_id` and `exclude_id` strings (up to512 bytes each). Filtering precedes60-result paging; cursor scope includes both fields and rejects reuse with different values. Omitted values retain unscoped behavior. Prior unscoped cursors default both fields to empty.
+GET `/resources/page` accepts optional `root_id` and `exclude_id` strings (up to512 bytes each). Filtering precedes60-result paging; cursor scope includes both fields and rejects reuse with different values. Omitted values retain unscoped behavior. Prior unscoped cursors default both fields to empty. `role` (one of the binding roles) narrows the same way; clients use it only when `/context` reports `resource_role_filter`.
 
 GET `/resources/{id}/members` and regroup previews include nullable `work_title` and `edition_label` on each exact binding. These labels participate in the preview digest; changed labels require a fresh preview before applying. Missing labels retain identity fallback in the frontend. Grouping changes catalog membership only. Per-resource member snapshots remain complete arrays.
 

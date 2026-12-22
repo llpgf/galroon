@@ -16,6 +16,7 @@ const exact: Record<string, string> = {
   'Scan completed with errors. Some folders could not be read.': 'coreText_scanErrors',
   'Matching complete. Uncertain resources remain Unmatched.': 'coreText_matchComplete',
   'Not checked against VNDB yet.': 'coreText_notChecked',
+  'Pause running tasks and wait for file operations to finish first': 'coreText_busy',
   'Local device identity is invalid': 'coreText_deviceIdentity',
   "The folder's brand and release date belong to a different work with the same name.":
     'coreText_releaseConflict',
@@ -25,6 +26,7 @@ const exact: Record<string, string> = {
 };
 const prefixed: [string, string][] = [
   ['A different source name needs review: ', 'coreText_otherSourceName'],
+  ['DLsite lookup failed ', 'coreText_dlsiteFailed'],
   ['File name is not valid UTF-8 and was skipped: ', 'coreText_nonUtf8Skipped'],
   ['VNDB returned ', 'coreText_vndbStatus'],
 ];

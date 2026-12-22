@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FolderOpen } from 'lucide-react';
-import { AcquireSummary, type TransferSelection } from '../activity/AcquireSummary';
+import { FolderOpen, HardDriveDownload } from 'lucide-react';
 import { collectionStorageKey, api, folder, isLocalDesktop, type Resource } from '../../core/api';
+import { Button } from '../../ui/Button';
+import { Drawer } from '../../ui/Drawer';
+import { Notice } from '../../ui/Feedback';
+import { Segmented } from '../../ui/Segmented';
+import { AcquireFiles, type TransferSelection } from './AcquireFiles';
+
 const destinationKey = () => collectionStorageKey('acquire.destination');
 function savedDestination() {
   try {
@@ -11,13 +16,16 @@ function savedDestination() {
     return '';
   }
 }
+/** Copies a resource's files to a folder on Core's computer, or uses them where they are. */
 export function AcquirePanel({
   resource,
   onStarted,
+  onClose,
   deviceName,
 }: {
   resource: Resource;
   onStarted: () => void;
+  onClose: () => void;
   deviceName?: string;
 }) {
   const { t } = useTranslation();
@@ -64,41 +72,65 @@ export function AcquirePanel({
       setBusy(false);
     }
   };
+  const ready =
+    !!target && !!selection && selection.resourceId === resource.id && selection.file_ids.length > 0;
   return (
-    <>
-      <div className="eyebrow">{t('localAcquisition')}</div>
-      <h2>{t('acquireTitle')}</h2>
-      <p>{t('acquireHint')}</p>
-      <p>{t('operationOnComputer', { device: deviceName || t('unknown') })}</p>
-      <p>{resource.title}</p>
-      <label>
-        {t('acquisitionAction')}
-        <select
-          value={reuse ? 'reuse' : 'copy'}
-          disabled={busy}
-          onChange={e => {
-            setReuse(e.target.value === 'reuse');
-            setError('');
-          }}
+    <Drawer
+      wide
+      title={t('acquireTitle')}
+      subtitle={
+        <>
+          {resource.title} · {t('operationOnComputer', { device: deviceName || t('unknown') })}
+        </>
+      }
+      locked={busy}
+      onClose={onClose}
+      footer={
+        <Button
+          variant="primary"
+          icon={<HardDriveDownload size={16} />}
+          loading={busy}
+          disabled={busy || !ready}
+          onClick={() => void start()}
         >
-          <option value="copy">{t('copyToFolder')}</option>
-          <option value="reuse">{t('useExistingFiles')}</option>
-        </select>
-      </label>
-      <AcquireSummary resource={resource} onSelection={setSelection} disabled={busy} />
+          {t(reuse ? 'confirmExistingFiles' : 'startTransfer')}
+        </Button>
+      }
+    >
+      {error && <Notice tone="danger">{error}</Notice>}
+      <Segmented
+        label={t('acquisitionAction')}
+        value={reuse ? 'reuse' : 'copy'}
+        options={[
+          { value: 'copy', label: t('copyToFolder') },
+          { value: 'reuse', label: t('useExistingFiles') },
+        ]}
+        onChange={value => {
+          if (busy) return;
+          setReuse(value === 'reuse');
+          setError('');
+        }}
+      />
       {reuse ? (
         <>
-          <p>{t('reuseExistingHint')}</p>
+          <p className="hint">{t('reuseExistingHint')}</p>
           <label>
             {t('existingFolder')}
-            <input readOnly value={selection?.sourceFolder || ''} title={selection?.sourceFolder || ''} />
+            <input
+              className="mono"
+              readOnly
+              value={selection?.sourceFolder || ''}
+              title={selection?.sourceFolder || ''}
+            />
           </label>
         </>
       ) : (
-        <>
-          <label>
-            {t('destination')}
+        <section className="acquire-destination">
+          <label htmlFor="acquire-destination">{t('destination')}</label>
+          <div className="row">
             <input
+              id="acquire-destination"
+              className="mono"
               value={destination}
               disabled={busy}
               placeholder={localDesktop ? undefined : t('corePathPlaceholder')}
@@ -107,11 +139,9 @@ export function AcquirePanel({
                 setNotice('');
               }}
             />
-          </label>
-          {!localDesktop && <p className="muted">{t('corePathHint')}</p>}
-          <div className="destination-actions">
             {localDesktop && (
-              <button
+              <Button
+                icon={<FolderOpen size={16} />}
                 disabled={busy}
                 onClick={() => {
                   void folder()
@@ -124,44 +154,52 @@ export function AcquirePanel({
                     .catch(e => setError(String(e)));
                 }}
               >
-                <FolderOpen size={16} />
                 {t('browse')}
-              </button>
-            )}
-            <button disabled={busy || !destination.trim()} onClick={() => changeDefault(destination.trim())}>
-              {t('saveDefaultDestination')}
-            </button>
-            {saved && (
-              <>
-                <button disabled={busy} onClick={() => setDestination(saved)}>
-                  {t('useDefaultDestination')}
-                </button>
-                <button disabled={busy} onClick={() => changeDefault('')}>
-                  {t('clearDefaultDestination')}
-                </button>
-              </>
+              </Button>
             )}
           </div>
-          <p className="muted">
-            {t('destinationDefaultHint')}
-            {saved && (
-              <>
-                {' '}
-                <span className="path">{saved}</span>
-              </>
+          {!localDesktop && <p className="hint">{t('corePathHint')}</p>}
+          <div className="row acquire-default">
+            {destination.trim() !== saved && (
+              <Button
+                size="s"
+                variant="quiet"
+                disabled={busy || !destination.trim()}
+                onClick={() => changeDefault(destination.trim())}
+              >
+                {t('saveDefaultDestination')}
+              </Button>
             )}
-          </p>
-          <p>{t('sameDestinationHint')}</p>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={extract && selection?.hasArchive === true}
-              disabled={busy || !selection?.hasArchive}
-              onChange={e => setExtract(e.target.checked)}
-            />
-            {t('extract')}
-          </label>
-        </>
+            {saved && saved !== destination.trim() && (
+              <Button size="s" variant="quiet" disabled={busy} onClick={() => setDestination(saved)}>
+                {t('useDefaultDestination')}
+              </Button>
+            )}
+            {saved && (
+              <Button size="s" variant="quiet" disabled={busy} onClick={() => changeDefault('')}>
+                {t('clearDefaultDestination')}
+              </Button>
+            )}
+            {notice && (
+              <span className="hint" role="status">
+                {notice}
+              </span>
+            )}
+          </div>
+          <p className="hint">{t('sameDestinationHint')}</p>
+        </section>
+      )}
+      <AcquireFiles resource={resource} onSelection={setSelection} disabled={busy} />
+      {!reuse && selection?.hasArchive && (
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={extract}
+            disabled={busy}
+            onChange={e => setExtract(e.target.checked)}
+          />
+          {t('extract')}
+        </label>
       )}
       {selection?.hasArchive && (
         <label>
@@ -176,27 +214,6 @@ export function AcquirePanel({
           <small>{t('passwordHint')}</small>
         </label>
       )}
-      {notice && <p role="status">{notice}</p>}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-      <footer>
-        <button
-          className="primary"
-          disabled={
-            busy ||
-            !target ||
-            !selection ||
-            selection.resourceId !== resource.id ||
-            !selection.file_ids.length
-          }
-          onClick={() => void start()}
-        >
-          {t(reuse ? 'confirmExistingFiles' : 'startTransfer')}
-        </button>
-      </footer>
-    </>
+    </Drawer>
   );
 }

@@ -34,6 +34,8 @@ export function Drawer({
     if (!dialog || dialog.open) return;
     const opener = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    // The browser would pick the close button; a sheet that starts with a field marks it.
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
       dialog.close();
       if (opener?.isConnected) opener.focus({ preventScroll: true });

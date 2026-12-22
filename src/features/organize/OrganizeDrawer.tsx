@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { useDialogs } from '../../app/dialogs';
-import { api, type Plan, type Resource } from '../../core/api';
+import { type Plan, type Resource } from '../../core/api';
+import { coreText } from '../../core/coreText';
 import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { Notice } from '../../ui/Feedback';
+import { whenIdle } from './organizeBatch';
 
 /** Core runs elsewhere, so its folders can't be browsed from here: the destination is typed. */
 export function OrganizeDrawer({ resource, onClose }: { resource: Resource; onClose: () => void }) {
@@ -26,7 +28,7 @@ export function OrganizeDrawer({ resource, onClose }: { resource: Resource; onCl
           disabled={!destination.trim()}
           onClick={() =>
             void act(async () => {
-              const plan = await api<Plan>('/plans/organize', {
+              const plan = await whenIdle<Plan>('/plans/organize', {
                 resource_id: resource.id,
                 destination: destination.trim(),
               });
@@ -49,7 +51,7 @@ export function OrganizeDrawer({ resource, onClose }: { resource: Resource; onCl
         />
       </label>
       <p className="hint">{t('corePathHint')}</p>
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{coreText(t, error)}</Notice>}
     </Drawer>
   );
 }

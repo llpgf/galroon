@@ -46,7 +46,7 @@ export type Catalog = {
   jobPage: JobPage;
   plans: Plan[];
   isolated: Isolated[];
-  summary: { works: number; unassigned: number };
+  summary: { works: number; unassigned: number; resources?: number };
   /** Goes up whenever the collection changed; readers use it to know when to read again. */
   generation: number;
   busy: boolean;
@@ -80,7 +80,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     [jobPage, setJobPage] = useState<JobPage>({ items: [], next: null }),
     [plans, setPlans] = useState<Plan[]>([]),
     [isolated, setIsolated] = useState<Isolated[]>([]),
-    [summary, setSummary] = useState({ works: 0, unassigned: 0 }),
+    [summary, setSummary] = useState<Catalog['summary']>({ works: 0, unassigned: 0 }),
     [generation, setGeneration] = useState(0);
   const updates = useUpdates(
     ready && context ? context.core.device.id + ':' + context.core.instance_id : null,

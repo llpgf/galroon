@@ -1,6 +1,6 @@
 // A tiny offline stand-in for api.vndb.org/kana that knows only the demo collection.
 import { createServer, type Server } from 'node:http';
-import { calendarTitles, charactersOf, staff, works, type DemoWork } from './catalog.ts';
+import { calendarTitles, charactersOf, staff, unowned, works, type DemoWork } from './catalog.ts';
 
 export const coverUrl = (id: string) => `https://t.vndb.org/cv/${id.slice(-2)}/${id.replace(/\D/g, '')}.jpg`;
 export const portraitUrl = (id: string) =>
@@ -88,8 +88,23 @@ const folded = (s: string) =>
 
 function answer(endpoint: string, body: any): unknown[] {
   const filters = body.filters as Filter;
-  if (endpoint === 'vn')
-    return works
+  if (endpoint === 'vn') {
+    const others = unowned
+      .filter(w =>
+        match(filters, (field, value) =>
+          field === 'id'
+            ? w.id === value
+            : field === 'search' && folded(w.alttitle).includes(folded(String(value))),
+        ),
+      )
+      .map(({ studio, ...w }) => ({
+        ...w,
+        aliases: [],
+        image: image(coverUrl(w.id)),
+        developers: [developer(studio)],
+        tags: [],
+      }));
+    const known = works
       .filter(w => !w.bare)
       .filter(w =>
         match(filters, (field, value) => {
@@ -106,6 +121,8 @@ function answer(endpoint: string, body: any): unknown[] {
         }),
       )
       .map(w => vn(w));
+    return [...known, ...others];
+  }
   if (endpoint === 'character')
     return works
       .filter(w => !w.bare)

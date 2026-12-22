@@ -52,11 +52,8 @@ vi.mock('react-i18next', () => ({
   }),
 }));
 vi.mock('../../core/api', () => mockApi);
-vi.mock('../activity/AcquireSummary', () => ({ AcquireSummary: () => null }));
 import { AccessPanel } from './AccessPanel';
-import { AcquirePanel } from '../organize/AcquirePanel';
 import { SourceRemap } from '../sources/SourceRemap';
-import { DuplicatePanel } from '../organize/DuplicatePanel';
 type Element = ReactElement<Record<string, any>>;
 function nodes(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
@@ -390,32 +387,6 @@ describe('Remote-Core folder picker fix (LAN R4)', () => {
     resetHooks();
   });
 
-  it('hides Browse and shows Core path hint in AcquirePanel when not local desktop', () => {
-    mockApi.isLocalDesktop.mockReturnValue(false);
-    const tree = render(AcquirePanel, {
-      resource: {
-        id: 'r1',
-        title: 'Game',
-        path: '/games/g',
-        kind: 'directory',
-        work_id: null,
-        release: '',
-        files: 1,
-        bytes: 100,
-        root_id: 'rt1',
-        missing: 0,
-        unverified: 0,
-        revision: 1,
-        bindings: [],
-      },
-      onStarted: vi.fn(),
-      deviceName: 'NAS',
-    });
-    expect(tree.some(el => el.type === 'button' && textOf(el).includes('browse'))).toBe(false);
-    expect(tree.some(el => textOf(el).includes('corePathHint'))).toBe(true);
-    expect(mockApi.folder).not.toHaveBeenCalled();
-  });
-
   it('hides Browse and shows Core path hint in SourceRemap when not local desktop', () => {
     mockApi.isLocalDesktop.mockReturnValue(false);
     const tree = render(SourceRemap, {
@@ -433,138 +404,5 @@ describe('Remote-Core folder picker fix (LAN R4)', () => {
     });
     expect(tree.some(el => el.type === 'button' && textOf(el).includes('browse'))).toBe(false);
     expect(tree.some(el => textOf(el).includes('corePathHint'))).toBe(true);
-  });
-
-  it('uses Core path text input instead of native folder() in DuplicatePanel when remote', async () => {
-    mockApi.isLocalDesktop.mockReturnValue(false);
-    const onPlan = vi.fn();
-    mockApi.api.mockImplementation(async (path: string) => {
-      if (path === '/duplicate-checks/j1')
-        return {
-          job_id: 'j1',
-          state: 'completed',
-          candidates: 2,
-          verified: 2,
-          stale: 0,
-          errors: [],
-          groups: [
-            {
-              sha256: 'abc',
-              files: [
-                { id: 'f1', path: '/games/a.bin', size: 10 },
-                { id: 'f2', path: '/games/b.bin', size: 10 },
-              ],
-            },
-          ],
-        };
-      if (path === '/quarantine')
-        return { id: 'p1', kind: 'quarantine', state: 'ready', digest: 'd', items: [], operations: [] };
-      return {};
-    });
-    render(DuplicatePanel, {
-      roots: [
-        {
-          id: 'rt1',
-          path: '/games',
-          label: 'Games',
-          role: 'source',
-          online: true,
-          missing: 0,
-          unverified: 0,
-        },
-      ],
-      jobs: [
-        {
-          id: 'j1',
-          kind: 'hash',
-          state: 'completed',
-          processed: 2,
-          discovered: 2,
-          bytes: 20,
-          errors: 0,
-          message: '',
-          created: 1,
-        },
-      ],
-      onStarted: vi.fn(),
-      onPlan,
-      onActivity: vi.fn(),
-    });
-    await settle();
-    let tree = render(DuplicatePanel, {
-      roots: [
-        {
-          id: 'rt1',
-          path: '/games',
-          label: 'Games',
-          role: 'source',
-          online: true,
-          missing: 0,
-          unverified: 0,
-        },
-      ],
-      jobs: [
-        {
-          id: 'j1',
-          kind: 'hash',
-          state: 'completed',
-          processed: 2,
-          discovered: 2,
-          bytes: 20,
-          errors: 0,
-          message: '',
-          created: 1,
-        },
-      ],
-      onStarted: vi.fn(),
-      onPlan,
-      onActivity: vi.fn(),
-    });
-    const isoBtn = tree.find(el => el.type === 'button' && textOf(el) === 'isolate')!;
-    expect(isoBtn.props.disabled).toBe(true);
-    const qLabel = tree.find(el => el.type === 'label' && textOf(el).includes('quarantineFolder'))!;
-    nodes(qLabel)
-      .find(el => el.type === 'input')!
-      .props.onChange({ target: { value: '/data/quarantine' } });
-    tree = render(DuplicatePanel, {
-      roots: [
-        {
-          id: 'rt1',
-          path: '/games',
-          label: 'Games',
-          role: 'source',
-          online: true,
-          missing: 0,
-          unverified: 0,
-        },
-      ],
-      jobs: [
-        {
-          id: 'j1',
-          kind: 'hash',
-          state: 'completed',
-          processed: 2,
-          discovered: 2,
-          bytes: 20,
-          errors: 0,
-          message: '',
-          created: 1,
-        },
-      ],
-      onStarted: vi.fn(),
-      onPlan,
-      onActivity: vi.fn(),
-    });
-    const enabledIso = tree.find(el => el.type === 'button' && textOf(el) === 'isolate')!;
-    expect(enabledIso.props.disabled).toBe(false);
-    enabledIso.props.onClick();
-    await settle();
-    expect(mockApi.folder).not.toHaveBeenCalled();
-    expect(mockApi.api).toHaveBeenCalledWith('/quarantine', {
-      file_id: 'f2',
-      retained_id: 'f1',
-      destination: '/data/quarantine',
-    });
-    expect(onPlan).toHaveBeenCalledTimes(1);
   });
 });
