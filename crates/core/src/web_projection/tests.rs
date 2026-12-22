@@ -158,6 +158,12 @@ pub(crate) fn url(a: &App, route: &str) -> String {
             crate::release_calendar::seed(&a.state_dir, month);
             format!("{path}?month={}", crate::release_calendar::label(month))
         }
+        // Remembered already, so the read never asks VNDB: tests must not depend on the network.
+        "/api/relationship-candidates/{id}" => {
+            let candidate = json!({"id":id,"kind":"person","name":"Name","fetched_at":crate::db::now()});
+            crate::exploration::save(a, &format!("relationship.candidate.{id}"), &candidate).unwrap();
+            path
+        }
         _ => path,
     }
 }
