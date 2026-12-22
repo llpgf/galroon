@@ -454,7 +454,8 @@ async fn ask(app: &App, name: &str, path: &str) -> Value {
     while let Some(route) = at.take() {
         let (status, mut page) = ask_as(app, &app.token, "GET", &route, Value::Null).await;
         if status != 200 {
-            page = json!({"refused":format!("{status} {}",page["error"].as_str().unwrap_or_default())});
+            // What it says, not the number: a later release may put the same refusal in a better status class.
+            page = json!({"refused":page["error"]});
         } else if path.starts_with("/collection") {
             if let Some(cursor) = page["next"].as_str() {
                 let cursor = cursor.bytes().map(|b| format!("%{b:02X}")).collect::<String>();

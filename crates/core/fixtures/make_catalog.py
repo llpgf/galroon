@@ -571,7 +571,7 @@ def ask(core, paths):
             try:
                 page = core.api(at)
             except RuntimeError as error:
-                page = {'refused': str(error).split(': ', 1)[1]}
+                page = {'refused': str(error).split(': ', 1)[1].split(' ', 1)[1]}
             after = None
             if path.startswith('/collection'):
                 after = page.get('next')
