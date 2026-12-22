@@ -162,8 +162,11 @@ execFileSync(
   },
 );
 const real = await start(program(REAL.app), 9331);
-await real.page.getByRole('main').first().waitFor();
+await real.page.getByRole('heading').first().waitFor();
 const everyday = await invoke<Session>(real.page, 'core_session');
+await api(everyday, '/access/setup', { password: 'only-on-a-throwaway-pc' });
+await real.page.reload();
+await real.page.getByRole('navigation').first().waitFor();
 const root = await api(everyday, '/roots', { path: NAS, label: 'NAS' });
 await api(everyday, '/scans', { root_id: root.id, scope: '', exclude: [] });
 await settled(everyday);
@@ -322,7 +325,7 @@ unchanged(before, 'After removing the test version');
 
 say('The released app opens again as if nothing had been there');
 const again = await start(program(REAL.app), 9333);
-await again.page.getByRole('main').first().waitFor();
+await again.page.getByRole('navigation').first().waitFor();
 const later = await invoke<Session>(again.page, 'core_session');
 expect(await collection(later)).toEqual(known);
 await shot(again.page, 'windows-10-released-again');
