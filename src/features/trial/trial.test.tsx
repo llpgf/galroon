@@ -29,6 +29,7 @@ it('opens the sample and points its source at where the files are now', async ()
   const onOpened = vi.fn();
   mock.invoke.mockResolvedValue({ backup: 'C:\\s\\backup', sha256: 'x', library: 'C:\\s\\library' });
   page = mount(<TrialStart onOpened={onOpened} />);
+  await page.settle();
   await page.press(/^trialSampleTitle/);
   expect(mock.invoke).toHaveBeenCalledWith('open_sample');
   expect(calls).toEqual([
@@ -44,6 +45,7 @@ it('opens a copy of the chosen backup only after showing what it is', async () =
   const onOpened = vi.fn();
   mock.folder.mockResolvedValue('Z:\\Galroon-backup-1');
   page = mount(<TrialStart onOpened={onOpened} />);
+  await page.settle();
   await page.press(/^trialCopyTitle/);
   expect(page.text()).toContain('trialCopyNote');
   expect(mock.restoreCore).not.toHaveBeenCalled();
@@ -55,6 +57,7 @@ it('stays where it is when something goes wrong', async () => {
   const onOpened = vi.fn();
   mock.invoke.mockRejectedValue(new Error('No room'));
   page = mount(<TrialStart onOpened={onOpened} />);
+  await page.settle();
   await page.press(/^trialSampleTitle/);
   expect(page.text()).toContain('No room');
   expect(onOpened).not.toHaveBeenCalled();

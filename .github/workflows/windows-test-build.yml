@@ -1,0 +1,131 @@
+name: Windows test version
+
+# A build to try beside the released Galroon (docs/development/TEST_VERSION.md). It is kept as an artifact of the run
+# and never becomes a release, so it needs no signing key.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['test-build/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The fictional collection of the screenshots, packed with its covers.
+  sample:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v4
+        id: core
+        with:
+          path: ui-core
+          key: ui-core-${{ runner.os }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml') }}
+      - if: steps.core.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.core.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.core.outputs.cache-hit != 'true'
+        run: cargo build --release -p galroon-core --example ui_core && mkdir -p ui-core && cp target/release/examples/ui_core ui-core/
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk p7zip-full > /dev/null
+      - run: node tests/ui/make-sample.ts "$RUNNER_TEMP/sample"
+        env:
+          GALROON_UI_CORE: ${{ github.workspace }}/ui-core/ui_core
+      - run: cd "$RUNNER_TEMP/sample" && 7z a -bd "$GITHUB_WORKSPACE/sample.7z" backup library > /dev/null && ls -l "$GITHUB_WORKSPACE/sample.7z"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sample
+          path: sample.7z
+          retention-days: 30
+
+  build:
+    needs: sample
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: sample
+          path: output
+      - run: npm ci
+      - name: Build
+        shell: bash
+        run: |
+          export GALROON_TRIAL="$(git log -1 --format=%cd --date=format:%m%d)-${GITHUB_SHA::7}"
+          echo "GALROON_TRIAL=$GALROON_TRIAL" >> "$GITHUB_ENV"
+          npx tauri build --config apps/desktop/src-tauri/tauri.conf.json --config apps/desktop/src-tauri/tauri.trial.conf.json
+          mkdir -p output/installer
+          cp "target/release/bundle/nsis/"*-setup.exe "output/installer/Galroon-Test-$GALROON_TRIAL-setup.exe"
+          cd output/installer && sha256sum *.exe | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: galroon-test-windows
+          path: output/installer
+          if-no-files-found: error
+          retention-days: 30
+
+  # The promise of a test version is what it leaves alone, so it is held to that on a real Windows.
+  beside:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: galroon-test-windows
+          path: output
+      - name: Use it beside the released version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.6.0 --pattern '*-setup.exe' --dir released
+          export GALROON_TRIAL="$(basename output/Galroon-Test-*-setup.exe | sed 's/^Galroon-Test-//; s/-setup.exe$//')"
+          node tests/windows/beside.ts "$(cygpath -w "$PWD"/released/*-setup.exe)" "$(cygpath -w "$PWD"/output/*-setup.exe)" pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beside-pictures
+          path: pictures
+          retention-days: 30
+
+  publish:
+    if: always() && github.event_name == 'push'
+    needs: beside
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: beside-pictures
+          path: shots
+      - run: |
+          cd shots && git init -q -b shots && git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Test version at ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/shots/windows"
+        env:
+          TOKEN: ${{ github.token }}
