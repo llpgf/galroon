@@ -229,6 +229,9 @@
   "entity_name_length": [
     "Name must contain 1–300 characters without control characters"
   ],
+  "files_missing": [
+    "{missing} files missing after enumeration; {unverified} files not yet verified. Review the source and scan before changing files."
+  ],
   "files_new_unscanned": [
     "{file} appeared after the last scan. Scan this source first so it moves with the resource."
   ],

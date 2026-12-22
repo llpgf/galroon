@@ -122,7 +122,7 @@ fn availability(c: &Connection) -> rusqlite::Result<()> {
         let missing = files.iter().filter(|f| f[1] == "missing").count();
         let unverified = files.len() - missing;
         let kind = if missing > 0 { "missing" } else { "unverified" };
-        let reason=format!("{missing} files missing after enumeration; {unverified} files not yet verified. Review the source and scan before changing files.");
+        let reason = crate::say::FILES_MISSING.with(&[("missing", &missing), ("unverified", &unverified)]);
         c.execute("INSERT INTO issues(resource_id,category,kind,reason,evidence_key,created,updated) VALUES(?1,'availability',?2,?3,?4,?5,?5) ON CONFLICT(resource_id,category) DO UPDATE SET kind=excluded.kind,reason=excluded.reason,evidence_key=excluded.evidence_key,state='open',revision=issues.revision+1,updated=excluded.updated WHERE issues.evidence_key!=excluded.evidence_key OR issues.state='resolved'",params![id,kind,reason,json!(files).to_string(),db::now()])?;
     }
     c.execute("UPDATE issues SET state='resolved',revision=revision+1,updated=?1 WHERE category='availability' AND state!='resolved' AND NOT EXISTS(SELECT 1 FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=issues.resource_id AND f.availability IN ('missing','unverified'))",[db::now()])?;

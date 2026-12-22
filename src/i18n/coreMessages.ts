@@ -79,6 +79,8 @@ const zhTW: Record<CoreCode, string> = {
   edition_platforms_invalid: '平台最多 20 個，每個 1 到 50 位元組。',
   edition_vndb_id_invalid: 'VNDB 發行版編號以 r 開頭，後面接數字。',
   entity_name_length: '名稱要有 1 到 300 個字元。',
+  files_missing:
+    '有 {{missing}} 個檔案不見了，{{unverified}} 個還沒確認。變更檔案前，請先檢查來源並重新掃描。',
   files_new_unscanned: '上次掃描後多了 {{file}}，請先重新掃描，讓它一起搬移。',
   files_unverified: '這個資源有遺失或未確認的檔案，請先接上來源並重新掃描。',
   folder_is_protected: '這個資料夾和 Galroon 自己的資料重疊，請選擇其他資料夾。',
