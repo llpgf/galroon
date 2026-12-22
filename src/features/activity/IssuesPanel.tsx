@@ -81,6 +81,7 @@ export function IssuesPanel({
   const catchingUp = useCatchingUp(issues, generation);
   const causes =
     filter === 'open' ? groupIssues(issues, roots, now, catchingUp) : groupIssues(issues, [], []);
+  // A background re-read must not switch off a button: a press that lands in that moment would be lost.
   const reading = problems.busy || unmatched.busy,
     busy = changing || reading;
   const count = filter === 'open' ? causes.length : -1;
@@ -172,7 +173,7 @@ export function IssuesPanel({
               onToggle={() => toggle(cause.key)}
               action={
                 filter !== 'resolved' && canWrite ? (
-                  <Button size="s" disabled={busy} onClick={() => take(cause)}>
+                  <Button size="s" disabled={changing} onClick={() => take(cause)}>
                     {t('causeStep_' + cause.step)}
                   </Button>
                 ) : null
@@ -188,7 +189,7 @@ export function IssuesPanel({
                         )}
                         <MenuItem
                           icon={filter === 'deferred' ? <Undo2 size={16} /> : <Clock size={16} />}
-                          disabled={busy}
+                          disabled={changing}
                           onSelect={() => {
                             close();
                             void file(cause.issues);
@@ -239,7 +240,7 @@ export function IssuesPanel({
                                 <>
                                   <MenuItem
                                     icon={<RotateCcw size={16} />}
-                                    disabled={busy || issue.retry_pending}
+                                    disabled={changing || issue.retry_pending}
                                     onSelect={() => {
                                       close();
                                       void retry(issue);
@@ -249,7 +250,7 @@ export function IssuesPanel({
                                   </MenuItem>
                                   <MenuItem
                                     icon={<Clock size={16} />}
-                                    disabled={busy}
+                                    disabled={changing}
                                     onSelect={() => {
                                       close();
                                       void file([issue]);
