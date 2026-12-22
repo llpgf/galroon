@@ -57,8 +57,7 @@ pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<ListQuery>
         return Err(ApiError("Desktop access required".into()));
     }
     crate::auth(&a, &h)?;
-    let c = a.db.lock().unwrap();
-    Ok(Json(list_data(&c, q.include_deleted, q.summary)?))
+    crate::read_blocking(&a, move |c| Ok(Json(list_data(&c, q.include_deleted, q.summary)?))).await
 }
 fn list_data(
     c: &rusqlite::Connection,
@@ -142,8 +141,8 @@ pub async fn membership(
         return Err(ApiError("Desktop access required".into()));
     }
     let ids: Vec<String> = serde_json::from_str(&q.ids).map_err(|_| ApiError("Invalid work IDs".into()))?;
-    let c = a.db.lock().unwrap();
-    Ok(Json(membership_data(&c, &id, &ids, q.revision, q.impact_revision)?))
+    crate::read_blocking(&a, move |c| Ok(Json(membership_data(c, &id, &ids, q.revision, q.impact_revision)?)))
+        .await
 }
 fn membership_data(
     c: &rusqlite::Connection,

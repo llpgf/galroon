@@ -204,7 +204,7 @@ pub async fn response(a: &App, route: &str, response: Response) -> Response {
         return (parts.status, Json(json!({"error":"Browser response unavailable"}))).into_response();
     };
     let roots = (|| -> rusqlite::Result<Vec<String>> {
-        let c = a.db.lock().unwrap();
+        let c = a.db.read();
         let mut q = c.prepare("SELECT path FROM roots")?;
         let rows = q.query_map([], |r| r.get(0))?.collect();
         rows

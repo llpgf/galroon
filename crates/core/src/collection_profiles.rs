@@ -52,7 +52,7 @@ pub(crate) fn offline_page(a: &App, kind: &str, id: &str, page: u32) -> R<Option
     let Some(mut value) = crate::artwork_library::profile(&a.state_dir, &key(kind, id))? else {
         return Ok(None);
     };
-    let c = a.db.lock().map_err(|e| e.to_string())?;
+    let c = a.db.read();
     let library = Library::open(&a.state_dir)?;
     let mut works = vec![];
     for profile in work_pages(&c, &library, &owned(&c)?)? {

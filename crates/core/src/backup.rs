@@ -222,7 +222,7 @@ fn tables(c: &Connection) -> R<Vec<String>> {
     Ok(rows)
 }
 pub fn history(db: &Db) -> R<serde_json::Value> {
-    let c = db.lock().map_err(|e| e.to_string())?;
+    let c = db.read();
     let mut q=c.prepare("SELECT id,path,created,manifest,origin,mode,deleted FROM backup_history ORDER BY created DESC,rowid DESC LIMIT 50").map_err(|e|e.to_string())?;
     let rows = q
         .query_map([], |r| {

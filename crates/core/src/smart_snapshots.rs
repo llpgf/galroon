@@ -2,7 +2,7 @@
 use crate::{
     smart_lists::{Definition, Scope, Sort},
     smart_rules::{Truth, WorkFacts},
-    ApiError,
+    ApiError, LockExt,
 };
 use axum::{
     extract::{Path, Query, State},
@@ -640,11 +640,16 @@ pub async fn read(
     Query(q): Query<Page>,
 ) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    if who.role == "web" && crate::smart_lists::read_one(&c, &id)?["deleted"] == true {
-        return Err(ApiError("Desktop access required".into()));
-    }
-    Ok(Json(page(&c, &id, &q)?))
+    // Reading a result renews its lease, so unlike other reads this one needs the writer.
+    let db = a.db.clone();
+    crate::off_thread(move || {
+        let c = db.lock_or_recover();
+        if who.role == "web" && crate::smart_lists::read_one(&c, &id)?["deleted"] == true {
+            return Err(ApiError("Desktop access required".into()));
+        }
+        Ok(Json(page(&c, &id, &q)?))
+    })
+    .await
 }
 
 #[cfg(test)]

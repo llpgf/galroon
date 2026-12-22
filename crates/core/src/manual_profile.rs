@@ -235,11 +235,13 @@ pub async fn get(
         Some(b'p') => "company",
         _ => return Err(crate::ApiError("Invalid profile identity".into())),
     };
-    let c = a.db.lock().map_err(|e| crate::ApiError(e.to_string()))?;
-    Ok(axum::Json(
-        page(&c, kind, &id, query.after.as_deref(), query.revision, query.spoilers)
-            .map_err(crate::ApiError)?,
-    ))
+    crate::read_blocking(&a, move |c| {
+        Ok(axum::Json(
+            page(c, kind, &id, query.after.as_deref(), query.revision, query.spoilers)
+                .map_err(crate::ApiError)?,
+        ))
+    })
+    .await
 }
 #[cfg(test)]
 mod api_tests {

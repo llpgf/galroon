@@ -95,7 +95,7 @@ fn resource(c: &Connection, rid: &str) -> R<Value> {
     Ok(sorted_object(m))
 }
 pub fn members(db: &Db, rid: &str) -> R<Value> {
-    resource(&*db.lock().map_err(|e| e.to_string())?, rid)
+    resource(&db.read(), rid)
 }
 fn ids(c: &Connection, query: &str, rid: &str, target: &str) -> R<Vec<String>> {
     let mut s = sql(c.prepare(query))?;

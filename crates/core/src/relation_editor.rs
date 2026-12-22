@@ -110,15 +110,17 @@ pub async fn get(
 ) -> crate::Result<Value> {
     authorize(&a, &h)?;
     revealed(page.spoilers)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let (revision, corrections) = store::read(&c, &id)?;
-    let source = raw(&c, &id)?;
-    let (broad_revision, hidden) = crate::relation_overrides::read(&c, &id)?;
-    let effective =
-        crate::relation_projection::project(&source, &id, &corrections, &hidden).map_err(ApiError)?;
-    Ok(Json(
-        json!({"vndb_id":id,"revision":revision,"corrections":corrections,"source":edges(&source),"effective":edges(&effective),"source_unavailable":source["source_unavailable"]==true,"source_partial":source["partial"]==true||source["more"]==true,"broad_revision":broad_revision,"hidden":hidden}),
-    ))
+    crate::read_blocking(&a, move |c| {
+        let (revision, corrections) = store::read(c, &id)?;
+        let source = raw(c, &id)?;
+        let (broad_revision, hidden) = crate::relation_overrides::read(c, &id)?;
+        let effective =
+            crate::relation_projection::project(&source, &id, &corrections, &hidden).map_err(ApiError)?;
+        Ok(Json(
+            json!({"vndb_id":id,"revision":revision,"corrections":corrections,"source":edges(&source),"effective":edges(&effective),"source_unavailable":source["source_unavailable"]==true,"source_partial":source["partial"]==true||source["more"]==true,"broad_revision":broad_revision,"hidden":hidden}),
+        ))
+    })
+    .await
 }
 pub async fn history(
     State(a): State<App>,
@@ -128,8 +130,7 @@ pub async fn history(
 ) -> crate::Result<Value> {
     authorize(&a, &h)?;
     revealed(page.spoilers)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(store::history(&c, &id, page.before)?))
+    crate::read_blocking(&a, move |c| Ok(Json(store::history(&c, &id, page.before)?))).await
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -359,7 +360,7 @@ pub async fn candidate(
     authorize(&a, &h)?;
     let (kind, endpoint, fields) = candidate_kind(&id)?;
     let previous = {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         cached_candidate(&c, &id).ok()
     };
     if !page.refresh

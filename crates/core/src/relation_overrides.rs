@@ -24,10 +24,12 @@ pub struct HistoryPage {
 pub async fn get(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<String>) -> crate::Result<Value> {
     authorize(&a, &h)?;
     validate(&id, &Hidden::default())?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let (revision, hidden) = read(&c, &id)?;
-    let labels = labels(&c, &id, &hidden)?;
-    Ok(Json(json!({"vndb_id":id,"revision":revision,"hidden":hidden,"labels":labels})))
+    crate::read_blocking(&a, move |c| {
+        let (revision, hidden) = read(c, &id)?;
+        let labels = labels(c, &id, &hidden)?;
+        Ok(Json(json!({"vndb_id":id,"revision":revision,"hidden":hidden,"labels":labels})))
+    })
+    .await
 }
 // Only names for existing manual decisions, never the entire unfiltered provider payload.
 fn labels(c: &Connection, id: &str, hidden: &Hidden) -> R<Value> {
@@ -84,20 +86,22 @@ pub async fn history(
     if page.before.is_some_and(|v| v <= 0) {
         return Err(ApiError("Invalid history cursor".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let mut q=c.prepare("SELECT revision,created,before_json,after_json FROM relation_override_history WHERE vndb_id=?1 AND (?2 IS NULL OR revision<?2) ORDER BY revision DESC LIMIT 51")?;
-    let rows = q
-        .query_map(params![id, page.before], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let more = rows.len() > 50;
-    let mut items = Vec::new();
-    for (revision, created, before, after) in rows.into_iter().take(50) {
-        items.push(json!({"revision":revision,"created":created,"before":serde_json::from_str::<Hidden>(&before).map_err(|e|ApiError(e.to_string()))?,"after":serde_json::from_str::<Hidden>(&after).map_err(|e|ApiError(e.to_string()))?}));
-    }
-    let next = if more { items.last().map(|v| v["revision"].clone()) } else { None };
-    Ok(Json(json!({"items":items,"next":next})))
+    crate::read_blocking(&a, move |c| {
+        let mut q=c.prepare("SELECT revision,created,before_json,after_json FROM relation_override_history WHERE vndb_id=?1 AND (?2 IS NULL OR revision<?2) ORDER BY revision DESC LIMIT 51")?;
+        let rows = q
+            .query_map(params![id, page.before], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = rows.len() > 50;
+        let mut items = Vec::new();
+        for (revision, created, before, after) in rows.into_iter().take(50) {
+            items.push(json!({"revision":revision,"created":created,"before":serde_json::from_str::<Hidden>(&before).map_err(|e|ApiError(e.to_string()))?,"after":serde_json::from_str::<Hidden>(&after).map_err(|e|ApiError(e.to_string()))?}));
+        }
+        let next = if more { items.last().map(|v| v["revision"].clone()) } else { None };
+        Ok(Json(json!({"items":items,"next":next})))
+    })
+    .await
 }
 #[derive(Default, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]

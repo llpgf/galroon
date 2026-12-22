@@ -416,21 +416,23 @@ pub async fn index(
     if q.include_deleted && who.role == "web" {
         return Err(ApiError("Desktop access required".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let mut stmt=c.prepare("SELECT id,name,description,pinned,deleted,revision,(SELECT count(*) FROM list_entries WHERE list_id=curated_lists.id) FROM curated_lists WHERE (deleted=0 OR ?1) AND id>?2 ORDER BY id LIMIT 51")?;
-    let mut rows=stmt.query_map(params![q.include_deleted,q.after.unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"description":r.get::<_,String>(2)?,"pinned":r.get::<_,bool>(3)?,"deleted":r.get::<_,bool>(4)?,"revision":r.get::<_,i64>(5)?,"count":r.get::<_,i64>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let more = rows.len() > 50;
-    rows.truncate(50);
-    for row in &mut rows {
-        let mut covers =
-            c.prepare("SELECT work_key FROM list_entries WHERE list_id=?1 ORDER BY position,id LIMIT 4")?;
-        let keys = covers
-            .query_map([row["id"].as_str().unwrap()], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        row["cover_keys"] = json!(keys);
-    }
-    let next = if more { rows.last().map(|v| v["id"].clone()) } else { None };
-    Ok(axum::Json(json!({"lists":rows,"next_after":next})))
+    crate::read_blocking(&a, move |c| {
+        let mut stmt=c.prepare("SELECT id,name,description,pinned,deleted,revision,(SELECT count(*) FROM list_entries WHERE list_id=curated_lists.id) FROM curated_lists WHERE (deleted=0 OR ?1) AND id>?2 ORDER BY id LIMIT 51")?;
+        let mut rows=stmt.query_map(params![q.include_deleted,q.after.unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"description":r.get::<_,String>(2)?,"pinned":r.get::<_,bool>(3)?,"deleted":r.get::<_,bool>(4)?,"revision":r.get::<_,i64>(5)?,"count":r.get::<_,i64>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = rows.len() > 50;
+        rows.truncate(50);
+        for row in &mut rows {
+            let mut covers =
+                c.prepare("SELECT work_key FROM list_entries WHERE list_id=?1 ORDER BY position,id LIMIT 4")?;
+            let keys = covers
+                .query_map([row["id"].as_str().unwrap()], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            row["cover_keys"] = json!(keys);
+        }
+        let next = if more { rows.last().map(|v| v["id"].clone()) } else { None };
+        Ok(axum::Json(json!({"lists":rows,"next_after":next})))
+    })
+    .await
 }
 pub async fn read(
     axum::extract::State(a): axum::extract::State<crate::App>,
@@ -439,12 +441,14 @@ pub async fn read(
     axum::extract::Query(q): axum::extract::Query<Page>,
 ) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let result = read_page(&c, &id, &q)?;
-    if result["deleted"] == true && who.role == "web" {
-        return Err(ApiError("Desktop access required".into()));
-    }
-    Ok(axum::Json(result))
+    crate::read_blocking(&a, move |c| {
+        let result = read_page(c, &id, &q)?;
+        if result["deleted"] == true && who.role == "web" {
+            return Err(ApiError("Desktop access required".into()));
+        }
+        Ok(axum::Json(result))
+    })
+    .await
 }
 #[cfg(test)]
 mod tests {

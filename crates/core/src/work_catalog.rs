@@ -83,13 +83,17 @@ pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<ListQuery>
     if q.before.is_some() && !q.paged {
         return Err(ApiError("Collection cursor requires paged=true".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(if q.paged { page(&c, q.before.as_deref())? } else { json!(all(&c)?) }))
+    crate::read_blocking(&a, move |c| {
+        Ok(Json(if q.paged { page(c, q.before.as_deref())? } else { json!(all(c)?) }))
+    })
+    .await
 }
 pub async fn detail(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> crate::Result<Value> {
     crate::auth(&a, &h)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(one(&c, &id)?.ok_or_else(|| ApiError("Work not found or merged".into()))?))
+    crate::read_blocking(&a, move |c| {
+        Ok(Json(one(c, &id)?.ok_or_else(|| ApiError("Work not found or merged".into()))?))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -196,13 +200,10 @@ pub(crate) async fn read_snapshot(
         if cancelled.load(std::sync::atomic::Ordering::Acquire) {
             return Err(ApiError("Read cancelled".into()));
         }
-        let mut c = Connection::open_with_flags(
-            a.state_dir.join("library.sqlite"),
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
+        // The pool clears the progress handler when the reader goes back.
+        let c = a.db.read();
         c.progress_handler(1000, Some(move || cancelled.load(std::sync::atomic::Ordering::Acquire)))?;
-        let tx = c.transaction()?;
-        action(&tx)
+        action(&c)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;

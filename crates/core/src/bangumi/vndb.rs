@@ -121,8 +121,7 @@ pub(crate) fn record(c: &Connection, work: &str, subject: &Subject, results: &[V
 pub async fn get(State(a): State<App>, h: HeaderMap, Path(work): Path<String>) -> crate::Result<Value> {
     crate::access::authenticate(&a, &h)?;
     let row: Option<(String, String)> =
-        a.db.lock()
-            .unwrap()
+        a.db.read()
             .query_row("SELECT state,candidates FROM bangumi_vndb WHERE work_id=?1", [&work], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })

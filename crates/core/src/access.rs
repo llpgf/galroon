@@ -320,13 +320,40 @@ pub fn authenticate(a: &App, h: &HeaderMap) -> R<Identity> {
     if token.len() != 72 {
         return Err("Authentication required".into());
     }
-    let c = a.db.lock().map_err(|e| e.to_string())?;
-    let identity=sql(c.query_row("SELECT id,role,permission FROM sessions WHERE token_hash=?1 AND role IN (?2,?3) AND revoked=0 AND ((role='desktop' AND expires=0) OR expires>?4)",params![hash(token),role,if role=="web"{"web_owner"}else{role},db::now()],|r|Ok(Identity{id:r.get(0)?,role:r.get(1)?,permission:Mode::parse(&r.get::<_,String>(2)?).unwrap_or(Mode::Read)})).optional())?.ok_or(CREDENTIAL_INVALID)?;
-    sql(c.execute(
-        "UPDATE sessions SET last_used=?2 WHERE id=?1 AND last_used<?2-60",
-        params![identity.id, db::now()],
-    ))?;
+    let now = db::now();
+    let (identity, last_used) = {
+        let c = a.db.read();
+        sql(c
+            .prepare_cached(
+                "SELECT id,role,permission,last_used FROM sessions WHERE token_hash=?1 AND role IN (?2,?3) AND revoked=0 AND ((role='desktop' AND expires=0) OR expires>?4)",
+            )
+            .and_then(|mut s| {
+                s.query_row(
+                    params![hash(token), role, if role == "web" { "web_owner" } else { role }, now],
+                    |r| {
+                        let permission = Mode::parse(&r.get::<_, String>(2)?).unwrap_or(Mode::Read);
+                        Ok((Identity { id: r.get(0)?, role: r.get(1)?, permission }, r.get::<_, i64>(3)?))
+                    },
+                )
+                .optional()
+            }))?
+        .ok_or(CREDENTIAL_INVALID)?
+    };
+    if last_used < now - 60 {
+        touch_session(&a.db, &identity.id, now)?;
+    }
     Ok(identity)
+}
+/// Keep `last_used` roughly current for the device list. Signing a request in must not wait behind a long
+/// scan or import, so while the writer is busy the date is left for a later request to record.
+fn touch_session(db: &Db, id: &str, now: i64) -> R<()> {
+    let c = match db.try_lock() {
+        Ok(c) => c,
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
+    };
+    sql(c.execute("UPDATE sessions SET last_used=?2 WHERE id=?1 AND last_used<?2-60", params![id, now]))?;
+    Ok(())
 }
 fn local(a: &App, h: &HeaderMap) -> Result<(), ApiError> {
     if authenticate(a, h)?.role != "owner" {
@@ -428,7 +455,7 @@ pub async fn guard(State(a): State<App>, mut request: Request, next: Next) -> Re
         let (app, headers) = (a.clone(), request.headers().clone());
         match tokio::task::spawn_blocking(move || {
             let who = authenticate(&app, &headers);
-            let library = crate::context::library(&app.db.lock_or_recover()).map_err(|e| e.to_string());
+            let library = crate::context::library(&app.db.read()).map_err(|e| e.to_string());
             (who, library)
         })
         .await
@@ -523,7 +550,7 @@ pub async fn status(
     State(a): State<App>,
     axum::Extension(transport): axum::Extension<Transport>,
 ) -> Result<Json<Value>, ApiError> {
-    let c = a.db.lock_or_recover();
+    let c = a.db.read();
     Ok(Json(
         json!({"configured":configured(&c)?,"transport":if transport==Transport::Lan{"lan"}else{"loopback"}}),
     ))
@@ -656,12 +683,14 @@ pub(crate) async fn pair_web(
 }
 pub async fn pairing_codes(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiError> {
     local(&a, &h)?;
-    let c = a.db.lock_or_recover();
-    let mut s = c.prepare(
-        "SELECT id,name,role,expires,permission FROM pairing_codes WHERE expires>?1 ORDER BY expires,id",
-    )?;
-    let rows=s.query_map([db::now()],|r|{let role:String=r.get(2)?;let permission=if role=="desktop"{json!(r.get::<_,String>(4)?)}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"expires":r.get::<_,i64>(3)?,"permission":permission}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Json(json!(rows)))
+    crate::read_blocking(&a, move |c| {
+        let mut s = c.prepare(
+            "SELECT id,name,role,expires,permission FROM pairing_codes WHERE expires>?1 ORDER BY expires,id",
+        )?;
+        let rows=s.query_map([db::now()],|r|{let role:String=r.get(2)?;let permission=if role=="desktop"{json!(r.get::<_,String>(4)?)}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"expires":r.get::<_,i64>(3)?,"permission":permission}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Json(json!(rows)))
+    })
+    .await
 }
 pub async fn revoke_pairing_code(
     State(a): State<App>,
@@ -690,10 +719,12 @@ pub async fn network_set(
 }
 pub async fn devices(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiError> {
     local(&a, &h)?;
-    let c = a.db.lock_or_recover();
-    let mut s=c.prepare("SELECT id,name,role,created,expires,last_used,revoked,permission FROM sessions WHERE id!='' ORDER BY created DESC")?;
-    let rows=s.query_map([],|r|{let role:String=r.get(2)?;let expires:i64=r.get(4)?;let expires_json=if role=="desktop"&&expires==0{Value::Null}else{json!(expires)};let permission=if role=="desktop"{json!(r.get::<_,String>(7)?)}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"created":r.get::<_,i64>(3)?,"expires":expires_json,"last_used":r.get::<_,i64>(5)?,"revoked":r.get::<_,bool>(6)?,"permission":permission}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Json(json!(rows)))
+    crate::read_blocking(&a, move |c| {
+        let mut s=c.prepare("SELECT id,name,role,created,expires,last_used,revoked,permission FROM sessions WHERE id!='' ORDER BY created DESC")?;
+        let rows=s.query_map([],|r|{let role:String=r.get(2)?;let expires:i64=r.get(4)?;let expires_json=if role=="desktop"&&expires==0{Value::Null}else{json!(expires)};let permission=if role=="desktop"{json!(r.get::<_,String>(7)?)}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"created":r.get::<_,i64>(3)?,"expires":expires_json,"last_used":r.get::<_,i64>(5)?,"revoked":r.get::<_,bool>(6)?,"permission":permission}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Json(json!(rows)))
+    })
+    .await
 }
 fn set_permission(db: &Db, id: &str, permission: &str) -> R<()> {
     let mode = Mode::parse(permission).ok_or("Permission must be read, suggest, auto or bypass")?;

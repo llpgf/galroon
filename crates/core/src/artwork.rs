@@ -46,7 +46,7 @@ async fn known(a: &App, url: &str) -> Result<bool, ApiError> {
     let db = a.db.clone();
     let target = url.to_owned();
     let stored = tokio::task::spawn_blocking(move || -> Result<bool, String> {
-        let c = db.lock().map_err(|e| e.to_string())?;
+        let c = db.read();
         if c.query_row(
             "SELECT EXISTS(SELECT 1 FROM works WHERE cover=?1 AND merged_into IS NULL)",
             [&target],

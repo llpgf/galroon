@@ -23,9 +23,11 @@ pub struct HistoryPage {
 pub async fn get(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<String>) -> crate::Result<Value> {
     authorize(&a, &h)?;
     validate(&id, &Fields::default())?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let (revision, fields) = read(&c, &id)?;
-    Ok(Json(json!({"entity_id":id,"revision":revision,"fields":fields})))
+    crate::read_blocking(&a, move |c| {
+        let (revision, fields) = read(c, &id)?;
+        Ok(Json(json!({"entity_id":id,"revision":revision,"fields":fields})))
+    })
+    .await
 }
 pub async fn edit(
     State(a): State<crate::App>,
@@ -51,20 +53,22 @@ pub async fn history(
     if page.before.is_some_and(|v| v <= 0) {
         return Err(ApiError("Invalid history cursor".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let mut q=c.prepare("SELECT revision,created,before_json,after_json FROM entity_override_history WHERE entity_id=?1 AND (?2 IS NULL OR revision<?2) ORDER BY revision DESC LIMIT 51")?;
-    let rows = q
-        .query_map(params![id, page.before], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let more = rows.len() > 50;
-    let mut items = Vec::new();
-    for (revision, created, before, after) in rows.into_iter().take(50) {
-        items.push(json!({"revision":revision,"created":created,"before":serde_json::from_str::<Fields>(&before).map_err(|e|ApiError(e.to_string()))?,"after":serde_json::from_str::<Fields>(&after).map_err(|e|ApiError(e.to_string()))?}));
-    }
-    let next = if more { items.last().map(|v| v["revision"].clone()) } else { None };
-    Ok(Json(json!({"items":items,"next":next})))
+    crate::read_blocking(&a, move |c| {
+        let mut q=c.prepare("SELECT revision,created,before_json,after_json FROM entity_override_history WHERE entity_id=?1 AND (?2 IS NULL OR revision<?2) ORDER BY revision DESC LIMIT 51")?;
+        let rows = q
+            .query_map(params![id, page.before], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = rows.len() > 50;
+        let mut items = Vec::new();
+        for (revision, created, before, after) in rows.into_iter().take(50) {
+            items.push(json!({"revision":revision,"created":created,"before":serde_json::from_str::<Fields>(&before).map_err(|e|ApiError(e.to_string()))?,"after":serde_json::from_str::<Fields>(&after).map_err(|e|ApiError(e.to_string()))?}));
+        }
+        let next = if more { items.last().map(|v| v["revision"].clone()) } else { None };
+        Ok(Json(json!({"items":items,"next":next})))
+    })
+    .await
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]

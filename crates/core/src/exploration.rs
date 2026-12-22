@@ -23,8 +23,7 @@ pub(crate) fn valid_id(id: &str, prefix: char) -> bool {
 }
 pub(crate) fn cached(a: &App, key: &str) -> Result<Option<Value>, String> {
     let raw: Option<String> =
-        a.db.lock()
-            .map_err(|e| e.to_string())?
+        a.db.read()
             .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0))
             .optional()
             .map_err(|e| e.to_string())?;
@@ -308,11 +307,8 @@ pub async fn work(
     Query(page): Query<Page>,
 ) -> Result<Json<Value>, ApiError> {
     crate::auth(&a, &h)?;
-    let vndb: Option<String> = a.db.lock().map_err(|e| ApiError(e.to_string()))?.query_row(
-        "SELECT vndb_id FROM works WHERE id=?1",
-        [id],
-        |r| r.get(0),
-    )?;
+    let vndb: Option<String> =
+        a.db.read().query_row("SELECT vndb_id FROM works WHERE id=?1", [id], |r| r.get(0))?;
     let Some(vndb) = vndb.filter(|s| !s.is_empty()) else {
         return Ok(Json(json!({"vn":null,"characters":[],"more":false,"local":true})));
     };
@@ -320,7 +316,7 @@ pub async fn work(
         return Err(ApiError("Invalid VNDB work ID".into()));
     }
     let mut value = load(&a, "work", &vndb, 1, page.refresh).await?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     value = crate::relation_projection::work_page(&c, &value, &vndb, page.spoilers)?;
     crate::entity_overrides::project_names(&c, &mut value)?;
     Ok(Json(value))
@@ -336,7 +332,7 @@ pub async fn reference_work(
         return Err(ApiError("Invalid VNDB work ID".into()));
     }
     let mut value = load(&a, "work", &id, 1, page.refresh).await?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     value = crate::relation_projection::work_page(&c, &value, &id, page.spoilers)?;
     crate::entity_overrides::project_names(&c, &mut value)?;
     Ok(Json(value))
@@ -365,7 +361,7 @@ pub async fn person(
         return Err(ApiError("Invalid person or page".into()));
     }
     let mut value = load(&a, "person", &id, page.page, page.refresh).await?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     value = crate::relation_projection::visible_profile_page(&c, &value, "person", &id, page.spoilers)?;
     let revision = crate::relation_correction_index::current_revision(&c, page.revision)?;
     value["relationship_revision"] = json!(revision);
@@ -386,7 +382,7 @@ pub async fn character(
         return Err(ApiError("Invalid character or page".into()));
     }
     let mut value = load(&a, "character", &id, page.page, page.refresh).await?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     value = crate::relation_projection::visible_profile_page(&c, &value, "character", &id, page.spoilers)?;
     let revision = crate::relation_correction_index::current_revision(&c, page.revision)?;
     value["relationship_revision"] = json!(revision);
@@ -407,7 +403,7 @@ pub async fn company(
         return Err(ApiError("Invalid company or page".into()));
     }
     let mut value = load(&a, "company", &id, page.page, page.refresh).await?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     value = crate::relation_projection::visible_profile_page(&c, &value, "company", &id, page.spoilers)?;
     let revision = crate::relation_correction_index::current_revision(&c, page.revision)?;
     value["relationship_revision"] = json!(revision);

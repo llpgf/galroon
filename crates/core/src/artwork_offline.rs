@@ -33,12 +33,12 @@ pub async fn status(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> 
         crate::artwork_library::Stats { images: 0, bytes: 0, profiles: 0 }
     };
     let job = {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         let mut s=c.prepare("SELECT id,state,processed,discovered,errors,message FROM jobs WHERE kind='artwork' ORDER BY rowid DESC LIMIT 1")?;
         let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"state":r.get::<_,String>(1)?,"processed":r.get::<_,i64>(2)?,"discovered":r.get::<_,i64>(3)?,"errors":r.get::<_,i64>(4)?,"message":r.get::<_,String>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
         rows.into_iter().next()
     };
-    let automatic = crate::collection_download::status(&*a.db.lock().map_err(|e| ApiError(e.to_string()))?)?;
+    let automatic = crate::collection_download::status(&a.db.read())?;
     Ok(Json(
         json!({"images":stats.images,"bytes":stats.bytes,"profiles":stats.profiles,"job":job,"automatic":automatic}),
     ))

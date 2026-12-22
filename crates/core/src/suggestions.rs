@@ -204,23 +204,25 @@ pub async fn create(
     Ok(Json(result))
 }
 pub async fn for_resource(State(a): State<App>, h: HeaderMap, Path(rid): Path<String>) -> R<Json<Value>> {
-    crate::auth(&a, &h)?;
-    Ok(Json(json!({"suggestion":open(&a.db.lock_or_recover(),&rid)?})))
+    Ok(crate::blocking_read(&a, &h, move |c| Ok(Json(json!({"suggestion":open(c,&rid)?})))).await?)
 }
 pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<Page>) -> R<Json<Value>> {
     crate::auth(&a, &h)?;
     if q.before.is_some_and(|n| n <= 0) {
         return Err(Error("Invalid suggestion cursor".into()));
     }
-    let c = a.db.lock_or_recover();
-    let mut s=c.prepare(&format!("SELECT {COLUMNS},rowid FROM match_suggestions WHERE state='open' AND rowid<?1 ORDER BY rowid DESC LIMIT 61"))?;
-    let mut rows = s
-        .query_map([q.before.unwrap_or(i64::MAX)], |r| Ok((row(r)?, r.get::<_, i64>(12)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let more = rows.len() > 60;
-    rows.truncate(60);
-    let next = if more { rows.last().map(|r| r.1) } else { None };
-    Ok(Json(json!({"items":rows.into_iter().map(|r|r.0).collect::<Vec<_>>(),"next":next})))
+    let page = crate::read_blocking(&a, move |c| {
+        let mut s=c.prepare(&format!("SELECT {COLUMNS},rowid FROM match_suggestions WHERE state='open' AND rowid<?1 ORDER BY rowid DESC LIMIT 61"))?;
+        let mut rows = s
+            .query_map([q.before.unwrap_or(i64::MAX)], |r| Ok((row(r)?, r.get::<_, i64>(12)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = rows.len() > 60;
+        rows.truncate(60);
+        let next = if more { rows.last().map(|r| r.1) } else { None };
+        Ok(Json(json!({"items":rows.into_iter().map(|r|r.0).collect::<Vec<_>>(),"next":next})))
+    })
+    .await?;
+    Ok(page)
 }
 fn pending(c: &Connection, id: &str, revision: i64, verified_only: bool) -> R<Value> {
     let v = get(c, id)?;

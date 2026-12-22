@@ -243,7 +243,7 @@ fn inner(db: &Db, jid: &str) -> R<()> {
 }
 pub fn results(db: &Db, jid: &str) -> R<Value> {
     let (state, rows, errors) = {
-        let c = db.lock().map_err(|e| e.to_string())?;
+        let c = db.read();
         let state: String =
             sql(c.query_row("SELECT state FROM jobs WHERE id=?1 AND kind='hash'", [jid], |r| r.get(0)))?;
         let rows = entries(&c, jid)?;
@@ -260,7 +260,7 @@ pub fn results(db: &Db, jid: &str) -> R<Value> {
     let mut stale = 0;
     let mut verified = 0;
     for e in rows.iter().filter(|e| e.state == "completed") {
-        let c = db.lock().map_err(|e| e.to_string())?;
+        let c = db.read();
         let valid = catalog_matches(&c, e)?;
         drop(c);
         if !valid || unchanged(e).is_err() {

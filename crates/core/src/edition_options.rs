@@ -28,8 +28,7 @@ pub async fn read(
     Path(id): Path<String>,
     Query(q): Query<Options>,
 ) -> crate::Result<Value> {
-    crate::auth(&a, &h)?;
-    Ok(Json(page(&a.db.lock().unwrap(), &id, &q)?))
+    crate::blocking_read(&a, &h, move |c| Ok(Json(page(c, &id, &q)?))).await
 }
 fn page(c: &rusqlite::Connection, work: &str, q: &Options) -> Result<Value, ApiError> {
     if q.query.len() > 512 {
@@ -97,8 +96,7 @@ pub struct LabelQuery {
     library_id: Option<String>,
 }
 pub async fn labels(State(a): State<App>, h: HeaderMap, Query(q): Query<LabelQuery>) -> crate::Result<Value> {
-    crate::auth(&a, &h)?;
-    Ok(Json(label_page(&a.db.lock().unwrap(), &q)?))
+    crate::blocking_read(&a, &h, move |c| Ok(Json(label_page(c, &q)?))).await
 }
 fn label_page(c: &rusqlite::Connection, q: &LabelQuery) -> Result<Value, ApiError> {
     if q.ids.len() > 16384 {

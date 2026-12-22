@@ -47,7 +47,7 @@ fn client(a: &App, account: &Account) -> Result<remote::Client> {
     remote::Client::new(credentials::read(&a.device_dir, &account.credential)?)
 }
 fn state(a: &App) -> Result<Value> {
-    let c = a.db.lock().unwrap();
+    let c = a.db.read();
     let account = store::account(&c)?;
     let rows = store::rows(&c, account.as_ref().map_or("full", |a| a.mode.as_str()))?;
     Ok(

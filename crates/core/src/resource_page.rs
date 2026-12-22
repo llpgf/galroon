@@ -37,8 +37,7 @@ struct Cursor {
     offset: i64,
 }
 pub async fn read(State(a): State<App>, h: HeaderMap, Query(q): Query<Options>) -> crate::Result<Value> {
-    crate::auth(&a, &h)?;
-    Ok(Json(page(&a.db.lock().unwrap(), &q)?))
+    crate::blocking_read(&a, &h, move |c| Ok(Json(page(c, &q)?))).await
 }
 fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
     if q.root_id.len() > 512

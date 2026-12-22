@@ -717,7 +717,7 @@ fn validate_id(id: &str) -> R<&str> {
 pub async fn get_settings(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     require_writable(&a, &h)?;
     let settings = load_settings(&a.device_dir);
-    let counts = count_translation_targets(&a.db.lock_or_recover(), &settings.target_language);
+    let counts = count_translation_targets(&a.db.read(), &settings.target_language);
     Ok(Json(settings_json(&a.device_dir, &settings, &counts)))
 }
 
@@ -895,7 +895,7 @@ async fn get_translation_inner(
         .unwrap_or(&settings.target_language)
         .to_owned();
     let configured = is_configured(&a.device_dir, &settings);
-    let c = a.db.lock_or_recover();
+    let c = a.db.read();
     let current_hash = if kind == "work" {
         c.query_row("SELECT description FROM works WHERE id=?1", [id], |r| r.get::<_, String>(0))
             .optional()?

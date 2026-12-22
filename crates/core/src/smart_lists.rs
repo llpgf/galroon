@@ -197,12 +197,14 @@ pub async fn edit(
 }
 pub async fn read(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<String>) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let row = read_one(&c, &id)?;
-    if who.role == "web" && row["deleted"] == true {
-        return Err(ApiError("Desktop access required".into()));
-    }
-    Ok(Json(row))
+    crate::read_blocking(&a, move |c| {
+        let row = read_one(c, &id)?;
+        if who.role == "web" && row["deleted"] == true {
+            return Err(ApiError("Desktop access required".into()));
+        }
+        Ok(Json(row))
+    })
+    .await
 }
 #[derive(Deserialize, Default)]
 pub struct Index {
@@ -219,13 +221,15 @@ pub async fn index(
     if who.role == "web" && q.include_deleted {
         return Err(ApiError("Desktop access required".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let mut statement=c.prepare("SELECT id,name,pinned,revision,deleted FROM smart_lists WHERE (deleted=0 OR ?1) AND id>?2 ORDER BY id LIMIT 51")?;
-    let mut rows=statement.query_map(params![q.include_deleted,q.after.unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"kind":"smart","pinned":r.get::<_,bool>(2)?,"revision":r.get::<_,i64>(3)?,"deleted":r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let more = rows.len() > 50;
-    rows.truncate(50);
-    let next = if more { rows.last().map(|v| v["id"].clone()) } else { None };
-    Ok(Json(json!({"lists":rows,"next_after":next})))
+    crate::read_blocking(&a, move |c| {
+        let mut statement=c.prepare("SELECT id,name,pinned,revision,deleted FROM smart_lists WHERE (deleted=0 OR ?1) AND id>?2 ORDER BY id LIMIT 51")?;
+        let mut rows=statement.query_map(params![q.include_deleted,q.after.unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"kind":"smart","pinned":r.get::<_,bool>(2)?,"revision":r.get::<_,i64>(3)?,"deleted":r.get::<_,bool>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let more = rows.len() > 50;
+        rows.truncate(50);
+        let next = if more { rows.last().map(|v| v["id"].clone()) } else { None };
+        Ok(Json(json!({"lists":rows,"next_after":next})))
+    })
+    .await
 }
 
 #[cfg(test)]

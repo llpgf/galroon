@@ -92,14 +92,16 @@ pub async fn read(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<Stri
     if !valid(&id) {
         return Err(ApiError("Invalid entity identity".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    let mut q=c.prepare("SELECT t.id,t.name,t.revision FROM custom_tags t JOIN custom_tag_entities e ON e.tag_id=t.id WHERE e.entity_id=?1 AND t.deleted=0 ORDER BY t.name_key,t.id")?;
-    let rows = q
-        .query_map([id], |r| {
-            Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"revision":r.get::<_,i64>(2)?}))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Json(json!(rows)))
+    crate::read_blocking(&a, move |c| {
+        let mut q=c.prepare("SELECT t.id,t.name,t.revision FROM custom_tags t JOIN custom_tag_entities e ON e.tag_id=t.id WHERE e.entity_id=?1 AND t.deleted=0 ORDER BY t.name_key,t.id")?;
+        let rows = q
+            .query_map([id], |r| {
+                Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"revision":r.get::<_,i64>(2)?}))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Json(json!(rows)))
+    })
+    .await
 }
 fn explain(c: &Connection, work: &str, now: i64) -> R<Value> {
     let vndb: Option<String> =
@@ -147,8 +149,7 @@ pub async fn work_reasons(
     Path(id): Path<String>,
 ) -> crate::Result<Value> {
     crate::access::authenticate(&a, &h)?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(explain(&c, &id, crate::db::now())?))
+    crate::read_blocking(&a, move |c| Ok(Json(explain(&c, &id, crate::db::now())?))).await
 }
 pub async fn reference_reasons(
     State(a): State<crate::App>,
@@ -159,8 +160,7 @@ pub async fn reference_reasons(
     if !crate::exploration::valid_id(&id, 'v') {
         return Err(ApiError("Invalid work identity".into()));
     }
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
-    Ok(Json(explain_provider(&c, Some(&id), crate::db::now())?))
+    crate::read_blocking(&a, move |c| Ok(Json(explain_provider(&c, Some(&id), crate::db::now())?))).await
 }
 // Only the already spoiler-filtered, direct work relations may contribute.
 pub(crate) fn related(c: &Connection, fields: &std::collections::BTreeMap<Field, KnownSet>) -> R<KnownSet> {

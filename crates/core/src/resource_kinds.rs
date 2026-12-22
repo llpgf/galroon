@@ -251,7 +251,7 @@ pub async fn read_suggestions(
     crate::access::authenticate(&a, &h)?;
     let db = a.db.clone();
     let value = tokio::task::spawn_blocking(move || {
-        let c = db.lock().map_err(|e| e.to_string())?;
+        let c = db.read();
         suggestions(&c, 500)
     })
     .await

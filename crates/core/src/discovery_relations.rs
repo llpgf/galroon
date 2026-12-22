@@ -195,7 +195,7 @@ pub(crate) async fn memberships(
     include_source: bool,
 ) -> Result<Verdict, ApiError> {
     let ids = {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         candidates(&c, input, works)?
     };
     // Keep every provider request below the documented 1000-predicate limit.
@@ -227,7 +227,7 @@ pub(crate) async fn memberships(
         }
     }
     source["results"] = json!(rows.into_values().collect::<Vec<_>>());
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     evaluate(&c, input, works, include_source, &source)
 }
 
@@ -276,7 +276,7 @@ pub async fn manual(
         return Err(ApiError("Invalid manual search cursor".into()));
     }
     let (revision, ids, next) = {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         let revision = crate::relation_correction_index::current_revision(&c, query.input.revision)?;
         let kind = if query.input.kind == "studio" { "company" } else { "character" };
         let mut ids = if query.input.target == "works"
@@ -292,7 +292,7 @@ pub async fn manual(
         (revision, ids, next)
     };
     let verdict = memberships(&a, &query.input, &ids, false).await?;
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     crate::relation_correction_index::current_revision(&c, Some(revision))?;
     let mut works = vec![];
     let mut missing = vec![];

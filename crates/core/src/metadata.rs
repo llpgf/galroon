@@ -174,7 +174,7 @@ fn synthesize_providers(
     (Value::Object(providers), bgm_link)
 }
 pub fn snapshot(db: &Db, id: &str) -> R<Value> {
-    let c = db.lock().map_err(|e| e.to_string())?;
+    let c = db.read();
     let(s,o,r,vndb_id,vndb_release,title,orig,desc):(String,String,i64,Option<String>,Option<String>,String,String,String)=c.query_row(
         "SELECT source_json,overrides,revision,vndb_id,vndb_release,title,original_title,description FROM works WHERE id=?1",
         [id],

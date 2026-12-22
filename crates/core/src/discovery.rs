@@ -123,7 +123,7 @@ pub(crate) fn request(search: &Search) -> Result<(&'static str, Value), String> 
 // Provider membership remains separate from displayed local relationship metadata.
 // Project after cache lookup so a saved decision applies without another provider fetch.
 fn effective(a: &App, target: &str, mut value: Value, spoilers: bool) -> Result<Json<Value>, ApiError> {
-    let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+    let c = a.db.read();
     let mut incomplete = false;
     if let Some(rows) = value.get_mut("results").and_then(Value::as_array_mut) {
         for row in rows {
@@ -286,7 +286,7 @@ pub async fn search(
     crate::auth(&a, &h)?;
     request(&input)?;
     let epoch = {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         crate::relation_correction_index::current_revision(&c, input.revision)?
     };
     let mut result = raw_search(
@@ -320,7 +320,7 @@ pub async fn search(
             continue;
         }
         let (revision, mut hidden) = {
-            let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+            let c = a.db.read();
             let (revision, mut hidden) = crate::relation_overrides::read(&c, &id)?;
             for edit in crate::relation_correction_store::read(&c, &id)?.1 {
                 match edit.replaces {
@@ -384,7 +384,7 @@ pub async fn search(
         }
     }
     {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         for (id, revision) in observed {
             if crate::relation_overrides::read(&c, &id)?.0 != revision {
                 return Err(ApiError("Relationship decisions changed during search. Retry.".into()));
@@ -416,7 +416,7 @@ pub async fn search(
         }
     }
     {
-        let c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
+        let c = a.db.read();
         crate::relation_correction_index::current_revision(&c, Some(epoch))?;
     }
     result["relationship_revision"] = json!(epoch);

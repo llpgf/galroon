@@ -112,7 +112,7 @@ fn queue(c: &Connection, refresh: bool) -> R<Option<String>> {
     Ok(Some(id))
 }
 pub fn status(db: &Db) -> R<Value> {
-    let c = db.lock().map_err(|e| e.to_string())?;
+    let c = db.read();
     let latest=sql(c.query_row("SELECT id,state,processed,discovered,current_path,message FROM jobs WHERE kind='match' ORDER BY rowid DESC LIMIT 1",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?))).optional())?;
     let job = if let Some((id, state, processed, total, current, message)) = latest {
         let counts: (i64,i64,i64)=sql(c.query_row("SELECT coalesce(sum(state='matched'),0),coalesce(sum(state='review'),0),coalesce(sum(state='skipped'),0) FROM match_items WHERE job_id=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))))?;

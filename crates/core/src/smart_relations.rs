@@ -169,27 +169,29 @@ pub async fn options(
     h: axum::http::HeaderMap,
 ) -> crate::Result<Value> {
     crate::auth(&a, &h)?;
-    let c = a.db.lock().map_err(|e| crate::ApiError(e.to_string()))?;
-    let mut query=c.prepare("SELECT vndb_id FROM works WHERE merged_into IS NULL AND vndb_id IS NOT NULL UNION SELECT substr(e.work_key,6) FROM list_entries e JOIN curated_lists l ON l.id=e.list_id WHERE l.deleted=0 AND e.work_key LIKE 'vndb:%' ORDER BY 1")?;
-    let ids = query.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut options: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for work in ids {
-        if !crate::exploration::valid_id(&work, 'v') {
-            continue;
+    crate::read_blocking(&a, move |c| {
+        let mut query=c.prepare("SELECT vndb_id FROM works WHERE merged_into IS NULL AND vndb_id IS NOT NULL UNION SELECT substr(e.work_key,6) FROM list_entries e JOIN curated_lists l ON l.id=e.list_id WHERE l.deleted=0 AND e.work_key LIKE 'vndb:%' ORDER BY 1")?;
+        let ids = query.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut options: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        for work in ids {
+            if !crate::exploration::valid_id(&work, 'v') {
+                continue;
+            }
+            for (field, values) in load_local(c, &work, crate::db::now())?.options {
+                options.entry(field).or_default().extend(values);
+            }
         }
-        for (field, values) in load_local(&c, &work, crate::db::now())?.options {
-            options.entry(field).or_default().extend(values);
-        }
-    }
-    Ok(axum::Json(json!(options
-        .into_iter()
-        .map(|(field, values)| {
-            let mut values =
-                values.into_iter().map(|(id, name)| json!({"id":id,"name":name})).collect::<Vec<_>>();
-            values.sort_by_key(|v| v["name"].as_str().unwrap_or("").to_lowercase());
-            (field, values)
+        Ok(axum::Json(json!(options
+            .into_iter()
+            .map(|(field, values)| {
+                let mut values =
+                    values.into_iter().map(|(id, name)| json!({"id":id,"name":name})).collect::<Vec<_>>();
+                values.sort_by_key(|v| v["name"].as_str().unwrap_or("").to_lowercase());
+                (field, values)
         })
         .collect::<BTreeMap<_, _>>())))
+    })
+    .await
 }
 #[cfg(test)]
 mod tests {

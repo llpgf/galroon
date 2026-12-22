@@ -238,7 +238,7 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Request>) -
     }
     let (fetched, mut rows) = releases(&a.state_dir, &crate::matching::vndb_api(), month, today).await?;
     {
-        let c = a.db.lock().unwrap();
+        let c = a.db.read();
         annotate(&c, &mut rows)?;
     }
     Ok(Json(
