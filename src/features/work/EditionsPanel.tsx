@@ -7,7 +7,7 @@ import {
 import { useWorkAssets, type WorkAssets, type WorkEditionSummary } from './useWorkAssets';
 import { EditionComparison } from './EditionComparison';
 import { resourceStates } from './editionAvailability';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Archive, Check, Copy, FolderOpen, HardDriveDownload, Plus, X } from 'lucide-react';
 import { LocalCopyPanel } from './LocalCopyPanel';
@@ -44,6 +44,8 @@ export function EditionsPanel({
   onReferences,
   onAcquire,
   onOrganize,
+  request,
+  onRequestDone,
 }: {
   readOnly?: boolean;
   work: Work;
@@ -56,6 +58,9 @@ export function EditionsPanel({
   onReferences: (r: Resource) => void;
   onAcquire: (r: Resource) => void;
   onOrganize: (r: Resource) => void;
+  /** Asked from the top of the page: set up a source folder on this computer, or start copying to it. */
+  request?: { kind: 'map'; resource: Resource } | { kind: 'copy' } | null;
+  onRequestDone?: () => void;
 }) {
   const { t } = useTranslation();
   const [platforms, setPlatforms] = useState(''),
@@ -78,6 +83,16 @@ export function EditionsPanel({
   const [mapping, setMapping] = useState<{ resolved: ResolvedResourcePath; resource: Resource } | null>(null);
   const [mapInput, setMapInput] = useState('');
   const [copying, setCopying] = useState(false);
+  useEffect(() => {
+    if (!request) return;
+    if (request.kind === 'copy') setCopying(true);
+    else {
+      const resolved = resolveResourcePath(request.resource, roots);
+      setMapInput(resolved.mappedRoot);
+      setMapping({ resolved, resource: request.resource });
+    }
+    onRequestDone?.();
+  }, [request]);
   const fallbackAssets = useWorkAssets(work, !sharedAssets);
   const assets = sharedAssets || fallbackAssets;
   const editions = assets.data?.editions || [],
@@ -172,7 +187,7 @@ export function EditionsPanel({
   }
 
   async function copyResourcePath(r: Resource, resolved: ResolvedResourcePath) {
-    const text = resolved.openPath || resolved.corePath;
+    const text = resolved.copyPath;
     if (!text) return;
     setFolderError('');
     if (await copyText(text)) {
@@ -204,7 +219,7 @@ export function EditionsPanel({
     void localMapVersion;
     const binding = r.bindings.find(b => b.work_id === work.id)!;
     const resolved = resolveResourcePath(r, roots);
-    const fullPath = resolved.openPath || resolved.corePath || r.path;
+    const fullPath = resolved.copyPath || r.path;
     const isCopied = copiedId === r.id;
     return (
       <div className="edition-resource" key={r.id}>
@@ -238,7 +253,7 @@ export function EditionsPanel({
               {t('openFolder')}
             </button>
           )}
-          {isDesktop && !isLocalDesktop() && resolved.mappedRoot && (
+          {!isLocalDesktop() && (resolved.mappedRoot || !isDesktop) && (
             <button
               type="button"
               className="text-button"

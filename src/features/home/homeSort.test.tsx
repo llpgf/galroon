@@ -12,7 +12,7 @@ vi.mock('../../core/useCollectionPage', () => ({
     return {
       data: {
         items: [],
-        total: 0,
+        total: 1,
         filtered: 0,
         options: { studio: [], year: [], language: [], tag: [] },
         status_counts: {},

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from 'i18next';
 import type { CollectionQuery } from '../../core/useCollectionPage';
-import { LibraryBrowser, savedCollectionPageSize, savedCollectionSort } from './LibraryBrowser';
+import { LibraryBrowser } from './LibraryBrowser';
+import { savedCollectionPageSize, savedCollectionSort } from './libraryPrefs';
 
 const seen = vi.hoisted(() => ({
   calls: [] as { request: CollectionQuery; limit?: number; infinite?: boolean }[],
@@ -26,7 +27,7 @@ vi.mock('../../core/useCollectionPage', () => ({
     };
   },
 }));
-vi.mock('../../core/api', () => ({ api: vi.fn(), readApi: vi.fn() }));
+vi.mock('../../core/api', () => ({ api: vi.fn(), readApi: vi.fn(), collectionStorageKey: (k: string) => k }));
 const noop = () => {};
 let stored: Record<string, string> = {};
 
@@ -48,11 +49,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('restores saved collection sort and page size, falling back safely on unknown values', () => {
   expect(savedCollectionSort()).toBe('added');
-  expect(savedCollectionPageSize()).toBe('60');
+  expect(savedCollectionPageSize()).toBe('infinite');
   stored = { 'galroon.collectionSort': 'newest', 'galroon.collectionPageSize': '150' };
   expect(savedCollectionSort()).toBe('newest');
   expect(savedCollectionPageSize()).toBe('150');
-  const html = renderToStaticMarkup(
+  renderToStaticMarkup(
     <LibraryBrowser
       generation={0}
       query=""
@@ -64,7 +65,6 @@ it('restores saved collection sort and page size, falling back safely on unknown
       onAdd={noop}
       onSource={noop}
       onSelect={noop}
-      onStudio={noop}
       titleMode="display"
       setTitleMode={noop}
     />,
@@ -72,13 +72,9 @@ it('restores saved collection sort and page size, falling back safely on unknown
   expect(seen.calls.at(-1)?.request.sort).toBe('newest');
   expect(seen.calls.at(-1)?.limit).toBe(150);
   expect(seen.calls.at(-1)?.infinite).toBe(false);
-  expect(html).toContain('每頁 100 部');
-  expect(html).toContain('每頁 150 部');
-  expect(html).toContain('每頁 200 部');
-  expect(html).toContain('無限捲動');
   stored = { 'galroon.collectionSort': 'bogus', 'galroon.collectionPageSize': '999' };
   expect(savedCollectionSort()).toBe('added');
-  expect(savedCollectionPageSize()).toBe('60');
+  expect(savedCollectionPageSize()).toBe('infinite');
 });
 
 it('switches to infinite scroll mode when saved as infinite', () => {
@@ -95,7 +91,6 @@ it('switches to infinite scroll mode when saved as infinite', () => {
       onAdd={noop}
       onSource={noop}
       onSelect={noop}
-      onStudio={noop}
       titleMode="display"
       setTitleMode={noop}
     />,

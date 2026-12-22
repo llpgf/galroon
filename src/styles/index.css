@@ -1,0 +1,13 @@
+/*
+ * Layers from weakest to strongest. `legacy` holds panels that have not moved to the shared components yet;
+ * it shrinks with every screen that does and nothing new belongs in it.
+ */
+@layer base, legacy, ui, app, features;
+@import "./tokens.css";
+@import "./base.css" layer(base);
+@import "./legacy.css" layer(legacy);
+@import "./ui.css" layer(ui);
+@import "./shell.css" layer(app);
+@import "./home.css" layer(features);
+@import "./library.css" layer(features);
+@import "./work.css" layer(features);

@@ -1,0 +1,526 @@
+.library-tools {
+  position: sticky;
+  top: var(--bar-h);
+  z-index: 24;
+  padding: 0 var(--gutter);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border-bottom: 1px solid var(--line);
+}
+.library-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 46px;
+}
+.library-bar-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.library-bar-end .segmented {
+  margin-left: 6px;
+}
+.status-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+  margin-left: -10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.status-tabs button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 540;
+  white-space: nowrap;
+}
+.status-tabs button:hover {
+  color: var(--text);
+}
+.status-tabs button[aria-checked="true"] {
+  color: var(--text);
+}
+.status-tabs button[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.status-tabs small {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 10px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+.chip > :first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 12px;
+}
+.chip > :last-child {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  color: var(--muted);
+}
+.chip > button:hover {
+  color: var(--text);
+}
+.chip[data-excluded] {
+  background: var(--danger-soft);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.facet-panel {
+  display: grid;
+  grid-template-columns: 1.3fr 1.3fr 0.8fr 0.8fr 1fr;
+  gap: 24px;
+  padding: 6px 0 16px;
+  border-top: 1px solid var(--line);
+}
+.facet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.facet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+}
+.facet h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.facet-find {
+  position: relative;
+  display: block;
+  margin-bottom: 4px;
+}
+.facet-find svg {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  color: var(--muted);
+}
+.facet-find input {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px 0 28px;
+  font-size: 13px;
+}
+.facet ul {
+  max-height: 252px;
+  margin: 0 -6px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.facet li button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.facet li button:hover {
+  background: var(--fill);
+}
+.facet li i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--line-hover);
+  color: var(--on-accent);
+}
+.facet li button[aria-pressed="true"] i {
+  background: var(--accent);
+  box-shadow: none;
+}
+.facet li button[data-excluded] i {
+  background: var(--danger);
+  color: var(--bg);
+}
+.facet li span {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.facet li small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.facet li.hint {
+  padding: 6px;
+}
+
+.library-page {
+  padding-top: 22px;
+}
+.work-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 28px 20px;
+}
+.work-grid.view-compact {
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 20px 14px;
+}
+.work-grid.view-details {
+  grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr));
+  gap: 4px 28px;
+}
+
+/* Work card */
+.work-card {
+  position: relative;
+  min-width: 0;
+}
+.work-grid .work-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+/* Skipping work off screen also clips; a card in use may paint past its edges. */
+.work-grid .work-card:is(:hover, :focus-within) {
+  content-visibility: visible;
+  z-index: 2;
+}
+.work-card-art {
+  position: relative;
+}
+.work-card-open {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-cover);
+}
+.work-card-open:focus-visible {
+  outline-offset: 3px;
+}
+.work-card-open .cover-frame {
+  transition:
+    transform 0.22s var(--ease),
+    box-shadow 0.22s var(--ease);
+}
+.work-card-art:hover .cover-frame {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-cover);
+}
+.work-card-tools {
+  position: absolute;
+  inset: auto 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s;
+}
+.work-card-art:hover .work-card-tools,
+.work-card-tools:focus-within,
+.work-card-tools:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+.work-card-art:hover .work-card-tools > *,
+.work-card-tools:focus-within > * {
+  pointer-events: auto;
+}
+.work-card-tools .popover-anchor > .btn,
+.work-card-tools > .btn-icon {
+  min-height: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgb(14 15 20 / 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 12.5px;
+}
+.work-card-tools .popover-anchor > .btn {
+  padding: 0 10px;
+}
+.work-card-tools > .btn-icon {
+  width: 32px;
+  margin-left: auto;
+}
+.work-card-tools :is(.btn, .btn-icon):hover {
+  background: rgb(44 47 60 / 0.94);
+}
+.work-card-tools .popover {
+  min-width: 150px;
+}
+@media (hover: none) {
+  .work-card-tools {
+    display: none;
+  }
+}
+.work-card-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(14 15 20 / 0.55);
+  box-shadow: inset 0 0 0 2px #fff;
+  color: #0d0e13;
+  pointer-events: none;
+}
+.work-card[data-selected] .work-card-check {
+  background: #fff;
+}
+.work-card[data-selected] .work-card-open {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.work-card-text {
+  min-width: 0;
+  padding-top: 9px;
+}
+.work-card h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 570;
+  line-height: 1.4;
+}
+.work-card h3 button {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.work-card-facts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.work-card-facts .status-dot {
+  width: 7px;
+  height: 7px;
+}
+.work-card-by {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.work-card-by > span {
+  display: flex;
+  min-width: 0;
+}
+.work-card-by,
+.work-card-by button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.work-card-by button {
+  display: block;
+  font-size: inherit;
+}
+.work-card-by button:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.work-card-by + span {
+  flex: none;
+}
+.work-card-mark {
+  display: inline-grid;
+  flex: none;
+}
+.work-card-mark.favorite {
+  color: var(--pink);
+}
+.view-compact .work-card h3 button {
+  -webkit-line-clamp: 1;
+}
+.view-compact .work-card h3 {
+  font-size: 13px;
+}
+.view-compact .work-card-tools .status-label {
+  font-size: 0;
+}
+.view-details .work-card {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 10px;
+  margin: 0 -10px;
+  border-radius: var(--radius);
+  contain-intrinsic-size: auto 124px;
+}
+.view-details .work-card:hover {
+  background: var(--fill-2);
+}
+.view-details .work-card-tools {
+  display: none;
+}
+.view-details .work-card-text {
+  padding: 0;
+}
+.view-details .work-card h3 {
+  font-size: 15px;
+}
+.view-details .work-card h3 button {
+  -webkit-line-clamp: 1;
+}
+.work-card-description {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.work-card-tags {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-card-side {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  gap: 5px;
+  min-width: 84px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.work-card-side .status-label {
+  color: var(--text-2);
+}
+.work-card-side strong {
+  color: var(--gold);
+  font-weight: 600;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 48px;
+  margin-top: 32px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.selection-dock {
+  position: fixed;
+  z-index: 40;
+  bottom: 22px;
+  left: calc(50% + var(--side-w) / 2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--shadow-2);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.selection-dock > span {
+  margin-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1100px) {
+  .library-bar {
+    flex-wrap: wrap;
+    gap: 0 16px;
+    padding-bottom: 6px;
+  }
+  .status-tabs {
+    min-height: 40px;
+    flex: 1 1 100%;
+  }
+  .library-bar-end {
+    flex: 1;
+  }
+  .library-bar-end > .segmented {
+    margin-left: auto;
+  }
+  .facet-panel {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 760px) {
+  .work-grid,
+  .work-grid.view-compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+  .library-bar-end .segmented {
+    display: none;
+  }
+  .view-details .work-card {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .work-card-side {
+    display: none;
+  }
+  .selection-dock {
+    left: 50%;
+    bottom: 72px;
+  }
+}

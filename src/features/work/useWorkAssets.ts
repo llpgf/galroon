@@ -13,24 +13,31 @@ export function useWorkAssets(work: Work, enabled = true) {
   const generation = useContext(CatalogGenerationContext),
     [attempt, setAttempt] = useState(0),
     key = JSON.stringify([work.id, work.revision, generation, attempt]);
-  const [state, setState] = useState<{ key: string; data: WorkAssets | null; error: string } | null>(null);
+  const [state, setState] = useState<{
+    key: string;
+    work: string;
+    data: WorkAssets | null;
+    error: string;
+  } | null>(null);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     void readApi<WorkAssets>(`/works/${encodeURIComponent(work.id)}/assets`, controller.signal)
       .then(data => {
-        if (!controller.signal.aborted) setState({ key, data, error: '' });
+        if (!controller.signal.aborted) setState({ key, work: work.id, data, error: '' });
       })
       .catch(e => {
         if (!controller.signal.aborted)
-          setState({ key, data: null, error: e instanceof Error ? e.message : String(e) });
+          setState({ key, work: work.id, data: null, error: e instanceof Error ? e.message : String(e) });
       });
     return () => controller.abort();
   }, [enabled, key, work.id]);
+  // While a newer read is under way the files stay on screen; only another work starts from nothing.
+  const current = enabled && state?.work === work.id ? state : null;
   return {
-    data: enabled && state?.key === key ? state.data : null,
-    error: enabled && state?.key === key ? state.error : '',
-    loading: enabled && state?.key !== key,
+    data: current?.data ?? null,
+    error: current?.error ?? '',
+    loading: enabled && !current,
     reload: () => setAttempt(n => n + 1),
   };
 }
