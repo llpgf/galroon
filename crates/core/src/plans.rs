@@ -423,7 +423,7 @@ fn uncatalogued(db: &Db, root: &Path, folder: &Path, exclude: &[String]) -> R<Op
     Ok(None)
 }
 pub fn require_resource_available(db: &Db, rid: &str) -> R<()> {
-    let c = db.lock().map_err(|e| e.to_string())?;
+    let c = db.read();
     let n:i64=c.query_row("SELECT count(*) FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 AND f.availability!='present'",[rid],|r|r.get(0)).map_err(|e|e.to_string())?;
     if n > 0 {
         return Err("This resource contains missing or unverified files. Reconnect its source and scan it before continuing.".into());

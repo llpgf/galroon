@@ -243,6 +243,8 @@ fn value_matches<'a>(filter: &str, values: impl IntoIterator<Item = &'a str>) ->
     }
     empty && filter == "unknown"
 }
+/// The definition of the collection filters. Catalog queries decide the same over their index, which tests
+/// compare with this.
 pub fn matches(e: &Entry, q: &Query, folded_query: &str) -> bool {
     let f = &q.filters;
     if f.hide_bonus_only && e.bonus_only

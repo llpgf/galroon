@@ -296,6 +296,35 @@ mod tests {
         std::fs::rename(&file, t.path().join("moved.sqlite")).unwrap();
     }
     #[test]
+    fn read_routes_answer_while_a_long_write_holds_the_writer() {
+        use crate::web_projection::{
+            tests::{fixture, request, url},
+            WEB_ROUTES,
+        };
+        let (_t, a, desktop, _) = fixture();
+        // Reading a result renews its lease, a real write.
+        let writes = ["/api/smart-lists/{id}/results"];
+        let runtime =
+            tokio::runtime::Builder::new_multi_thread().worker_threads(128).enable_all().build().unwrap();
+        let routes = WEB_ROUTES.iter().map(|(route, _)| *route).filter(|route| !writes.contains(route));
+        let routes = routes.map(|route| (route, url(&a, route))).collect::<Vec<_>>();
+        let writer = a.db.lock().unwrap();
+        let mut waiting = Vec::new();
+        for (route, url) in routes {
+            let (app, desktop) = (a.clone(), desktop.clone());
+            let answer = runtime.spawn(async move {
+                request(&app, crate::Transport::Loopback, "desktop", &desktop, "GET", &url).await
+            });
+            let answered =
+                runtime.block_on(async { tokio::time::timeout(Duration::from_secs(3), answer).await });
+            if answered.is_err() {
+                waiting.push(route);
+            }
+        }
+        drop(writer);
+        assert!(waiting.is_empty(), "these wait for the writer: {waiting:?}");
+    }
+    #[test]
     fn databases_without_a_file_are_read_through_the_writer() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch("CREATE TABLE works(id TEXT,title TEXT,original_title TEXT)").unwrap();

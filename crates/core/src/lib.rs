@@ -1359,7 +1359,7 @@ async fn start_acquire(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
 }
 async fn acquire_preview(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Value> {
     auth(&a, &h)?;
-    Ok(Json(acquire::preview(&a.db, &id)?))
+    off_thread(move || Ok(Json(acquire::preview(&a.db, &id)?))).await
 }
 async fn archive_capabilities(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;

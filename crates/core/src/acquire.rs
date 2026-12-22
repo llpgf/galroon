@@ -130,7 +130,7 @@ pub fn safe_archive_path(p: &str) -> R<()> {
 }
 type SourceFile = (String, String, i64, String);
 fn resource_files(db: &Db, rid: &str) -> R<Vec<SourceFile>> {
-    let c = db.lock().map_err(|e| e.to_string())?;
+    let c = db.read();
     let mut s=c.prepare("SELECT f.id,f.path,f.size,f.mtime FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 AND f.availability='present' ORDER BY f.path").map_err(|e|e.to_string())?;
     let mut files = s
         .query_map([rid], |r| {
