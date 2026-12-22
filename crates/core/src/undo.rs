@@ -94,7 +94,7 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
         not_reversed(&c, parent, "")?;
         let o = origin(&c, parent)?;
         current_resource(&c, parent, &o)?;
-        let pending:i64=sql(c.query_row("SELECT count(*) FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=?1 AND p.state IN ('approved','executing','partial')",[&o.resource_id],|r|r.get(0)))?;
+        let pending:i64=sql(c.query_row("SELECT count(*) FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=?1 AND p.state IN ('executing','partial')",[&o.resource_id],|r|r.get(0)))?;
         if pending > 0 {
             return Err(crate::say::UNDO_HAS_PLAN.into());
         }
@@ -386,8 +386,14 @@ mod tests {
         let b = prepare(&db, p["id"].as_str().unwrap()).unwrap();
         approve(&db, &a);
         approve(&db, &b);
-        assert_eq!(plans::execute(&db, a["id"].as_str().unwrap()).unwrap()["failed"], 0);
-        assert!(plans::execute(&db, b["id"].as_str().unwrap()).unwrap_err().contains("completed undo"));
+        // The one approved last takes the place of the other.
+        assert!(plans::execute(&db, a["id"].as_str().unwrap()).is_err());
+        assert_eq!(plans::execute(&db, b["id"].as_str().unwrap()).unwrap()["failed"], 0);
+        db.lock()
+            .unwrap()
+            .execute("UPDATE plans SET state='approved' WHERE id=?1", [a["id"].as_str().unwrap()])
+            .unwrap();
+        assert!(plans::execute(&db, a["id"].as_str().unwrap()).unwrap_err().contains("completed undo"));
         assert_restored(&db, &rid, &source, &p);
     }
     #[test]

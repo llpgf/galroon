@@ -24,7 +24,7 @@ import { MenuItem, Popover } from '../../ui/Menu';
 import { ROLE_ICONS } from '../work/QuickFiles';
 import type { WorkAssets } from '../work/useWorkAssets';
 import { TrialFiles } from '../trial/TrialFiles';
-import { clearBatchResult, fileBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
+import { clearBatchResult, fileBatch, finishBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
 import { byWork, filingPath, type BatchCandidates, type BatchItem } from './organizeBatch';
 import { applyKinds, loadKinds, ROLES, type KindSuggestion } from './resourceKinds';
 
@@ -118,6 +118,35 @@ export function FileStage({
     .map(f => items.find(item => item.resource_id === f.resource_id))
     .filter(item => !!item);
 
+  const stayed = result?.failed.filter(f => !f.part) || [],
+    parted = result?.failed.filter(f => f.part) || [];
+  const reasons = (label: string, list: typeof stayed) =>
+    list.length > 0 && (
+      <div role="alert">
+        <p>{label}</p>
+        <ul>
+          {list.map(f => (
+            <li key={f.resource_id}>
+              <strong>{f.title}</strong>
+              <span>{coreText(t, f.error)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  const unfinished = found?.unfinished || [];
+  const cutShort = unfinished.length > 0 && !run && (
+    <Notice
+      tone="warn"
+      action={
+        <Button size="s" onClick={() => void finishBatch(unfinished, after)}>
+          {t('batchFinish')}
+        </Button>
+      }
+    >
+      {t('batchUnfinished', { count: unfinished.length, title: unfinished[0].title })}
+    </Notice>
+  );
   const report = !run && (result || undone || runError) && (
     <section className="file-report" role="status">
       <header>
@@ -138,19 +167,8 @@ export function FileStage({
           <X size={15} />
         </IconButton>
       </header>
-      {!!result?.failed.length && (
-        <div role="alert">
-          <p>{t('batchOrganizeFailed', { count: result.failed.length })}</p>
-          <ul>
-            {result.failed.map(f => (
-              <li key={f.resource_id}>
-                <strong>{f.title}</strong>
-                <span>{coreText(t, f.error)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {reasons(t('batchOrganizeFailed', { count: stayed.length }), stayed)}
+      {reasons(t('batchOrganizePart', { count: parted.length }), parted)}
       {!!undone?.failed.length && (
         <div role="alert">
           <p>{t('batchUndoFailed', { count: undone.failed.length })}</p>
@@ -188,6 +206,7 @@ export function FileStage({
       <>
         {report}
         {failures}
+        {cutShort}
         <EmptyState
           icon={<Check size={26} />}
           title={t('batchOrganizeNone')}
@@ -210,6 +229,7 @@ export function FileStage({
   return (
     <div className="file-stage">
       {failures}
+      {cutShort}
       {here.length > 0 && !run && (
         <div className="kind-tip">
           <Tags size={16} aria-hidden="true" />

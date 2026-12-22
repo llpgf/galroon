@@ -18,7 +18,7 @@ export function PlanState({ plan }: { plan: Pick<Plan, 'state' | 'reversed_by'> 
   return (
     <span className="plan-state" data-state={state}>
       {state === 'completed' && <Check size={14} aria-hidden="true" />}
-      {state === 'partial' && <CircleAlert size={14} aria-hidden="true" />}
+      {['partial', 'failed'].includes(state) && <CircleAlert size={14} aria-hidden="true" />}
       {t(plan.reversed_by ? 'moveUndone' : plan.state)}
     </span>
   );
@@ -72,7 +72,7 @@ export function PlanReview({
   };
   const layout = planLayout(plan);
   const undoing = plan.kind === 'undo_organize';
-  const open = ['ready', 'approved', 'partial'].includes(plan.state);
+  const open = ['ready', 'approved', 'partial', 'failed'].includes(plan.state);
   const undoable = canWrite && plan.kind === 'organize' && plan.state === 'completed' && !plan.reversed_by;
   return (
     <Drawer
@@ -118,7 +118,7 @@ export function PlanReview({
               {t('approve')}
             </Button>
           )}
-          {canWrite && ['approved', 'partial'].includes(plan.state) && (
+          {canWrite && ['approved', 'partial', 'failed'].includes(plan.state) && (
             <Button
               variant="primary"
               icon={<FolderInput size={16} />}

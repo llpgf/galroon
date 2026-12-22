@@ -820,13 +820,14 @@ kbd {
   letter-spacing: 0;
   white-space: nowrap;
 }
-:is(.side-head, .entry-brand):has(.trial-mark) .brand-mark {
+:root:has(.trial-mark) .brand-mark {
   filter: hue-rotate(180deg);
 }
 .app[data-sidebar="rail"] .trial-mark {
   display: none;
 }
 .trial-files {
+  flex: 1 0 100%;
   margin: 0;
   color: var(--warn);
   font-size: 13px;

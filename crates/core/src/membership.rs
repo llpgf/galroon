@@ -217,7 +217,7 @@ fn snapshot_plan_guards(c: &Connection, rid: &str, v: &Selection) -> R<(Vec<Stri
     if !blocked.is_empty() {
         return Err(crate::say::REGROUP_HAS_PLAN.into());
     }
-    let retired_plans=ids(c,"SELECT p.id FROM plans p WHERE p.state='ready' AND (EXISTS(SELECT 1 FROM plan_locations l WHERE l.plan_id=p.id AND l.resource_id IN (?1,?2)) OR EXISTS(SELECT 1 FROM json_each(p.items) i JOIN resource_files rf ON rf.file_id=json_extract(i.value,'$.file_id') WHERE rf.resource_id IN (?1,?2))) ORDER BY p.id",rid,tid)?;
+    let retired_plans=ids(c,"SELECT p.id FROM plans p WHERE p.state IN ('ready','failed') AND (EXISTS(SELECT 1 FROM plan_locations l WHERE l.plan_id=p.id AND l.resource_id IN (?1,?2)) OR EXISTS(SELECT 1 FROM json_each(p.items) i JOIN resource_files rf ON rf.file_id=json_extract(i.value,'$.file_id') WHERE rf.resource_id IN (?1,?2))) ORDER BY p.id",rid,tid)?;
     let retired_jobs=ids(c,"SELECT id FROM jobs WHERE kind='acquire' AND (json_extract(spec,'$.resource_id') IN (?1,?2) OR EXISTS(SELECT 1 FROM json_each(jobs.spec,'$.files') i JOIN resource_files rf ON rf.file_id=json_extract(i.value,'$.id') WHERE rf.resource_id IN (?1,?2))) AND state NOT IN ('completed','superseded') ORDER BY id",rid,tid)?;
     Ok((retired_plans, retired_jobs))
 }

@@ -11,7 +11,16 @@ pub fn candidates(c: &Connection, limit: usize) -> R<Value> {
         .map_err(|e| e.to_string())?;
     let (items, more) =
         page(c, managed.as_deref().unwrap_or(""), limit).map_err(|e: rusqlite::Error| e.to_string())?;
-    Ok(json!({"managed_root":managed,"items":items,"more":more}))
+    Ok(json!({"managed_root":managed,"items":items,"more":more,"unfinished":unfinished(c).map_err(|e| e.to_string())?}))
+}
+/// Moves that were cut short with some files already in the new place. Each has to be finished before its
+/// resource can be filed again.
+fn unfinished(c: &Connection) -> rusqlite::Result<Vec<Value>> {
+    c.prepare_cached("SELECT p.id,r.title,p.kind FROM plans p JOIN plan_locations l ON l.plan_id=p.id JOIN resources r ON r.id=l.resource_id WHERE p.state='partial' ORDER BY p.created,p.id LIMIT 100")?
+        .query_map([], |r| {
+            Ok(json!({"plan_id":r.get::<_, String>(0)?,"title":r.get::<_, String>(1)?,"kind":r.get::<_, String>(2)?}))
+        })?
+        .collect()
 }
 /// The page usually ends long before the last resource, so everything is ordered first and only the
 /// resources that are reached have their details and files read.
@@ -22,7 +31,7 @@ fn page(c: &Connection, managed: &str, limit: usize) -> rusqlite::Result<(Vec<Va
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut ordered = c.prepare_cached("SELECT r.id FROM resources r JOIN works w ON w.id=r.work_id
   WHERE w.merged_into IS NULL
-   AND NOT EXISTS(SELECT 1 FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=r.id AND p.state IN ('approved','executing','partial'))
+   AND NOT EXISTS(SELECT 1 FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=r.id AND p.state IN ('executing','partial'))
   ORDER BY w.title,w.id,r.title,r.id")?;
     let mut items = Vec::new();
     let mut ids = ordered.query([])?;

@@ -75,7 +75,10 @@ pub fn account() -> R<()> {
 /// What programs are told about it, or null in an ordinary build.
 pub fn describe(device_dir: &Path) -> Value {
     if on() {
-        json!({"build":BUILD.unwrap_or("dev"),"sample":sample_dir(device_dir)})
+        // As sources are written, so the two can be compared.
+        let sample = sample_dir(device_dir);
+        let sample = sample.canonicalize().unwrap_or(sample);
+        json!({"build":BUILD.unwrap_or("dev"),"sample":sample})
     } else {
         Value::Null
     }
