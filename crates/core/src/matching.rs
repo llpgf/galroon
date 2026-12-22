@@ -1661,16 +1661,28 @@ pub fn vndb_api() -> String {
         .trim_end_matches('/')
         .to_string()
 }
+/// Recent answers. The lock is held to look something up, never while a request waits its turn, so a person's
+/// search does not stand behind automatic matching.
 struct Provider {
     client: reqwest::Client,
-    cache: HashMap<String, (Instant, Value)>,
+    cache: std::sync::Mutex<HashMap<String, (Instant, Value)>>,
 }
-static PROVIDER: OnceLock<tokio::sync::Mutex<Provider>> = OnceLock::new();
+impl Provider {
+    fn new() -> Self {
+        Self { client: reqwest::Client::new(), cache: Default::default() }
+    }
+    fn shared() -> &'static Self {
+        static SHARED: OnceLock<Provider> = OnceLock::new();
+        SHARED.get_or_init(Self::new)
+    }
+    fn recent(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Instant, Value)>> {
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
+        cache
+    }
+}
 pub(crate) async fn known_artwork(url: &str) -> bool {
-    let Some(provider) = PROVIDER.get() else {
-        return false;
-    };
-    provider.lock().await.cache.values().any(|(_, data)| crate::artwork::referenced(data, url))
+    Provider::shared().recent().values().any(|(_, data)| crate::artwork::referenced(data, url))
 }
 /// Resolve a bare DLsite product code into normal title queries when local names are insufficient.
 /// Any network, HTTP or parse error is recorded on `input.dlsite_error` so matching falls back to review.
@@ -1715,35 +1727,24 @@ pub(crate) async fn resolve_dlsite_at(input: &mut Input, base: Option<&str>) {
 }
 pub async fn search(mut input: Input) -> Result<Value, String> {
     resolve_dlsite(&mut input).await;
-    let shared = PROVIDER.get_or_init(|| {
-        tokio::sync::Mutex::new(Provider { client: reqwest::Client::new(), cache: HashMap::new() })
-    });
-    let mut provider = tokio::time::timeout(Duration::from_secs(12), shared.lock())
+    let url = format!("{}/vn", vndb_api());
+    let found = retrieve(&input, Provider::shared(), &url, Duration::from_millis(1600));
+    tokio::time::timeout(Duration::from_secs(60), found)
         .await
-        .map_err(|_| crate::say::VNDB_SEARCH_BUSY.to_string())?;
-    retrieve(&input, &mut provider, &format!("{}/vn", vndb_api()), Duration::from_millis(1600)).await
+        .map_err(|_| crate::say::VNDB_SEARCH_BUSY.to_string())?
 }
-/// Background automatic matching waits for the shared VNDB provider instead of failing on contention.
+/// For automatic matching, which waits as long as it takes.
 pub async fn search_queued(mut input: Input) -> Result<Value, String> {
     resolve_dlsite(&mut input).await;
-    let shared = PROVIDER.get_or_init(|| {
-        tokio::sync::Mutex::new(Provider { client: reqwest::Client::new(), cache: HashMap::new() })
-    });
-    let mut provider = shared.lock().await;
-    retrieve(&input, &mut provider, &format!("{}/vn", vndb_api()), Duration::from_millis(1600)).await
+    retrieve(&input, Provider::shared(), &format!("{}/vn", vndb_api()), Duration::from_millis(1600)).await
 }
 /// Exact work lookup shares search's provider cache, request spacing and field shape.
 pub async fn fetch_work(id: &str) -> Result<Value, String> {
     if !id.strip_prefix('v').is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
         return Err(crate::say::VNDB_ID_INVALID.into());
     }
-    let shared = PROVIDER.get_or_init(|| {
-        tokio::sync::Mutex::new(Provider { client: reqwest::Client::new(), cache: HashMap::new() })
-    });
-    let mut provider = shared.lock().await;
-    provider.cache.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
     let data = request(
-        &mut provider,
+        Provider::shared(),
         &format!("{}/vn", vndb_api()),
         json!({"filters":["id","=",id],"sort":"id","fields":WORK_FIELDS,"results":30}),
         Duration::from_millis(1600),
@@ -1757,13 +1758,13 @@ pub async fn fetch_work(id: &str) -> Result<Value, String> {
 }
 const WORK_FIELDS: &str = "title,alttitle,titles.title,titles.latin,aliases,description,image.url,released,developers.name,developers.original,tags.name";
 async fn request(
-    provider: &mut Provider,
+    provider: &Provider,
     endpoint: &str,
     body: Value,
     spacing: Duration,
 ) -> Result<Value, String> {
     let key = format!("{endpoint}:{body}");
-    if let Some((_, data)) = provider.cache.get(&key) {
+    if let Some((_, data)) = provider.recent().get(&key) {
         return Ok(data.clone());
     }
     crate::vndb_rate::wait(spacing).await;
@@ -1778,10 +1779,11 @@ async fn request(
     if !data["results"].is_array() {
         return Err(crate::say::VNDB_NO_RESULTS.into());
     }
-    if provider.cache.len() >= 32 {
-        provider.cache.clear();
+    let mut recent = provider.recent();
+    if recent.len() >= 32 {
+        recent.clear();
     }
-    provider.cache.insert(key, (Instant::now(), data.clone()));
+    recent.insert(key, (Instant::now(), data.clone()));
     Ok(data)
 }
 // VNDB compares `id` with one value; several ids must be OR-ed.
@@ -1796,7 +1798,7 @@ fn id_filter(ids: &[String]) -> Value {
 }
 async fn retrieve(
     input: &Input,
-    provider: &mut Provider,
+    provider: &Provider,
     endpoint: &str,
     spacing: Duration,
 ) -> Result<Value, String> {
@@ -1805,7 +1807,6 @@ async fn retrieve(
     let mut searched = Vec::new();
     let mut incomplete = false;
     let mut warning = None;
-    provider.cache.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(600));
     // Up to three work queries, one release query and one batched work lookup.
     for (index, query) in queries.into_iter().enumerate() {
         let filter = if input.direct_id.is_some() { "id" } else { "search" };
@@ -2764,9 +2765,9 @@ mod tests {
         let mut input = prepare("Collection Box", &[]).unwrap();
         input.queries = vec!["Collection Box".into()];
         for (more, missing) in [(false, false), (true, false), (false, true)] {
-            let mut provider = Provider { client: reqwest::Client::new(), cache: HashMap::new() };
-            let mut cache = |url: &str, body: Value, data: Value| {
-                provider.cache.insert(format!("{url}:{body}"), (Instant::now(), data));
+            let provider = Provider::new();
+            let cache = |url: &str, body: Value, data: Value| {
+                provider.recent().insert(format!("{url}:{body}"), (Instant::now(), data));
             };
             cache(
                 endpoint,
@@ -2787,7 +2788,7 @@ mod tests {
                 json!({"filters":["search","=","Collection Box"],"sort":"searchrank","fields":"title,alttitle,vns.id,released,producers.name,producers.original,producers.developer,producers.publisher,images.url,images.type","results":100}),
                 json!({"results":[{"id":"r123","title":"Collection Box","vns":vns}],"more":false}),
             );
-            let result = retrieve(&input, &mut provider, endpoint, Duration::ZERO).await.unwrap();
+            let result = retrieve(&input, &provider, endpoint, Duration::ZERO).await.unwrap();
             assert_eq!(result["incomplete"], more || missing);
             assert_eq!(result["results"][0]["release_matches"][0]["vns"], vns);
             assert_eq!(crate::automatch::review_reason(&result).is_none(), !more && !missing);
@@ -2807,9 +2808,9 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/vn", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let mut provider = Provider { client: reqwest::Client::new(), cache: HashMap::new() };
+        let provider = Provider::new();
         let result =
-            retrieve(&prepare("Different release name", &[]).unwrap(), &mut provider, &url, Duration::ZERO)
+            retrieve(&prepare("Different release name", &[]).unwrap(), &provider, &url, Duration::ZERO)
                 .await
                 .unwrap();
         let candidates = result["results"].as_array().unwrap();
@@ -2903,14 +2904,14 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/vn", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let mut provider = Provider { client: reqwest::Client::new(), cache: HashMap::new() };
+        let provider = Provider::new();
         let input = prepare("First title", &["Second title".into(), "Third title".into()]).unwrap();
-        let result = retrieve(&input, &mut provider, &url, Duration::ZERO).await.unwrap();
+        let result = retrieve(&input, &provider, &url, Duration::ZERO).await.unwrap();
         assert_eq!(result["incomplete"], true);
         assert!(result["warning"].as_str().unwrap().contains("429"));
         assert_eq!(result["results"].as_array().unwrap().len(), 1);
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
-        let _ = retrieve(&input, &mut provider, &url, Duration::ZERO).await.unwrap();
+        let _ = retrieve(&input, &provider, &url, Duration::ZERO).await.unwrap();
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 3);
         task.abort();
     }
@@ -2973,7 +2974,7 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 0, "Titled or ambiguous folders must not call DLsite");
 
         // 2. Bare VJ01001192 and VJ01004242 resolve via DLsite and match strongly on VNDB.
-        let mut provider = Provider { client: reqwest::Client::new(), cache: HashMap::new() };
+        let provider = Provider::new();
         for (code, expected_id, expected_title) in [
             ("VJ01001192", "v48419", "こあくまちゃんの誘惑っ！"),
             ("VJ01004242", "v55899", "メイドちゃんは迷途ちゅう"),
@@ -2984,7 +2985,7 @@ mod tests {
             resolve_dlsite_at(&mut input, Some(&dlsite_base)).await;
             assert_eq!(input.titles, vec![clean_name(expected_title)]);
             assert!(input.dlsite_error.is_none());
-            let result = retrieve(&input, &mut provider, &vndb_url, Duration::ZERO).await.unwrap();
+            let result = retrieve(&input, &provider, &vndb_url, Duration::ZERO).await.unwrap();
             assert_eq!(result["results"][0]["id"], expected_id);
             assert_eq!(result["results"][0]["match"]["strength"], "strong");
             assert_eq!(crate::automatch::review_reason(&result), None);
@@ -2996,7 +2997,7 @@ mod tests {
             resolve_dlsite_at(&mut input, Some(&dlsite_base)).await;
             assert!(input.queries.is_empty());
             assert!(input.dlsite_error.is_some());
-            let result = retrieve(&input, &mut provider, &vndb_url, Duration::ZERO).await.unwrap();
+            let result = retrieve(&input, &provider, &vndb_url, Duration::ZERO).await.unwrap();
             assert_eq!(result["needs_title"], true);
             assert!(result["warning"].is_null());
             assert!(result["results"].as_array().unwrap().is_empty());
@@ -3010,13 +3011,8 @@ mod tests {
 
 #[cfg(test)]
 pub(crate) async fn cache_work_for_test(work: Value) {
-    let shared = PROVIDER.get_or_init(|| {
-        tokio::sync::Mutex::new(Provider { client: reqwest::Client::new(), cache: HashMap::new() })
-    });
     let body = json!({"filters":["id","=",work["id"]],"sort":"id","fields":WORK_FIELDS,"results":30});
-    shared
-        .lock()
-        .await
-        .cache
+    Provider::shared()
+        .recent()
         .insert(format!("{}/vn:{body}", vndb_api()), (Instant::now(), json!({"results":[work]})));
 }
