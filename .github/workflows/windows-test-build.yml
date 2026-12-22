@@ -20,27 +20,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: sample
+        with:
+          path: sample.7z
+          key: sample-${{ hashFiles('tests/ui/make-sample.ts', 'tests/ui/stage.ts', 'tests/ui/demo/**', 'crates/core/src/db.rs') }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - uses: actions/cache@v4
+        if: steps.sample.outputs.cache-hit != 'true'
         id: core
         with:
           path: ui-core
           key: ui-core-${{ runner.os }}-${{ hashFiles('crates/**', 'Cargo.lock', 'Cargo.toml') }}
-      - if: steps.core.outputs.cache-hit != 'true'
+      - if: steps.sample.outputs.cache-hit != 'true' && steps.core.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
-      - if: steps.core.outputs.cache-hit != 'true'
+      - if: steps.sample.outputs.cache-hit != 'true' && steps.core.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
-      - if: steps.core.outputs.cache-hit != 'true'
+      - if: steps.sample.outputs.cache-hit != 'true' && steps.core.outputs.cache-hit != 'true'
         run: cargo build --release -p galroon-core --example ui_core && mkdir -p ui-core && cp target/release/examples/ui_core ui-core/
-      - run: npm ci
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk p7zip-full > /dev/null
-      - run: node tests/ui/make-sample.ts "$RUNNER_TEMP/sample"
+      - if: steps.sample.outputs.cache-hit != 'true'
+        run: npm ci
+      - if: steps.sample.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk p7zip-full > /dev/null
+      - if: steps.sample.outputs.cache-hit != 'true'
+        run: node tests/ui/make-sample.ts "$RUNNER_TEMP/sample"
         env:
           GALROON_UI_CORE: ${{ github.workspace }}/ui-core/ui_core
-      - run: cd "$RUNNER_TEMP/sample" && 7z a -bd "$GITHUB_WORKSPACE/sample.7z" backup library > /dev/null && ls -l "$GITHUB_WORKSPACE/sample.7z"
+      - if: steps.sample.outputs.cache-hit != 'true'
+        run: cd "$RUNNER_TEMP/sample" && 7z a -bd "$GITHUB_WORKSPACE/sample.7z" backup library > /dev/null && ls -l "$GITHUB_WORKSPACE/sample.7z"
       - uses: actions/upload-artifact@v4
         with:
           name: sample
@@ -66,6 +76,7 @@ jobs:
           name: sample
           path: output
       - run: npm ci
+      - run: cargo fetch --locked --target x86_64-pc-windows-msvc
       - name: Build
         shell: bash
         run: |
