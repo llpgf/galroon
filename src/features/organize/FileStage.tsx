@@ -158,7 +158,7 @@ export function FileStage({
               : runError}
           {result?.stopped && <> {t('batchOrganizeStopped')}</>}
         </strong>
-        {!!retry?.length && !!found?.managed_root && (
+        {!!retry?.length && !!target && (
           <Button size="s" onClick={() => void fileBatch(retry, target, after)}>
             {t('batchRetryFailed')}
           </Button>
