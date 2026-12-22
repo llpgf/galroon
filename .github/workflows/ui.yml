@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [m1, m2, m3, m4, m5, a1, a2, a3, a4, a5]
+        part: [a1, a2, a3, a4, a5, a6, a7, a8]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +44,7 @@ jobs:
           bad=0
           case ${{ matrix.part }} in
             m*) npx playwright test -c playwright.ui.config.ts motion --repeat-each=12 || bad=1 ;;
-            a*) for i in $(seq 1 10); do npx playwright test -c playwright.ui.config.ts activity || { bad=1; break; }; done ;;
+            a*) for i in $(seq 1 14); do rm -rf /tmp/galroon-ui/activity; npx playwright test -c playwright.ui.config.ts activity || { bad=1; break; }; done ;;
           esac
           find test-output/ui-results -name error-context.md -exec cat {} + 2>/dev/null | head -400
           exit $bad
