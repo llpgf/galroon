@@ -7,23 +7,25 @@ import { DemoCore } from './core.ts';
 import { inbox, twoEditions, works } from './catalog.ts';
 import { coverUrl, DemoVndb } from './vndb.ts';
 
-function sparse(path: string, mib: number) {
+/** Writes one file of the collection. The size is what the catalog should show; nothing is really that large. */
+export type Write = (path: string, mib: number) => void;
+const sparse: Write = (path, mib) => {
   closeSync(openSync(path, 'w'));
   truncateSync(path, mib * 1024 * 1024);
-}
-function place(root: string, name: string, kind: 'dir' | 'file', mib: number) {
+};
+function place(write: Write, root: string, name: string, kind: 'dir' | 'file', mib: number) {
   const target = join(root, name);
-  if (kind === 'file') return sparse(target, mib);
+  if (kind === 'file') return write(target, mib);
   mkdirSync(target, { recursive: true });
-  sparse(join(target, mib > 1000 ? 'disc1.iso' : 'data.zip'), Math.max(1, mib - 1));
+  write(join(target, mib > 1000 ? 'disc1.iso' : 'data.zip'), Math.max(1, mib - 1));
   writeFileSync(join(target, 'readme.txt'), 'demo\n');
 }
 
-export async function seed(state: string, library: string) {
+export async function seed(state: string, library: string, write = sparse) {
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state, { recursive: true });
   mkdirSync(library, { recursive: true });
-  for (const work of works) for (const [name, kind, , mib] of work.files) place(library, name, kind, mib);
+  for (const work of works) for (const [name, kind, , mib] of work.files) place(write, library, name, kind, mib);
 
   const vndb = await new DemoVndb().start();
   vndb.offline = true;
@@ -134,7 +136,7 @@ export async function seed(state: string, library: string) {
         notes: label === twoEditions.limited ? '附小冊子與廣播劇' : '',
       });
 
-    for (const [name, kind, mib] of inbox) place(library, name, kind, mib);
+    for (const [name, kind, mib] of inbox) place(write, library, name, kind, mib);
     await scan();
 
     const key = (i: number) => ({ work_key: `vndb:${works[i].id}`, title: works[i].title });

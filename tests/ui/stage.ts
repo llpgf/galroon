@@ -9,10 +9,10 @@ import { seed } from './demo/seed.ts';
 import { DemoVndb } from './demo/vndb.ts';
 
 const ROOT = '/tmp/galroon-ui';
-const ART = '/tmp/galroon-ui/art';
+export const ART = '/tmp/galroon-ui/art';
 export const ORIGIN = 'http://127.0.0.1:14921';
 
-async function paint(browser: Browser) {
+export async function paint(browser: Browser) {
   mkdirSync(ART, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 500, height: 700 } });
   const draw = async (name: string, svg: string, width: number, height: number) => {
