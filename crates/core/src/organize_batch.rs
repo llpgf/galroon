@@ -9,63 +9,70 @@ pub fn candidates(c: &Connection, limit: usize) -> R<Value> {
         .query_row("SELECT value FROM settings WHERE key=?1", [crate::managed_root::KEY], |r| r.get(0))
         .optional()
         .map_err(|e| e.to_string())?;
-    let mut s=c.prepare("SELECT r.id,r.title,r.relative_path,rt.label,w.id,w.title,w.original_title,w.vndb_id,r.release_label,b.release_id,b.role,
-   count(f.id),coalesce(sum(f.size),0),coalesce(sum(f.availability<>'present'),0),coalesce(sum(rt2.path=?1 OR rt2.role='managed'),0)
-  FROM resources r JOIN roots rt ON rt.id=r.root_id JOIN works w ON w.id=r.work_id
-  LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id
-  JOIN resource_files rf ON rf.resource_id=r.id JOIN files f ON f.id=rf.file_id JOIN roots rt2 ON rt2.id=f.root_id
+    let (items, more) =
+        page(c, managed.as_deref().unwrap_or(""), limit).map_err(|e: rusqlite::Error| e.to_string())?;
+    Ok(json!({"managed_root":managed,"items":items,"more":more}))
+}
+/// The page usually ends long before the last resource, so everything is ordered first and only the
+/// resources that are reached have their details and files read.
+fn page(c: &Connection, managed: &str, limit: usize) -> rusqlite::Result<(Vec<Value>, bool)> {
+    let managed_roots = c
+        .prepare_cached("SELECT id FROM roots WHERE path=?1 OR role='managed'")?
+        .query_map([managed], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut ordered = c.prepare_cached("SELECT r.id FROM resources r JOIN works w ON w.id=r.work_id
   WHERE w.merged_into IS NULL
    AND NOT EXISTS(SELECT 1 FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=r.id AND p.state IN ('approved','executing','partial'))
-  GROUP BY r.id ORDER BY w.title,w.id,r.title,r.id").map_err(|e|e.to_string())?;
-    let rows = s
-        .query_map([managed.as_deref().unwrap_or("")], |r| {
-            Ok((
-                (
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                ),
-                (
-                    r.get::<_, String>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, Option<String>>(7)?,
-                ),
-                (r.get::<_, String>(8)?, r.get::<_, Option<String>>(9)?, r.get::<_, Option<String>>(10)?),
-                (r.get::<_, i64>(11)?, r.get::<_, i64>(12)?, r.get::<_, i64>(13)?, r.get::<_, i64>(14)?),
-            ))
-        })
-        .map_err(|e| e.to_string())?;
+  ORDER BY w.title,w.id,r.title,r.id")?;
     let mut items = Vec::new();
-    let mut more = false;
-    for row in rows {
-        let (
-            (rid, title, path, root_label),
-            (wid, work_title, original, external),
-            (release, edition, role),
-            (files, bytes, unavailable, inside),
-        ) = row.map_err(|e| e.to_string())?;
-        if files == 0 || unavailable > 0 || inside > 0 {
-            continue;
-        }
+    let mut ids = ordered.query([])?;
+    while let Some(row) = ids.next()? {
+        let id = row.get_ref(0)?.as_str()?;
+        let Some((files, bytes)) = movable_files(c, id, &managed_roots)? else { continue };
         if items.len() == limit {
-            more = true;
-            break;
+            return Ok((items, true));
         }
+        items.push(item(c, id, files, bytes)?);
+    }
+    Ok((items, false))
+}
+/// The number and total size of a resource's files, or None when nothing can be moved: it has no files, some
+/// are not available, or some are in the managed folder already.
+fn movable_files(c: &Connection, id: &str, managed: &[String]) -> rusqlite::Result<Option<(i64, i64)>> {
+    let mut statement = c.prepare_cached("SELECT f.size,f.availability,f.root_id FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1")?;
+    let mut rows = statement.query([id])?;
+    let (mut files, mut bytes) = (0, 0);
+    while let Some(row) = rows.next()? {
+        let root = row.get_ref(2)?.as_str()?;
+        if row.get_ref(1)?.as_str()? != "present" || managed.iter().any(|m| m == root) {
+            return Ok(None);
+        }
+        files += 1;
+        bytes = i64::saturating_add(bytes, row.get(0)?);
+    }
+    Ok((files > 0).then_some((files, bytes)))
+}
+fn item(c: &Connection, id: &str, files: i64, bytes: i64) -> rusqlite::Result<Value> {
+    c.prepare_cached("SELECT r.title,r.relative_path,rt.label,w.id,w.title,w.original_title,w.vndb_id,r.release_label,b.release_id,b.role
+  FROM resources r JOIN roots rt ON rt.id=r.root_id JOIN works w ON w.id=r.work_id
+  LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id WHERE r.id=?1")?.query_row([id], |r| {
+        let title: String = r.get(0)?;
+        let work: String = r.get(3)?;
+        let external: Option<String> = r.get(6)?;
+        let edition: Option<String> = r.get(8)?;
+        let role: Option<String> = r.get(9)?;
         let (folder, sub) = crate::plans::layout(
-            &original,
+            r.get_ref(5)?.as_str()?,
             external.as_deref(),
-            &wid,
-            &release,
+            &work,
+            r.get_ref(7)?.as_str()?,
             edition.as_deref(),
             role.as_deref(),
-            &rid,
+            id,
             &title,
         );
-        items.push(json!({"resource_id":rid,"title":title,"path":path,"root_label":root_label,"work_id":wid,"work_title":work_title,"role":role.unwrap_or_else(||"unknown".into()),"files":files,"bytes":bytes,"target":format!("{folder}/{sub}")}));
-    }
-    Ok(json!({"managed_root":managed,"items":items,"more":more}))
+        Ok(json!({"resource_id":id,"title":title,"path":r.get::<_, String>(1)?,"root_label":r.get::<_, String>(2)?,"work_id":work,"work_title":r.get::<_, String>(4)?,"role":role.unwrap_or_else(||"unknown".into()),"files":files,"bytes":bytes,"target":format!("{folder}/{sub}")}))
+    })
 }
 pub async fn read(
     axum::extract::State(a): axum::extract::State<crate::App>,

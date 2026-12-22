@@ -78,7 +78,7 @@ fn page(c: &Connection, q: &Options) -> Result<Value, ApiError> {
         |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
     )?;
     let search = q.query.to_lowercase();
-    let filter=" FROM resources r JOIN roots rt ON rt.id=r.root_id WHERE EXISTS(SELECT 1 FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=r.id) AND (?1 IN ('','all') OR (?1='matched' AND r.work_id IS NOT NULL) OR (?1='unmatched' AND r.work_id IS NULL)) AND (?3='' OR r.root_id=?3) AND (?4='' OR r.id<>?4) AND (?2='' OR instr(resource_search_lower(r.title||' '||r.relative_path),?2)>0)";
+    let filter=" FROM resources r JOIN roots rt ON rt.id=r.root_id WHERE EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id) AND (?1 IN ('','all') OR (?1='matched' AND r.work_id IS NOT NULL) OR (?1='unmatched' AND r.work_id IS NULL)) AND (?3='' OR r.root_id=?3) AND (?4='' OR r.id<>?4) AND (?2='' OR instr(resource_search_lower(r.title||' '||r.relative_path),?2)>0)";
     let total: i64 = c.query_row(
         &format!("SELECT count(*){filter}"),
         params![q.status, search, q.root_id, q.exclude_id],
