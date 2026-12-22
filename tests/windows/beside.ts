@@ -46,7 +46,13 @@ async function start(exe: string, port: number) {
       page.setDefaultTimeout(30_000);
       return { browser, page };
     } catch (e) {
-      if (i > 90) throw e;
+      if (i > 60) {
+        desktop(`windows-no-window-${port}`);
+        const list =
+          "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'webview|galroon' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine }";
+        spawnSync('powershell', ['-NoProfile', '-Command', list], { stdio: 'inherit' });
+        throw e;
+      }
       await new Promise(r => setTimeout(r, 1000));
     }
   }
