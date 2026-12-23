@@ -393,8 +393,9 @@ mod tests {
                 _=>json!([]),
             })}))
             .route("/home/api/=/product.json",get(||async{Json(json!([]))}))
-            .route("/suggest/",get(|Query(q):Query<HashMap<String,String>>|async move{Json(match q.get("term").map(String::as_str){
+            .route("/api/products/maniax/fetchSuggest",get(|Query(q):Query<HashMap<String,String>>|async move{Json(match q.get("term").map(String::as_str){
                 Some("同名作品")=>json!({"work":[{"workno":"RJ01000001","work_name":"同名作品","maker_name":"Circle A"},{"workno":"RJ01000002","work_name":"同名作品","maker_name":"Circle B"}]}),
+                Some("Grand Order 麻雀 Annex")=>json!({"work":[{"workno":"RJ01088503","work_name":"Grand Order 麻雀 Annex","maker_name":"SPLUSH WAVE"}]}),
                 _=>json!({"work":[]}),
             })}))
             .route("/api/storesearch/",get(|Query(q):Query<HashMap<String,String>>|async move{Json(match q.get("term").map(String::as_str){
@@ -431,6 +432,7 @@ mod tests {
         db.lock().unwrap().execute_batch(r#"
             INSERT INTO works(id,title,original_title,description,developer,source_json) VALUES
              ('grand','Grand Order 麻雀 Annex','Grand Order 麻雀 Annex','DLsite RJ01088503','SPLUSH WAVE','{"title":"Grand Order 麻雀 Annex"}'),
+             ('named','Grand Order 麻雀 Annex','Grand Order 麻雀 Annex','','','{}'),
              ('maid','Super★Naughty Maid!2','Super★Naughty Maid!2','','KENZsoft','{}'),
              ('twins','同名作品','同名作品','','','{}'),
              ('covered','Has cover','Has cover','','','{}'),
@@ -440,7 +442,7 @@ mod tests {
         let src =
             Sources { dlsite: base.clone(), steam: base.clone(), portraits: false, pause: Duration::ZERO };
         let stats = pass(&db, &src, 1000, 25).await.unwrap();
-        assert_eq!(stats, Stats { filled: 2, missing: 2, failed: 0 });
+        assert_eq!(stats, Stats { filled: 3, missing: 2, failed: 0 });
 
         let (title, cover, released, developer, description, tags) = row(&db, "grand");
         assert_eq!(title, "Grand Order 麻雀 Annex");
@@ -452,6 +454,10 @@ mod tests {
         assert_eq!(released, "2023-11-03");
         assert_eq!(description, "Intro");
         assert_eq!(tags, r#"["麻雀"]"#);
+
+        // Without a code, the one DLsite work with exactly this title.
+        assert_eq!(row(&db, "named").1, row(&db, "grand").1);
+        assert_eq!(row(&db, "named").3, "SPLUSH WAVE");
 
         let (title, cover, released, developer, ..) = row(&db, "maid");
         assert_eq!(title, "Super★Naughty Maid!2");

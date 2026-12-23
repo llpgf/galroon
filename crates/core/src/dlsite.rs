@@ -178,7 +178,8 @@ pub struct Hit {
     pub maker: Option<String>,
 }
 
-/// Search DLsite's title suggestions for `term`. Only well-formed product codes come back;
+/// Search DLsite's title suggestions for `term`, as the search box on its pages does (the shop in the path does not
+/// change the answer, `site` does). Only well-formed product codes come back;
 /// the caller must still confirm a hit with [`lookup_at`] before trusting it.
 pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
     let term = term.trim();
@@ -186,8 +187,8 @@ pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
         return Ok(vec![]);
     }
     let base = validate_base_url(base)?;
-    let mut url =
-        reqwest::Url::parse(&format!("{base}/suggest/")).map_err(|_| "Invalid DLsite API URL".to_string())?;
+    let mut url = reqwest::Url::parse(&format!("{base}/api/products/maniax/fetchSuggest"))
+        .map_err(|_| "Invalid DLsite API URL".to_string())?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -218,10 +219,12 @@ pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
     let body = read_bounded(response, MAX_BODY_BYTES).await?;
     let value: Value =
         serde_json::from_slice(&body).map_err(|_| "DLsite search returned unreadable JSON".to_string())?;
-    Ok(parse_hits(&value))
+    // An answer without the list is a changed service, not a title DLsite does not have.
+    let works = value["work"].as_array().ok_or("DLsite search returned an unexpected answer")?;
+    Ok(parse_hits(works))
 }
 
-fn parse_hits(value: &Value) -> Vec<Hit> {
+fn parse_hits(works: &[Value]) -> Vec<Hit> {
     let clean = |v: &Value| {
         v.as_str()
             .map(str::trim)
@@ -229,7 +232,7 @@ fn parse_hits(value: &Value) -> Vec<Hit> {
             .map(str::to_owned)
     };
     let mut out: Vec<Hit> = Vec::new();
-    for item in value["work"].as_array().into_iter().flatten().take(50) {
+    for item in works.iter().take(50) {
         let Some(code) = clean(&item["workno"]).map(|c| c.to_ascii_uppercase()).filter(|c| valid_code(c))
         else {
             continue;
@@ -432,5 +435,59 @@ mod tests {
         assert!(lookup_at(&base, "VJ00000404").await.is_err());
 
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn title_search_asks_like_the_search_box_and_tells_no_hit_from_a_changed_service() {
+        let app = Router::new().route(
+            "/api/products/maniax/fetchSuggest",
+            get(|Query(q): Query<HashMap<String, String>>| async move {
+                assert_eq!(q["site"], "adult-jp");
+                assert!(q["time"].parse::<u64>().is_ok());
+                match q["term"].as_str() {
+                    // The fields of a live answer, 2026-12-23.
+                    "夏の作品" => (StatusCode::OK, Json(json!({"work":[
+                        {"work_name":"夏の作品","workno":"RJ01000001","maker_name":"Circle A","maker_id":"RG00001","work_type":"RPG","intro_s":"Intro","age_category":3,"is_ana":false,"image_workno":"RJ01000001"},
+                        {"work_name":"夏の作品 BOOK","workno":"BJ01000002","maker_name":"Circle A"},
+                        {"work_name":"夏の作品 2","workno":"VJ01000003","maker_name":""}
+                    ],"maker":[],"reqtime":1}))),
+                    "changed" => (StatusCode::OK, Json(json!({"items":[]}))),
+                    "gone" => (StatusCode::NOT_FOUND, Json(json!({}))),
+                    _ => (StatusCode::OK, Json(json!({"work":[],"maker":[],"reqtime":1}))),
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let hit = |code: &str, name: &str, maker: Option<&str>| Hit {
+            code: code.into(),
+            name: name.into(),
+            maker: maker.map(str::to_owned),
+        };
+        assert_eq!(
+            search_at(&base, " 夏の作品 ").await.unwrap(),
+            [hit("RJ01000001", "夏の作品", Some("Circle A")), hit("VJ01000003", "夏の作品 2", None)]
+        );
+        assert_eq!(search_at(&base, "nothing").await.unwrap(), []);
+        assert!(search_at(&base, "changed").await.unwrap_err().contains("unexpected"));
+        assert!(search_at(&base, "gone").await.unwrap_err().contains("404"));
+        server.abort();
+    }
+
+    /// Asks the live site: `cargo test -p galroon-core --lib live_dlsite -- --ignored`.
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn live_dlsite_title_search_answers() {
+        let hits = search_at(DEFAULT_API, "Flyable Heart").await.unwrap();
+        assert!(!hits.is_empty());
+        for hit in &hits {
+            println!("{hit:?}");
+        }
+        let product = lookup_at(DEFAULT_API, &hits[0].code).await.unwrap();
+        assert_eq!(product.code, hits[0].code);
+        assert_eq!(search_at(DEFAULT_API, "zzqxqxnomatch").await.unwrap(), []);
     }
 }
