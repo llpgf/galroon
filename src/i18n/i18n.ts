@@ -672,6 +672,8 @@ const en = {
   offlineArtworkUsage_one: '{{count}} picture ({{used}}) and {{profiles}} profile pages',
   offlineArtworkUsage_other: '{{count}} pictures ({{used}}) and {{profiles}} profile pages',
   offlineArtworkProgress: '{{state}} · {{processed}} / {{total}} works · {{errors}} incomplete',
+  offlineArtworkBackground:
+    'Core does this in the background. You can close Galroon, and after Core restarts it continues from here.',
   offlineArtworkDownload: 'Download missing',
   offlineArtworkRetryHint:
     'Incomplete downloads retry automatically after five minutes. Resume to retry now; saved content is reused.',

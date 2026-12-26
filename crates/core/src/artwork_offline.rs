@@ -5,7 +5,7 @@ use crate::{
     ApiError, App,
 };
 use axum::{extract::State, http::HeaderMap, Json};
-use rusqlite::params;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -58,12 +58,57 @@ fn enqueue(a: &App) -> R<String> {
 pub(crate) fn enqueue_pending(a: &App) -> R<Option<String>> {
     enqueue_works(a, true)
 }
+fn busy(c: &Connection) -> R<bool> {
+    c.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE state IN ('queued','running','pausing','cancelling') OR (kind='artwork' AND state='paused')) OR EXISTS(SELECT 1 FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())
+}
+pub(crate) enum Unfinished {
+    None,
+    /// Other work is active, so ask again later.
+    Waiting,
+    Queued(String),
+}
+/// Queue the collection-wide download that a stopping Core cut short. One that a person paused stays paused, and
+/// automatic batches need no resuming: their works are still in `collection_downloads`.
+pub(crate) fn requeue_unfinished(a: &App) -> R<Unfinished> {
+    let _gate = a.mutation_lock.lock().map_err(|e| e.to_string())?;
+    let mut c = a.db.lock().map_err(|e| e.to_string())?;
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    let job: Option<String> = tx
+        .query_row(
+            "SELECT id FROM (SELECT id,state FROM jobs WHERE kind='artwork' AND coalesce(json_extract(spec,'$.automatic'),0)=0 ORDER BY rowid DESC LIMIT 1) WHERE state='interrupted'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some(job) = job else {
+        return Ok(Unfinished::None);
+    };
+    if busy(&tx)? {
+        return Ok(Unfinished::Waiting);
+    }
+    tx.execute("UPDATE jobs SET state='queued',updated=?2 WHERE id=?1", params![job, now()])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(Unfinished::Queued(job))
+}
+/// Give a download that is asked to stop, or whose worker is gone, its resting state. A stopping Core leaves
+/// `DOWNLOAD_INTERRUPTED` on the job, which tells its request apart from a person's pause.
+pub(crate) fn settle(c: &Connection, job: Option<&str>) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE jobs SET message=CASE WHEN state IN ('queued','running') THEN ?2 ELSE message END,
+            state=CASE WHEN state='cancelling' THEN 'cancelled' WHEN state='pausing' AND message<>?2 THEN 'paused' ELSE 'interrupted' END,
+            updated=?3
+         WHERE kind='artwork' AND state IN ('queued','running','pausing','cancelling') AND (?1 IS NULL OR id=?1)",
+        params![job, crate::say::DOWNLOAD_INTERRUPTED.text, now()],
+    )?;
+    Ok(())
+}
 fn enqueue_works(a: &App, automatic: bool) -> R<Option<String>> {
     let _gate = a.mutation_lock.lock().map_err(|e| e.to_string())?;
     let mut c = a.db.lock().map_err(|e| e.to_string())?;
     let tx = c.transaction().map_err(|e| e.to_string())?;
-    let busy:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE state IN ('queued','running','pausing','cancelling') OR (kind='artwork' AND state='paused')) OR EXISTS(SELECT 1 FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    if busy {
+    if busy(&tx)? {
         if automatic {
             return Ok(None);
         }
@@ -106,16 +151,7 @@ fn running(a: &App, job: &str) -> R<bool> {
     if state == "running" {
         return Ok(true);
     }
-    let target = match state.as_str() {
-        "pausing" => "paused",
-        "cancelling" => "cancelled",
-        other => other,
-    };
-    c.execute(
-        "UPDATE jobs SET state=?2,updated=?3 WHERE id=?1 AND state=?4",
-        params![job, target, now(), state],
-    )
-    .map_err(|e| e.to_string())?;
+    settle(&c, Some(job)).map_err(|e| e.to_string())?;
     Ok(false)
 }
 pub async fn run_job(a: App, job: String) {
@@ -132,7 +168,8 @@ pub async fn run_job(a: App, job: String) {
 async fn run(a: &App, job: &str) -> R<()> {
     let (works, offset) = {
         let c = a.db.lock().map_err(|e| e.to_string())?;
-        if c.execute("UPDATE jobs SET state='running',processed=CASE WHEN errors>0 THEN 0 ELSE processed END,errors=0,message='',updated=?2 WHERE id=?1 AND state='queued'",params![job,now()]).map_err(|e|e.to_string())?!=1{return Ok(());}
+        // Continue where it stopped. Only a run that reached its end starts over, to retry what was incomplete.
+        if c.execute("UPDATE jobs SET state='running',processed=CASE WHEN processed>=discovered THEN 0 ELSE processed END,errors=CASE WHEN processed>=discovered THEN 0 ELSE errors END,message='',updated=?2 WHERE id=?1 AND state='queued'",params![job,now()]).map_err(|e|e.to_string())?!=1{return Ok(());}
         let (raw, offset): (String, i64) = c
             .query_row("SELECT spec,processed FROM jobs WHERE id=?1", [job], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| e.to_string())?;
@@ -170,7 +207,7 @@ async fn run(a: &App, job: &str) -> R<()> {
         tx.execute("UPDATE jobs SET processed=processed+1,bytes=bytes+?2,errors=errors+?3,message=CASE WHEN ?3=1 THEN ?4 ELSE message END,updated=?5 WHERE id=?1",params![job,bytes,errors,message,now()]).map_err(|e|e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
     }
-    a.db.lock().map_err(|e|e.to_string())?.execute("UPDATE jobs SET state=CASE WHEN state='pausing' THEN 'paused' WHEN state='cancelling' THEN 'cancelled' WHEN errors=0 THEN 'completed' ELSE 'failed' END,current_path='',updated=?2 WHERE id=?1 AND state IN ('running','pausing','cancelling')",params![job,now()]).map_err(|e|e.to_string())?;
+    a.db.lock().map_err(|e|e.to_string())?.execute("UPDATE jobs SET state=CASE WHEN state='cancelling' THEN 'cancelled' WHEN errors=0 THEN 'completed' ELSE 'failed' END,current_path='',updated=?2 WHERE id=?1 AND state IN ('running','pausing','cancelling')",params![job,now()]).map_err(|e|e.to_string())?;
     Ok(())
 }
 fn image_url(entity: &Value, out: &mut BTreeSet<String>) {
@@ -179,9 +216,6 @@ fn image_url(entity: &Value, out: &mut BTreeSet<String>) {
     }
 }
 async fn save_image(a: &App, url: &str) -> R<i64> {
-    if crate::artwork_library::image(&a.state_dir, url)?.is_some() {
-        return Ok(0);
-    }
     let image = crate::artwork::fetch(a, url).await.map_err(|e| e.0)?;
     let bytes = image.bytes.len() as i64;
     let base = a.state_dir.clone();
@@ -195,6 +229,8 @@ async fn save_work(a: &App, job: &str, work: &Work) -> R<i64> {
     let mut bytes = 0;
     let mut images = BTreeSet::new();
     let mut failure = None;
+    // Kept open for the whole work: closing the last connection makes SQLite fold its log into the file every time.
+    let library = Library::open(&a.state_dir)?;
     if !work.cover.is_empty() {
         images.insert(work.cover.clone());
     }
@@ -202,8 +238,7 @@ async fn save_work(a: &App, job: &str, work: &Work) -> R<i64> {
         let profile = crate::exploration::load(a, "work", id, 1, false).await?;
         match complete(&profile) {
             Ok(()) => {
-                Library::open(&a.state_dir)?
-                    .save_profile(&format!("exploration.v4.work.{id}.1"), &profile)?;
+                library.save_changed_profiles(&[(format!("exploration.v4.work.{id}.1"), profile.clone())])?;
                 update_catalog(a, work, &profile)?;
             }
             Err(error) => failure = Some(error),
@@ -250,18 +285,26 @@ async fn save_work(a: &App, job: &str, work: &Work) -> R<i64> {
                 if let Some(error) = error {
                     failure = Some(format!("{kind}: {error}"));
                 }
+                let mut profiles = vec![];
                 for value in values {
                     let id = value[kind]["id"].as_str().ok_or("VNDB biography has no ID")?;
                     let value = crate::collection_profiles::basic(&value, kind, &owned);
-                    Library::open(&a.state_dir)?
-                        .save_profile(&crate::collection_profiles::key(kind, id), &value)?;
                     image_url(&value[kind], &mut images);
+                    profiles.push((crate::collection_profiles::key(kind, id), value));
                 }
+                library.save_changed_profiles(&profiles)?;
             }
         }
     }
-    let images: Vec<_> = images.into_iter().collect();
-    for chunk in images.chunks(4) {
+    let mut missing = vec![];
+    for url in images {
+        match library.image(&url) {
+            Ok(Some(_)) => {}
+            Ok(None) => missing.push(url),
+            Err(error) => failure = Some(error),
+        }
+    }
+    for chunk in missing.chunks(4) {
         if !running(a, job)? {
             return Ok(bytes);
         }
@@ -536,6 +579,118 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(crate::router(a).oneshot(request).await.unwrap().status(), 401);
+    }
+    fn row(a: &App, job: &str) -> (String, i64, i64) {
+        a.db.lock()
+            .unwrap()
+            .query_row("SELECT state,processed,errors FROM jobs WHERE id=?1", [job], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap()
+    }
+    #[tokio::test]
+    async fn restarted_core_continues_an_unfinished_download_without_a_client() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("data");
+        let a = crate::initialize(path.clone()).unwrap();
+        // The first work would fail if it were visited again.
+        a.db.lock().unwrap().execute("INSERT INTO works(id,title,original_title,cover) VALUES('a','A','A','https://invalid.example/a'),('b','B','B',''),('c','C','C','')",[]).unwrap();
+        let job = enqueue(&a).unwrap();
+        a.db.lock()
+            .unwrap()
+            .execute("UPDATE jobs SET state='running',processed=1,errors=1 WHERE id=?1", [&job])
+            .unwrap();
+        // Killed: nothing had time to settle the job. The automatic queue must not hide it either.
+        drop(a);
+        let a = crate::initialize(path).unwrap();
+        assert_eq!(row(&a, &job), ("interrupted".into(), 1, 1));
+        a.db.lock().unwrap().execute("DELETE FROM collection_downloads", []).unwrap();
+        let worker = crate::collection_download::start(a.clone());
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while row(&a, &job).1 < 3 || row(&a, &job).0 == "running" {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(worker);
+        // The earlier error is still counted, and only once.
+        assert_eq!(row(&a, &job), ("failed".into(), 3, 1));
+    }
+    #[tokio::test]
+    async fn stopping_core_is_not_a_pause_and_a_pause_outlives_a_restart() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("data");
+        let a = crate::initialize(path.clone()).unwrap();
+        a.db.lock()
+            .unwrap()
+            .execute("INSERT INTO works(id,title,original_title) VALUES('a','A','A'),('b','B','B')", [])
+            .unwrap();
+        let job = enqueue(&a).unwrap();
+        let set = |a: &App, state: &str| {
+            a.db.lock()
+                .unwrap()
+                .execute("UPDATE jobs SET state=?2,message='',processed=1 WHERE id=?1", params![job, state])
+                .unwrap();
+        };
+        set(&a, "running");
+        crate::core_host::pause_jobs(&a.db).unwrap();
+        assert!(!running(&a, &job).unwrap());
+        assert_eq!(row(&a, &job).0, "interrupted");
+        assert!(matches!(requeue_unfinished(&a).unwrap(), Unfinished::Queued(id) if id == job));
+        // A person's pause that Core had not finished yet when it stopped.
+        set(&a, "pausing");
+        crate::core_host::pause_jobs(&a.db).unwrap();
+        drop(a);
+        let a = crate::initialize(path).unwrap();
+        assert_eq!(row(&a, &job).0, "paused");
+        assert!(matches!(requeue_unfinished(&a).unwrap(), Unfinished::None));
+        // Other work goes first; the download keeps waiting instead of being dropped.
+        set(&a, "interrupted");
+        a.db.lock().unwrap().execute("INSERT INTO jobs(id,kind,state,spec,created,updated) VALUES('scan','scan','running','{}',0,0)",[]).unwrap();
+        assert!(matches!(requeue_unfinished(&a).unwrap(), Unfinished::Waiting));
+        assert_eq!(row(&a, &job).0, "interrupted");
+    }
+    #[tokio::test]
+    async fn complete_works_are_not_written_again_and_failures_are_queued() {
+        let t = tempfile::tempdir().unwrap();
+        let a = crate::initialize(t.path().join("data")).unwrap();
+        let cover = "https://t.vndb.org/cv/01/1.jpg";
+        a.db.lock().unwrap().execute("INSERT INTO works(id,title,original_title,vndb_id,cover) VALUES('good','Good','Good','v1',?1),('bad','Bad','Bad',NULL,'https://invalid.example/bad')",[cover]).unwrap();
+        Cache::open(&a.state_dir).unwrap().put(cover, b"\x89PNG\r\n\x1a\nfixture").unwrap();
+        crate::exploration::save(&a, "exploration.v4.work.v1.1", &json!({"vn":{"id":"v1","image":{"url":cover}},"characters":[{"id":"c1"}],"more":false,"fetched_at":now()})).unwrap();
+        crate::exploration::save(
+            &a,
+            "exploration.v3.character.c1.1",
+            &json!({"character":{"id":"c1"},"works":[],"more":false,"fetched_at":now()}),
+        )
+        .unwrap();
+        let first = enqueue(&a).unwrap();
+        run_job(a.clone(), first).await;
+        // SQLite gives a replaced row a new number.
+        let numbers = || -> Vec<(i64, String)> {
+            let library = Library::open(&a.state_dir).unwrap();
+            let mut s = library.connection.prepare("SELECT rowid,key FROM profiles ORDER BY key").unwrap();
+            let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        let before = numbers();
+        assert_eq!(before.len(), 2);
+        // Even without a queue entry, a failed work gets one.
+        a.db.lock().unwrap().execute("DELETE FROM collection_downloads", []).unwrap();
+        let second = enqueue(&a).unwrap();
+        run_job(a.clone(), second.clone()).await;
+        assert_eq!(numbers(), before);
+        assert_eq!(row(&a, &second), ("failed".into(), 2, 1));
+        let queued: (String, i64) =
+            a.db.lock()
+                .unwrap()
+                .query_row("SELECT work_id,retry_at FROM collection_downloads", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+        assert_eq!(queued.0, "bad");
+        assert!(queued.1 > now());
     }
     #[tokio::test]
     async fn paired_desktop_can_download_collection_artwork() {

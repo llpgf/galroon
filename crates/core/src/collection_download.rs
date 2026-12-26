@@ -33,8 +33,10 @@ pub(crate) fn refresh(c: &Connection, key: &str) -> rusqlite::Result<()> {
 }
 pub(crate) fn finish(c: &Connection, id: &str, generation: i64, error: Option<&str>) -> rusqlite::Result<()> {
     if let Some(error) = error {
+        // A collection-wide download also visits works that are not queued. A newer change keeps its own turn.
         c.execute(
-            "UPDATE collection_downloads SET retry_at=?3,error=?4 WHERE work_id=?1 AND generation=?2",
+            "INSERT INTO collection_downloads(work_id,generation,retry_at,error) SELECT id,max(?2,1),?3,?4 FROM works WHERE id=?1 AND merged_into IS NULL
+             ON CONFLICT(work_id) DO UPDATE SET retry_at=excluded.retry_at,error=excluded.error WHERE generation=?2",
             params![id, generation, now() + 300, error],
         )?;
     } else {
@@ -61,17 +63,33 @@ impl Drop for Worker {
         self.task.abort();
     }
 }
+fn next(a: &App, unfinished: &mut bool) -> Result<Option<String>, String> {
+    use crate::artwork_offline::Unfinished;
+    if *unfinished {
+        match crate::artwork_offline::requeue_unfinished(a)? {
+            Unfinished::Waiting => return Ok(None),
+            Unfinished::Queued(job) => {
+                *unfinished = false;
+                return Ok(Some(job));
+            }
+            Unfinished::None => *unfinished = false,
+        }
+    }
+    crate::artwork_offline::enqueue_pending(a)
+}
 pub fn start(a: App) -> Worker {
     let (stop, mut stopped) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move {
+        // Only a previous Core can have left a collection-wide download unfinished, so this settles once.
+        let mut unfinished = true;
         loop {
             if *stopped.borrow() {
                 break;
             }
-            match crate::artwork_offline::enqueue_pending(&a) {
+            match next(&a, &mut unfinished) {
                 Ok(Some(job)) => {
                     tokio::select! {biased;
-                     _=stopped.changed()=>{if let Ok(c)=a.db.lock(){let _=c.execute("UPDATE jobs SET state='interrupted',message='Core stopped; queued downloads will continue on restart.' WHERE id=?1 AND state IN ('queued','running','pausing')",[&job]);}break;}
+                     _=stopped.changed()=>{if let Ok(c)=a.db.lock(){let _=crate::artwork_offline::settle(&c,Some(&job));}break;}
                      _=crate::artwork_offline::run_job(a.clone(),job.clone())=>{}
                     }
                 }

@@ -20,7 +20,7 @@ vi.mock('react-i18next', async original => {
 vi.mock('../../core/api', () => ({ api: apiMock.api, bytes: (n: number) => `${n} B` }));
 import i18n from '../../i18n/i18n';
 import { OfflineArtworkPanel } from './OfflineArtworkPanel';
-import { hooks, nodes, resetHooks } from '../../core/testHooks';
+import { type Element, hooks, nodes, resetHooks, textOf } from '../../core/testHooks';
 beforeEach(async () => {
   vi.useFakeTimers();
   await i18n.changeLanguage('en');
@@ -49,5 +49,33 @@ describe('OfflineArtworkPanel polling', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(apiMock.api).toHaveBeenCalledTimes(2);
     cleanup();
+  });
+});
+
+describe('OfflineArtworkPanel progress', () => {
+  const below = (state: string, message = '') => {
+    resetHooks();
+    hooks.values[0] = {
+      images: 1,
+      bytes: 1,
+      profiles: 1,
+      job: { id: 'j', state, processed: 312, discovered: 961, errors: 2, message },
+    };
+    return textOf((OfflineArtworkPanel() as Element).props.below);
+  };
+  it('says that a running download needs no open window', () => {
+    expect(below('running')).toContain('312 / 961');
+    expect(below('running')).toContain('in the background');
+  });
+  it('keeps showing how far a stopped download came', () => {
+    expect(below('paused')).toContain('312 / 961');
+    expect(below('paused')).not.toContain('in the background');
+    const stopped = below(
+      'interrupted',
+      'Core stopped. The download continues by itself after it starts again.',
+    );
+    expect(stopped).toContain('312 / 961');
+    expect(stopped).toContain('continues by itself');
+    expect(stopped).not.toContain('retry automatically');
   });
 });
