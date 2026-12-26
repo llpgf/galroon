@@ -315,8 +315,10 @@ mod tests {
             let answer = runtime.spawn(async move {
                 request(&app, crate::Transport::Loopback, "desktop", &desktop, "GET", &url).await
             });
+            // A route that needs the writer never answers here. The others may take a while: the picture cache lets
+            // one write go at a time in the whole process, and other tests write to it too.
             let answered =
-                runtime.block_on(async { tokio::time::timeout(Duration::from_secs(3), answer).await });
+                runtime.block_on(async { tokio::time::timeout(Duration::from_secs(20), answer).await });
             if answered.is_err() {
                 waiting.push(route);
             }

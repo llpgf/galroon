@@ -22,7 +22,8 @@ export function InboxStrip({
   running: number;
   offline: string[];
   onMatch: () => void;
-  onFile: () => void;
+  /** Left out where files cannot be moved, such as outside the home. */
+  onFile?: () => void;
   onTasks: () => void;
   onSources: () => void;
 }) {
@@ -56,14 +57,15 @@ export function InboxStrip({
       hint: t('inboxMatchHint'),
       open: onMatch,
     },
-    !!toFile?.items && {
-      key: 'file',
-      icon: <FolderInput size={18} />,
-      count: toFile.more ? `${toFile.items}+` : toFile.items,
-      title: t('inboxFile'),
-      hint: t('inboxFileHint', { count: toFile.works }),
-      open: onFile,
-    },
+    !!toFile?.items &&
+      onFile && {
+        key: 'file',
+        icon: <FolderInput size={18} />,
+        count: toFile.more ? `${toFile.items}+` : toFile.items,
+        title: t('inboxFile'),
+        hint: t('inboxFileHint', { count: toFile.works }),
+        open: onFile,
+      },
     running > 0 && {
       key: 'tasks',
       icon: <Activity size={18} />,
@@ -82,7 +84,7 @@ export function InboxStrip({
     },
   ].filter(step => !!step);
   if (!steps.length)
-    return toFile ? (
+    return toFile && !toFile.items ? (
       <p className="inbox-clear">
         <CircleCheck size={16} aria-hidden="true" />
         {t('inboxClear')}

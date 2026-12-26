@@ -16,8 +16,9 @@ import { WebLogin } from './WebLogin';
 
 const connected = vi.fn();
 let page: ReturnType<typeof mount>;
+const told = vi.fn();
 async function open() {
-  page = mount(<WebLogin onConnected={connected} />);
+  page = mount(<WebLogin onConnected={connected} onTransport={told} />);
   await page.settle();
 }
 /** The form a person can see that asks for this. */
@@ -99,6 +100,51 @@ describe('browser sign-in', () => {
     await usePassword();
     expect(problem()).toEqual([]);
     expect(connected).not.toHaveBeenCalled();
+  });
+  describe('outside the home', () => {
+    const signIn = async (code: string) => {
+      await page.type('ownerPassword', 'owner password fixture');
+      await page.type('signInCode', code);
+      await page.press('signInOwnerBrowser');
+    };
+    beforeEach(async () => {
+      mock.webAccessTransport.mockResolvedValue('remote');
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)' });
+      await open();
+    });
+    it('asks for the password and the code together and never for a pairing code', async () => {
+      expect(told).toHaveBeenCalledWith('remote');
+      expect(page.role('radio')).toHaveLength(0);
+      expect(form('pairingCode')).toBeUndefined();
+      expect(page.field('signInCode').props.autoComplete).toBe('one-time-code');
+      await signIn('123 456');
+      expect(mock.webLogin).toHaveBeenCalledWith(
+        'https://nas.local',
+        'owner password fixture',
+        'iPhone',
+        '123456',
+      );
+      expect(connected).toHaveBeenCalledTimes(1);
+      expect(page.field('ownerPassword').props.value).toBe('');
+      expect(saved.size).toBe(0);
+    });
+    it('keeps the password after a refusal and asks for a new code', async () => {
+      mock.webLogin.mockRejectedValue(new Error('Not right'));
+      await signIn('123456');
+      expect(problem()).toEqual(['Not right']);
+      expect(page.field('ownerPassword').props.value).toBe('owner password fixture');
+      expect(page.field('signInCode').props.value).toBe('');
+      expect(connected).not.toHaveBeenCalled();
+    });
+  });
+  it('shows no form before it is known which one is needed', async () => {
+    let answer!: (value: string) => void;
+    mock.webAccessTransport.mockReturnValue(new Promise<string>(resolve => (answer = resolve)));
+    await open();
+    expect(page.all(h => h.type === 'form')).toHaveLength(0);
+    answer('loopback');
+    await page.settle();
+    expect(page.role('radio')).toHaveLength(2);
   });
   it('ignores a transport answer that arrives after leaving', async () => {
     let answer!: (value: string) => void;

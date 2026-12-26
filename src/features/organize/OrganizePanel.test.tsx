@@ -94,6 +94,12 @@ describe('OrganizePanel', () => {
     expect(p.onPreview).toHaveBeenCalledWith(expect.objectContaining({ id: 'bound' }));
     expect(textOf(tree.find(el => el.props.className === 'all-count'))).toBe('2 items');
   });
+  it('offers no move where files stay as they are, but still the other changes', () => {
+    pageMock.useResourcePage.mockReturnValue(page([resource('bound', 'w1')]));
+    const [row] = rowsOf(nodes(OrganizePanel(props({ onPreview: undefined }))));
+    expect(item(menuOf(row), 'Preview move')).toBeUndefined();
+    expect(item(menuOf(row), 'Change work')).toBeDefined();
+  });
   it('says which files are filed and offers no changes to a reader', () => {
     pageMock.useResourcePage.mockReturnValue(page([resource('bound', 'w1')]));
     const tree = nodes(OrganizePanel(props({ canWrite: false, filed: new Set(['r']) })));

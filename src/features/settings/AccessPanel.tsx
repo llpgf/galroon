@@ -81,9 +81,11 @@ export function AccessPanel() {
       ? t('readOnlyBrowser')
       : role === 'web_owner'
         ? t('ownerBrowser')
-        : permission && permission !== 'bypass'
-          ? t('pairRole_assistant') + (detailed ? ` · ${t('permission_' + permission)}` : '')
-          : t('pairedDesktop');
+        : role === 'remote_owner'
+          ? t('outsideBrowser')
+          : permission && permission !== 'bypass'
+            ? t('pairRole_assistant') + (detailed ? ` · ${t('permission_' + permission)}` : '')
+            : t('pairedDesktop');
   if (configured === null)
     return error ? (
       <Notice tone="danger">{error}</Notice>

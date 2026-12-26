@@ -10,6 +10,7 @@ What Galroon has been tried on, and where it stops.
 | WebView2 | Needed by the window. Windows 11 includes it; for older systems Microsoft offers it as a [separate download](https://developer.microsoft.com/microsoft-edge/webview2/) |
 | Core on a NAS | Synology with an x86-64 processor and Container Manager. See the [NAS guide](../development/NAS.md) |
 | Browser | Chrome or Edge, on the same computer or the home network. Firefox and Safari are not checked |
+| Outside the home | A browser, through Tailscale or a tunnel, to a Core on a NAS. The desktop app and AI assistants connect at home only. See [Outside the home](OUTSIDE.md) |
 | Installer | Not code-signed, so Windows asks before the first run. Updates from inside the app are checked against Galroon's own signature |
 
 Keep the collection itself on a local disk of the computer that runs Core. A shared folder is fine for games, not for the
