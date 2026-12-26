@@ -1,3 +1,13 @@
+## Folders, covers, days and several works at once — 2026-12-26
+
+Lists of both kinds can stand in a folder, wear a picture of their own (a work, or an uploaded image) and know the day they were last changed. A list from before schema 59 has no such day until it is changed again. Pinning, filing, a new picture and merging works are not changes. Deleting a folder leaves its lists.
+
+Choose works with the right mouse button, a long press or `X`, then copy or move them to another list or remove them. Moving never adds a work twice: one the other list has already leaves this list, unless a note, an edition or a kept variant is attached to it here; that one stays and the page says so. A smart list only offers to put its works on a hand-made one.
+
+**Export CSV** writes the whole list, whatever is searched or sorted on screen, without paths. Texts a spreadsheet would run as a formula are kept as text.
+
+`GET /api/list-shelf` answers the sidebar and the overview in one request; with an older Core the app falls back to the two old indexes and hides what they lack. Design: [plan](../plans/2026-12-26-lists-stage-2-3.md). Routes: [API contract](../development/API_CONTRACT.md#lists).
+
 ## Schema40 separate Core and release-scale acceptance — 2026-09-07
 
 Rebuilt debug and optimized release Core40, product version still0.0.1; installed35 and historical installed15 are unchanged. Binary identities are saved in `test-output/mvp-goal/schema40-binaries.json`: current release SHA256 `032ee802ee8beffa4e7c4890674783becda63af870000c5d8f3b61a20413e208`; debug `d77a32e66645879f85c9e95c4afe79cd12eec517caee9ec3255ea18120e24c85`. Earlier schema40 debug HTTP runs used2000545e... and remain separate evidence.

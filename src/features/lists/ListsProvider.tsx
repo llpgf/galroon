@@ -9,11 +9,14 @@ import { useStored } from '../../core/storage';
 import { useToast } from '../../ui/Feedback';
 import { useMedia } from '../../ui/useMedia';
 import { DeleteListDrawer } from './DeleteListDrawer';
+import { FolderDrawer } from './FolderDrawer';
 import {
+  faceKeys,
   LISTS_BY_NAME,
   useListIndex,
   useReceipts,
   useWorksByKey,
+  type ListFolder,
   type ListSortKey,
   type ListSummary,
   type Sorting,
@@ -30,11 +33,15 @@ const SmartListDrawer = lazyPanel(loadRules);
 type Task =
   | { kind: 'manual' | 'smart' }
   | { kind: 'edit' | 'copy' | 'delete'; list: ListSummary }
-  | { kind: 'rules'; list: SmartList };
+  | { kind: 'rules'; list: SmartList }
+  /** A folder to rename; without one a new folder, for this list if there is one. */
+  | { kind: 'folder'; folder?: ListFolder; list?: ListSummary };
 type SideView = 'compact' | 'thumbs';
 type Lists = {
   /** Every list, the deleted ones included; null until they were read once. */
   lists: ListSummary[] | null;
+  /** Null while Core can't keep folders, dates and pictures of lists. */
+  folders: ListFolder[] | null;
   works: ReadonlyMap<string, Work>;
   error: string;
   reload: () => void;
@@ -45,10 +52,17 @@ type Lists = {
     setView: (view: SideView) => void;
     sort: Sorting<ListSortKey>;
     setSort: (sort: Sorting<ListSortKey>) => void;
+    /** Folders that are shut in the sidebar. */
+    shut: string[];
+    toggle: (folder: string) => void;
   };
   /** Starts a list, or opens the sheet to edit, copy or delete one. */
   open: (task: Exclude<Task, { kind: 'rules' }>) => void;
   pin: (list: ListSummary, pinned: boolean) => void;
+  /** These three fail to whoever called them, who shows it where it was asked for. */
+  file: (list: ListSummary, folder: string | null) => Promise<void>;
+  setCover: (list: ListSummary, cover: string | null) => Promise<void>;
+  removeFolder: (folder: ListFolder) => Promise<void>;
 };
 const ListsContext = createContext<Lists | null>(null);
 export function useLists() {
@@ -56,7 +70,7 @@ export function useLists() {
   if (!value) throw new Error('useLists outside ListsProvider');
   return value;
 }
-export const LIST_SORTS: ListSortKey[] = ['name', 'count'];
+export const LIST_SORTS: ListSortKey[] = ['name', 'count', 'modified'];
 export const parseListSort = (saved: string | null) => parseSort(saved, LIST_SORTS) || LISTS_BY_NAME;
 const smartPath = (id: string) => `/smart-lists/${encodeURIComponent(id)}`;
 
@@ -76,16 +90,18 @@ export function ListsProvider({ children }: { children: ReactNode }) {
     formatSort(parseListSort(s)),
   );
   const sort = parseListSort(savedSort);
+  const [savedShut, setSavedShut] = useStored<string>('galroon.sideLists.shut', s => s || '');
+  const shut = savedShut.split(',').filter(Boolean);
   const overview = route.view === 'lists' && !route.list && !route.work && !reference && !profile;
   const pictures = overview || (beside && view === 'thumbs' && !safe);
-  const { lists, error, reload } = useListIndex(
+  const { lists, folders, error, reload } = useListIndex(
     canWrite,
     generation,
-    beside || overview,
+    beside || route.view === 'lists',
     overview || (beside && (view === 'thumbs' || sort.key === 'count')),
   );
   const { works } = useWorksByKey(
-    (lists || []).flatMap(list => (list.deleted ? [] : list.covers)),
+    (lists || []).flatMap(list => (list.deleted ? [] : faceKeys(list))),
     generation,
     pictures,
   );
@@ -131,6 +147,15 @@ export function ListsProvider({ children }: { children: ReactNode }) {
         edit: { action: 'save', name, description, pinned, definition },
       });
     });
+  const arrange = async (list: ListSummary, change: object) => {
+    await api(`/list-shelf/${encodeURIComponent(list.id)}`, { ...change, smart: list.smart });
+    reload();
+  };
+  const file: Lists['file'] = async (list, folder) => {
+    await arrange(list, { action: 'file', folder_id: folder });
+    const name = folders?.find(({ id }) => id === folder)?.name;
+    toast(name ? t('listFiled', { name }) : t('listUnfiled'));
+  };
   const remove = async (list: ListSummary) => {
     const path = list.smart ? smartPath(list.id) : `/lists/${encodeURIComponent(list.id)}`;
     if (!(await attempt(() => post(path, { revision: list.revision, edit: { action: 'delete' } })))) return;
@@ -146,6 +171,7 @@ export function ListsProvider({ children }: { children: ReactNode }) {
   };
   const value: Lists = {
     lists,
+    folders,
     works,
     // While a sheet is open it shows its own failure.
     error: error || (task ? '' : failure),
@@ -154,9 +180,24 @@ export function ListsProvider({ children }: { children: ReactNode }) {
       reload();
     },
     beside,
-    side: { view, setView, sort, setSort: next => setSavedSort(formatSort(next)) },
+    side: {
+      view,
+      setView,
+      sort,
+      setSort: next => setSavedSort(formatSort(next)),
+      shut,
+      toggle: folder =>
+        setSavedShut((shut.includes(folder) ? shut.filter(id => id !== folder) : [...shut, folder]).join()),
+    },
     open,
     pin,
+    file,
+    setCover: (list, cover) => arrange(list, { action: 'cover', cover }),
+    removeFolder: async folder => {
+      await api(`/list-folders/${encodeURIComponent(folder.id)}`, { action: 'delete' });
+      reload();
+      toast(t('listFolderDeleted', { name: folder.name }));
+    },
   };
   return (
     <ListsContext.Provider value={value}>
@@ -175,6 +216,18 @@ export function ListsProvider({ children }: { children: ReactNode }) {
           list={task.kind === 'rules' ? task.list : undefined}
           onClose={close}
           onSaved={id => saved(id, true)}
+        />
+      )}
+      {task?.kind === 'folder' && (
+        <FolderDrawer
+          folder={task.folder}
+          onClose={close}
+          onSaved={async folder => {
+            if (task.list) await arrange(task.list, { action: 'file', folder_id: folder.id });
+            else reload();
+            toast(t(task.folder ? 'listFolderRenamed' : 'listFolderMade', { name: folder.name }));
+            close();
+          }}
         />
       )}
       {task?.kind === 'delete' && (

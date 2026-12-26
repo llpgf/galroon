@@ -7,6 +7,7 @@ import { Cover, titleLang } from '../../ui/Cover';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { ALL_STATUSES, StatusLabel } from '../../ui/Status';
 import type { Column, Row, RowKey, RowSort } from './listView';
+import { PickMark, usePickable, type Picking } from './picking';
 import { Direction } from './SortMenu';
 
 /** The works on a list one below the other. A heading sorts by its column: up, down, then the list's own order. */
@@ -17,6 +18,7 @@ export function ListRows({
   onSort,
   menus,
   sorting,
+  picking,
   body,
   children,
   onBlur,
@@ -29,6 +31,8 @@ export function ListRows({
   menus: boolean;
   /** A row is being dragged. */
   sorting?: boolean;
+  /** Several works are being chosen. */
+  picking?: boolean;
   body: Ref<HTMLDivElement>;
   children: ReactNode;
   onBlur?: (e: React.FocusEvent) => void;
@@ -48,7 +52,13 @@ export function ListRows({
     </div>
   );
   return (
-    <div className="list-table" role="table" aria-label={label} data-sorting={sorting || undefined}>
+    <div
+      className="list-table"
+      role="table"
+      aria-label={label}
+      data-sorting={sorting || undefined}
+      data-picking={picking || undefined}
+    >
       <div role="rowgroup">
         <div role="row" className="list-columns">
           <div role="columnheader" className="col-place">
@@ -95,6 +105,7 @@ export function ListRow({
   remark,
   grip,
   menu,
+  pick,
   drag,
   dragging,
   dropSide,
@@ -113,6 +124,7 @@ export function ListRow({
   /** Takes the place of the plain number while the order can be changed. */
   grip?: ReactNode;
   menu?: ReactNode;
+  pick?: Picking;
   drag?: Drag;
   dragging?: boolean;
   dropSide?: 'before' | 'after';
@@ -121,6 +133,7 @@ export function ListRow({
 }) {
   const { t, i18n } = useTranslation();
   const { openLibrary } = useNavigation();
+  const pickable = usePickable(pick);
   const { work, title } = row;
   const cover = (
     <Cover
@@ -177,9 +190,10 @@ export function ListRow({
       data-dragging={dragging || undefined}
       data-drop={dropSide}
       {...dragProps(drag)}
+      {...pickable}
     >
       <div role="cell" className="col-place">
-        {grip || <span>{row.position}</span>}
+        {pick?.active ? <PickMark title={title} pick={pick} /> : grip || <span>{row.position}</span>}
       </div>
       <div role="cell" className="col-title">
         {onOpen ? (
@@ -193,7 +207,7 @@ export function ListRow({
         <div>
           <p className="list-row-title" lang={titleLang(title)}>
             {onOpen ? (
-              <button type="button" onClick={onOpen}>
+              <button type="button" data-choose="" onClick={onOpen}>
                 {title}
               </button>
             ) : (

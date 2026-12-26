@@ -56,6 +56,7 @@ pub mod job_summary;
 pub mod lan_client;
 pub mod lan_proxy;
 pub mod lan_tls;
+pub mod list_shelf;
 pub mod lists;
 pub mod local_transfer;
 mod managed_root;
@@ -501,6 +502,13 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/vns/{id}/steam", get(steam_links::get))
         .route("/api/lists", get(lists::index))
         .route("/api/lists/{id}", get(lists::read).post(lists::edit))
+        .route("/api/list-shelf", get(list_shelf::index))
+        .route("/api/list-shelf/{id}", post(list_shelf::edit))
+        .route("/api/list-folders/{id}", post(list_shelf::folder))
+        .route(
+            "/api/list-covers",
+            post(list_shelf::upload).layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024)),
+        )
         .route("/api/vns/{id}/related-tags", get(entity_tags::reference_reasons))
         .route("/api/works/{id}/related-tags", get(entity_tags::work_reasons))
         .route("/api/entity-tags/{id}", get(entity_tags::read).post(entity_tags::edit))

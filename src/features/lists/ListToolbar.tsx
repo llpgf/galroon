@@ -1,5 +1,6 @@
-import { ArrowDownWideNarrow, Columns3, LayoutGrid, List, Search } from 'lucide-react';
+import { ArrowDownWideNarrow, Columns3, LayoutGrid, List, ListChecks, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { IconButton } from '../../ui/Button';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { Segmented } from '../../ui/Segmented';
 import { COLUMNS, ROW_KEYS, type Column } from './listView';
@@ -10,10 +11,13 @@ import type { ListLook } from './useListView';
 export function ListToolbar({
   look,
   dated,
+  onSelect,
 }: {
   look: ListLook;
   /** The list knows when each work was put on it. */
   dated: boolean;
+  /** Starts choosing several works. */
+  onSelect?: () => void;
 }) {
   const { t } = useTranslation();
   const { columns, sort, view } = look;
@@ -74,6 +78,11 @@ export function ListToolbar({
             {t('listColumnsReset')}
           </MenuItem>
         </Popover>
+      )}
+      {onSelect && (
+        <IconButton className="list-select" label={t('listSelectWorks')} onClick={onSelect}>
+          <ListChecks size={17} />
+        </IconButton>
       )}
       <Segmented
         label={t('listView')}

@@ -377,6 +377,53 @@ a.favourite-tile:hover {
   text-align: left;
 }
 
+/* The folders under the lists that stand by themselves */
+.list-folder {
+  margin-top: 36px;
+}
+.list-folder > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.list-folder > header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-folder > header small {
+  flex: none;
+  font-size: 13px;
+}
+.list-folder > header > svg {
+  flex: none;
+}
+.list-folder > .hint {
+  margin: 8px 0 0;
+}
+.folder-choice {
+  width: 240px;
+}
+.folder-choice > div {
+  max-height: 264px;
+  overflow-y: auto;
+}
+.folder-choice .menu-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-error {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--danger);
+  font-size: 13px;
+}
+
 /* One list */
 .list-page {
   position: relative;
@@ -639,6 +686,119 @@ a.favourite-tile:hover {
   filter: saturate(0.5);
 }
 
+/* Choosing several works */
+.list-picked {
+  min-height: 41px;
+  outline: none;
+}
+.list-picked > strong {
+  margin-right: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.list-picked .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.list-picked-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+[data-picking] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-picking] :is(.list-row, .list-entry) {
+  cursor: pointer;
+}
+[data-picking] .work-card-tools {
+  visibility: hidden;
+}
+.list-pick {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line-hover);
+  color: var(--on-accent);
+}
+.list-pick[aria-checked="true"] {
+  background: var(--accent);
+  box-shadow: none;
+}
+.col-place .list-pick {
+  margin-left: 8px;
+}
+.list-entry > .list-pick {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 8px;
+  width: 26px;
+  height: 26px;
+}
+.list-entry > .list-pick:not([aria-checked="true"]) {
+  background: rgb(14 15 20 / 0.6);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.8);
+}
+.list-row[data-chosen],
+.list-row[data-chosen]:hover {
+  background: var(--accent-soft);
+}
+/* A card is not painted past its edge while it may be skipped, which would cut the ring off. */
+.list-entry[data-chosen] .work-card {
+  content-visibility: visible;
+}
+.list-entry[data-chosen] .work-card-open {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Choosing the picture of a list */
+.cover-choice {
+  display: grid;
+  gap: 16px;
+}
+.cover-choice > :is(p, .notice) {
+  margin: 0;
+}
+.cover-choice ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cover-choice li button {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+.cover-choice li .cover-frame {
+  border-radius: 6px;
+}
+.cover-choice li button:hover .cover-frame {
+  filter: brightness(1.08);
+}
+.cover-choice li button[aria-pressed="true"] {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* The works on a list, one below the other */
 .list-table {
   container-type: inline-size;
@@ -859,8 +1019,14 @@ a.favourite-tile:hover {
   }
 }
 @container (max-width: 560px) {
-  .col-place {
+  .list-table:not([data-picking]) .col-place {
     display: none;
+  }
+  .col-place {
+    flex-basis: 32px;
+  }
+  .col-place .list-pick {
+    margin-left: 2px;
   }
   :is(.list-columns, .list-row) {
     gap: 10px;
@@ -1313,6 +1479,10 @@ button.manage-name:hover strong {
   }
   .list-toolbar .find-field {
     width: 100%;
+  }
+  .list-picked .btn {
+    min-height: 36px;
+    padding: 0 10px;
   }
   .rule-names {
     grid-template-columns: 1fr;

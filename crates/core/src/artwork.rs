@@ -261,6 +261,10 @@ pub async fn upload_work_cover(
     if !exists {
         return Err(ApiError(crate::say::WORK_NOT_FOUND.into()));
     }
+    keep_upload(&a, v).await
+}
+/// Keeps a picture for good, under an address made from what is in it.
+pub(crate) async fn keep_upload(a: &App, v: UploadCover) -> Result<axum::Json<serde_json::Value>, ApiError> {
     let base = a.state_dir.clone();
     let raw = v.data_base64;
     let stored = tokio::task::spawn_blocking(move || -> Result<(String, String, usize), String> {

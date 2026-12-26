@@ -68,6 +68,7 @@ fn visible_table_writes_bump_and_rollback_does_not_publish() {
  ("work_releases","INSERT INTO works(id,title,original_title) VALUES('other','Other','Other'); INSERT INTO work_releases VALUES('other','edition')"),
  ("custom_tags","UPDATE custom_tags SET name='Changed'"),("custom_tag_works","DELETE FROM custom_tag_works"),("custom_tag_entities","DELETE FROM custom_tag_entities"),
  ("curated_lists","UPDATE curated_lists SET name='Changed'"),("list_entries","UPDATE list_entries SET notes='Changed'"),("smart_lists","UPDATE smart_lists SET definition='{}'"),
+ ("list_folders","INSERT INTO list_folders VALUES('folder','Summer')"),("list_details","INSERT INTO list_details(list_id,smart,cover) VALUES('list',0,'local:work')"),
  ("relation_overrides","UPDATE relation_overrides SET revision=revision+1"),("relation_corrections","UPDATE relation_corrections SET revision=revision+1"),("entity_overrides","UPDATE entity_overrides SET revision=revision+1"),
  ("entity_favourites","INSERT INTO entity_favourites VALUES('c1',1,'{}')"),
  ("list_entry_variants","INSERT INTO list_entry_variants VALUES('variant','entry','{}')"),("operations","INSERT INTO operations VALUES('op','plan','source','target','pending','{}','')"),("plan_reversals","INSERT INTO plan_reversals VALUES('plan','plan')"),("job_summary_entries","INSERT INTO job_summary_entries VALUES('job','new_files','file','yes')"),

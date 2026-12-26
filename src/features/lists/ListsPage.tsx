@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowDownWideNarrow,
   Copy,
+  Folder,
   Layers,
   MoreHorizontal,
   PencilLine,
@@ -27,11 +28,12 @@ import { Segmented } from '../../ui/Segmented';
 import { fuzzyIncludes } from '../library/search';
 import { CoverPile } from './CoverPile';
 import { LIST_SORTS, parseListSort, useLists } from './ListsProvider';
-import { formatSort } from './listView';
+import { ListMenu } from './ListMenu';
+import { ago, formatSort } from './listView';
 import { ManualListPage } from './ManualListPage';
 import { NewListMenu } from './NewListMenu';
 import { SmartListPage } from './SmartListPage';
-import { sortLists, useReceipts, type ListSummary } from './lists';
+import { byFolder, faceOf, sortLists, useReceipts, type ListFolder, type ListSummary } from './lists';
 import { Direction, SortMenu } from './SortMenu';
 
 /** Your lists, and each list at its own address. The overview waits underneath, so Back is instant. */
@@ -57,7 +59,7 @@ function ListsIndex() {
     toast = useToast();
   const { canWrite } = useCatalog(),
     { openList } = useNavigation(),
-    { lists, error, reload } = useLists();
+    { lists, folders, error, reload } = useLists();
   const [showDeleted, setShowDeleted] = useState(false),
     [query, setQuery] = useState(''),
     [kind, setKind] = useState<Kind>('all'),
@@ -74,7 +76,10 @@ function ListsIndex() {
     i18n.language,
     sort,
   );
-  const tiles = useSettle<HTMLUListElement>(shown.map(list => list.id).join());
+  const filtered = kind !== 'all' || !!query.trim();
+  const { loose, groups } = byFolder(shown, folders || [], i18n.language);
+  const inside = groups.filter(group => group.lists.length || !filtered);
+  const dated = sort.key === 'modified';
   useEffect(() => {
     if (showDeleted && !deleted.length) setShowDeleted(false);
   }, [showDeleted, deleted.length]);
@@ -132,8 +137,11 @@ function ListsIndex() {
               }
             >
               <SortMenu
-                options={LIST_SORTS.map(key => ({ key, label: t('listSort_' + key) }))}
-                down={['count']}
+                options={LIST_SORTS.filter(key => folders || key !== 'modified').map(key => ({
+                  key,
+                  label: t('listSort_' + key),
+                }))}
+                down={['count', 'modified']}
                 sort={sort}
                 onSort={next => setSavedSort(formatSort(next))}
               />
@@ -146,12 +154,8 @@ function ListsIndex() {
               <Skeleton className="skeleton-pile" count={4} />
             </div>
           )
-        ) : shown.length ? (
-          <ul ref={tiles} className="list-tiles">
-            {shown.map(list => (
-              <ListTile key={list.id} list={list} />
-            ))}
-          </ul>
+        ) : shown.length || (inside.length && live.length) ? (
+          loose.length > 0 && <Tiles lists={loose} dated={dated} />
         ) : live.length ? (
           <EmptyState
             compact
@@ -168,6 +172,16 @@ function ListsIndex() {
             {t('listEmpty')}
           </EmptyState>
         )}
+        {lists &&
+          inside.map(group => (
+            <FolderSection key={group.folder.id} folder={group.folder} count={group.lists.length}>
+              {group.lists.length ? (
+                <Tiles lists={group.lists} dated={dated} />
+              ) : (
+                <p className="hint">{t('listFolderEmpty')}</p>
+              )}
+            </FolderSection>
+          ))}
         {canWrite && deleted.length > 0 && (
           <Button
             variant="link"
@@ -197,8 +211,115 @@ function ListsIndex() {
   );
 }
 
-function ListTile({ list }: { list: ListSummary }) {
+function Tiles({ lists, dated }: { lists: ListSummary[]; dated: boolean }) {
+  const tiles = useSettle<HTMLUListElement>(lists.map(list => list.id).join());
+  return (
+    <ul ref={tiles} className="list-tiles">
+      {lists.map(list => (
+        <ListTile key={list.id} list={list} dated={dated} />
+      ))}
+    </ul>
+  );
+}
+
+/** The lists in one folder, under its name. */
+function FolderSection({
+  folder,
+  count,
+  children,
+}: {
+  folder: ListFolder;
+  count: number;
+  children: ReactNode;
+}) {
   const { t } = useTranslation();
+  const { canWrite } = useCatalog(),
+    { open } = useLists();
+  return (
+    <section className="list-folder" aria-label={folder.name}>
+      <header>
+        <Folder size={17} aria-hidden="true" />
+        <h2>{folder.name}</h2>
+        <small>{t('listsCount', { count })}</small>
+        {canWrite && (
+          <Popover
+            label={t('listEntryActions', { title: folder.name })}
+            icon={<MoreHorizontal size={17} />}
+            align="start"
+          >
+            {close => (
+              <FolderMenu
+                folder={folder}
+                count={count}
+                close={close}
+                onRename={() => {
+                  close();
+                  open({ kind: 'folder', folder });
+                }}
+              />
+            )}
+          </Popover>
+        )}
+      </header>
+      {children}
+    </section>
+  );
+}
+function FolderMenu({
+  folder,
+  count,
+  close,
+  onRename,
+}: {
+  folder: ListFolder;
+  count: number;
+  close: () => void;
+  onRename: () => void;
+}) {
+  const { t } = useTranslation(),
+    { removeFolder } = useLists();
+  const [asking, setAsking] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const remove = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await removeFolder(folder);
+      close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  if (asking)
+    return (
+      <div className="menu-form" role="group" aria-label={t('listFolderDelete')}>
+        <p>{t(count ? 'listFolderDeleteImpact' : 'listFolderDeleteEmpty', { name: folder.name, count })}</p>
+        {error && (
+          <p className="menu-error" role="alert">
+            {error}
+          </p>
+        )}
+        <Button size="s" autoFocus variant="danger" loading={busy} onClick={() => void remove()}>
+          {t('listFolderDelete')}
+        </Button>
+      </div>
+    );
+  return (
+    <>
+      <MenuItem icon={<PencilLine size={16} />} onSelect={onRename}>
+        {t('listFolderRename')}
+      </MenuItem>
+      <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setAsking(true)}>
+        {t('listFolderDelete')}
+      </MenuItem>
+    </>
+  );
+}
+
+function ListTile({ list, dated }: { list: ListSummary /** Say when it was changed. */; dated: boolean }) {
+  const { t, i18n } = useTranslation();
   const { canWrite } = useCatalog(),
     { openList } = useNavigation(),
     { safe } = usePreferences(),
@@ -210,7 +331,7 @@ function ListTile({ list }: { list: ListSummary }) {
         className="list-tile"
         onClick={() => openList({ id: list.id, smart: list.smart })}
       >
-        <CoverPile keys={list.covers} works={works} safe={safe} />
+        <CoverPile {...faceOf(list, works)} safe={safe} />
         <strong>{list.name}</strong>
         <span className="list-tile-facts">
           {list.smart && (
@@ -220,6 +341,11 @@ function ListTile({ list }: { list: ListSummary }) {
             </span>
           )}
           {list.count !== null && <span>{t('listCount', { count: list.count })}</span>}
+          {dated && list.modified !== null && (
+            <span title={new Date(list.modified * 1000).toLocaleString(i18n.language)}>
+              {t('listModified', { time: ago(list.modified, i18n.language) })}
+            </span>
+          )}
           {list.pinned && (
             <span title={t('listPinned')}>
               <Pin size={13} aria-label={t('listPinned')} />
@@ -240,29 +366,34 @@ function ListTile({ list }: { list: ListSummary }) {
               open({ kind, list });
             };
             return (
-              <>
-                <MenuItem
-                  icon={list.pinned ? <PinOff size={16} /> : <Pin size={16} />}
-                  onSelect={() => {
-                    close();
-                    pin(list, !list.pinned);
-                  }}
-                >
-                  {t(list.pinned ? 'listUnpin' : 'listPin')}
-                </MenuItem>
-                <MenuItem icon={<PencilLine size={16} />} onSelect={item('edit')}>
-                  {t(list.smart ? 'smartEdit' : 'listAction_update')}
-                </MenuItem>
-                {!list.smart && (
-                  <MenuItem icon={<Copy size={16} />} onSelect={item('copy')}>
-                    {t('listAction_duplicate')}
-                  </MenuItem>
+              <ListMenu list={list} close={close}>
+                {folder => (
+                  <>
+                    <MenuItem
+                      icon={list.pinned ? <PinOff size={16} /> : <Pin size={16} />}
+                      onSelect={() => {
+                        close();
+                        pin(list, !list.pinned);
+                      }}
+                    >
+                      {t(list.pinned ? 'listUnpin' : 'listPin')}
+                    </MenuItem>
+                    <MenuItem icon={<PencilLine size={16} />} onSelect={item('edit')}>
+                      {t(list.smart ? 'smartEdit' : 'listAction_update')}
+                    </MenuItem>
+                    {!list.smart && (
+                      <MenuItem icon={<Copy size={16} />} onSelect={item('copy')}>
+                        {t('listAction_duplicate')}
+                      </MenuItem>
+                    )}
+                    {folder}
+                    <hr />
+                    <MenuItem icon={<Trash2 size={16} />} danger onSelect={item('delete')}>
+                      {t('listAction_delete')}
+                    </MenuItem>
+                  </>
                 )}
-                <hr />
-                <MenuItem icon={<Trash2 size={16} />} danger onSelect={item('delete')}>
-                  {t('listAction_delete')}
-                </MenuItem>
-              </>
+              </ListMenu>
             );
           }}
         </Popover>

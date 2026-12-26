@@ -109,8 +109,9 @@ export async function connect(page: Page, core: DemoCore, language: string) {
   );
   await page.route(`${ORIGIN}/api/**`, async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/artwork') {
-      const wanted = url.searchParams.get('url') || '';
+    const wanted = url.searchParams.get('url') || '';
+    // An uploaded picture is Core's own.
+    if (url.pathname === '/api/artwork' && !wanted.startsWith('local://')) {
       // The photograph of a voice is one of the painted portraits.
       const [, kind, id] = wanted.startsWith('https://lain.bgm.tv/')
         ? ['', 'ch', '23']

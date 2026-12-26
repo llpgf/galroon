@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import type { Work } from '../../core/api';
 import { byRecent } from './AddToList';
-import { dropPosition, entryKey, moved, sortLists, type ListEntry, type ListSummary } from './lists';
+import {
+  byFolder,
+  dropPosition,
+  entryKey,
+  faceKeys,
+  faceOf,
+  moved,
+  sortLists,
+  type ListEntry,
+  type ListSummary,
+} from './lists';
 
 const entry = (id: string, position: number, more: Partial<ListEntry> = {}): ListEntry => ({
   id,
@@ -21,6 +32,9 @@ const list = (id: string, name: string, pinned = false): ListSummary => ({
   revision: 1,
   count: 0,
   covers: [],
+  modified: null,
+  folder: null,
+  cover: null,
 });
 const abcd = ['a', 'b', 'c', 'd'].map((id, index) => entry(id, index + 1));
 
@@ -64,5 +78,52 @@ describe('the lists by their size', () => {
       sortLists(lists, 'en', { key: 'count', descending }).map(l => l.id);
     expect(order(true)).toEqual(['pinned', 'many', 'few', 'unread']);
     expect(order(false)).toEqual(['pinned', 'few', 'many', 'unread']);
+  });
+});
+
+describe('the lists by when they were changed', () => {
+  const dated = (id: string, modified: number | null) => ({ ...list(id, id), modified });
+  it('puts lists without a date last, by name', () => {
+    const lists = [dated('b', null), dated('old', 1), dated('a', null), dated('new', 2)];
+    const order = (descending: boolean) =>
+      sortLists(lists, 'en', { key: 'modified', descending }).map(l => l.id);
+    expect(order(true)).toEqual(['new', 'old', 'a', 'b']);
+    expect(order(false)).toEqual(['old', 'new', 'a', 'b']);
+  });
+});
+describe('folders', () => {
+  it('keeps the order of the lists and never loses one whose folder is gone', () => {
+    const put = (id: string, folder: string | null) => ({ ...list(id, id), folder });
+    const { loose, groups } = byFolder(
+      [put('1', 'f'), put('2', null), put('3', 'gone'), put('4', 'f')],
+      [
+        { id: 'f', name: 'Z 10' },
+        { id: 'g', name: 'Z 9' },
+      ],
+      'en',
+    );
+    expect(loose.map(l => l.id)).toEqual(['2', '3']);
+    expect(groups.map(g => [g.folder.id, g.lists.map(l => l.id)])).toEqual([
+      ['g', []],
+      ['f', ['1', '4']],
+    ]);
+  });
+});
+describe('the face of a list', () => {
+  const work = (id: string) => ({ id }) as Work;
+  const works = new Map([
+    ['local:a', work('a')],
+    ['local:b', work('b')],
+  ]);
+  const of = (cover: string | null) => ({ ...list('l', 'L'), covers: ['local:a'], cover });
+  it('is the chosen work, the uploaded image, or the first covers', () => {
+    expect(faceOf(of(null), works)).toEqual({ picture: undefined, works: [work('a')] });
+    expect(faceOf(of('local:b'), works).works).toEqual([work('b')]);
+    expect(faceOf(of('local:gone'), works).works).toEqual([work('a')]);
+    expect(faceOf(of('local://artwork/x.png'), works).picture).toBe('local://artwork/x.png');
+  });
+  it('asks only for works, never for an image as if it were one', () => {
+    expect(faceKeys(of('local:b'))).toEqual(['local:b', 'local:a']);
+    expect(faceKeys(of('local://artwork/x.png'))).toEqual(['local:a']);
   });
 });
