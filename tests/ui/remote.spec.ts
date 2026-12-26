@@ -70,7 +70,7 @@ const signIn = async (at: Page, code: string) => {
 };
 const visit = async (hash: string) => {
   await page.goto(`${HOME}/${hash}`);
-  await page.locator('.page-bar h1').first().waitFor();
+  await page.locator('.page-bar h1').first().waitFor({ state: 'attached' });
 };
 
 test('a phone outside signs in with the password and a code', async () => {

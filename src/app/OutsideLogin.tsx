@@ -83,7 +83,7 @@ export function OutsideLogin({ url, onConnected }: { url: string; onConnected: (
         >
           {t('signInOwnerBrowser')}
         </Button>
-        <small>{t('outsideLoginHint')}</small>
+        <small className="muted">{t('outsideLoginHint')}</small>
       </form>
       {error && <Notice tone="danger">{error}</Notice>}
     </div>
