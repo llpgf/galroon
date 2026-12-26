@@ -198,6 +198,9 @@
   "dlsite_search_failed": [
     "DLsite search returned HTTP {status}"
   ],
+  "download_interrupted": [
+    "Core stopped. The download continues by itself after it starts again."
+  ],
   "edition_date_invalid": [
     "Use YYYY, YYYY-MM or YYYY-MM-DD for the edition date"
   ],

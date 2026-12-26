@@ -118,9 +118,14 @@ impl RunningCore {
         result
     }
 }
-fn pause_jobs(db: &crate::db::Db) -> R<i64> {
+pub(crate) fn pause_jobs(db: &crate::db::Db) -> R<i64> {
     let c = db.lock().map_err(|e| e.to_string())?;
-    c.execute("UPDATE jobs SET state='pausing' WHERE state='running'", []).map_err(|e| e.to_string())?;
+    // An artwork download goes on by itself at the next start, so it must not look like one a person paused.
+    c.execute(
+        "UPDATE jobs SET state='pausing',message=CASE kind WHEN 'artwork' THEN ?1 ELSE message END WHERE state='running'",
+        [crate::say::DOWNLOAD_INTERRUPTED.text],
+    )
+    .map_err(|e| e.to_string())?;
     c.execute("UPDATE jobs SET state='interrupted' WHERE state='queued'", []).map_err(|e| e.to_string())?;
     c.query_row("SELECT (SELECT count(*) FROM jobs WHERE state IN ('running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0)).map_err(|e|e.to_string())
 }

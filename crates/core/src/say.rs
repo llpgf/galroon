@@ -961,6 +961,9 @@ messages! {
         "job_interrupted" {
             JOB_INTERRUPTED = "Core restarted. Resume when ready.",
         }
+        "download_interrupted" {
+            DOWNLOAD_INTERRUPTED = "Core stopped. The download continues by itself after it starts again.",
+        }
         "job_superseded" {
             JOB_SUPERSEDED = "Source mapping changed. Start a new task; previous staging is retained.",
         }

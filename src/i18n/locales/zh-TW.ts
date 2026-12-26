@@ -581,6 +581,7 @@ export const zhTW: Record<string, string> = {
     'Core 會下載每部作品的封面、角色與製作人員，永久保存並納入備份。快取只為加速瀏覽，可以清除。',
   offlineArtworkUsage_other: '{{count}} 張圖片（{{used}}）及 {{profiles}} 份資料頁',
   offlineArtworkProgress: '{{state}} · {{processed}} / {{total}} 部作品 · {{errors}} 部未完成',
+  offlineArtworkBackground: '由 Core 在背景執行，可以關閉 Galroon；Core 重新啟動後會從這裡接著做。',
   offlineArtworkDownload: '補齊圖片',
   offlineArtworkRetryHint: '未完成的下載會在五分鐘後自動重試，也可按繼續立即重試；已保存的內容不會重複下載。',
   backupArtwork: '包含 {{count}} 張離線圖片及 {{profiles}} 份資料頁資訊（{{used}}）',

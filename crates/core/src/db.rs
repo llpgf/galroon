@@ -255,6 +255,7 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     // and again. Preparing a statement on a table with triggers costs more than running it, so many are kept.
     c.pragma_update(None, "cache_size", -16 * 1024)?;
     c.set_prepared_statement_cache_capacity(128);
+    crate::artwork_offline::settle(&c, None)?;
     c.execute("UPDATE jobs SET state='interrupted',message='Core restarted. Resume when ready.' WHERE state IN ('queued','running','pausing','cancelling')", [])?;
     c.execute("UPDATE frontier SET state='pending' WHERE state='running'", [])?;
     let db = Db::new(c, path);
