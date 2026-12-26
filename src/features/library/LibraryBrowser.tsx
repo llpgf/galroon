@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useStored } from '../../core/storage';
-import { api, collectionStorageKey, type Work } from '../../core/api';
+import { api, type Work } from '../../core/api';
 import { coreText } from '../../core/coreText';
 import { useCollectionPage } from '../../core/useCollectionPage';
 import { Button, IconButton } from '../../ui/Button';
@@ -95,7 +95,6 @@ export function LibraryBrowser({
   setTitleMode: (s: 'display' | 'original') => void;
 } & Pick<WorkCardActions, 'onFiles' | 'onStatus'>) {
   const { t, i18n } = useTranslation();
-  const storageKey = collectionStorageKey('search-history');
   const [viewMode, chooseView] = useStored(VIEW_KEY, parseView),
     [sort, chooseSort] = useStored(SORT_KEY, parseSort),
     [pageSize, choosePageSize] = useStored(PAGE_SIZE_KEY, parsePageSize);
@@ -229,7 +228,7 @@ export function LibraryBrowser({
           )
         }
       >
-        <CollectionSearch query={query} onChange={setQuery} key={storageKey} storageKey={storageKey} />
+        <CollectionSearch query={query} onChange={setQuery} />
       </PageBar>
       <div className="library-tools">
         <div className="library-bar">

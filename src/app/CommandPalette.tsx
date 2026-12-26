@@ -2,25 +2,28 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import {
   Building2,
   Check,
+  Clock3,
   CornerDownLeft,
   ExternalLink,
   FolderOpen,
   Globe,
   LibraryBig,
   Search,
+  X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { ApiRequestError, AuthenticationError, isDesktop } from '../core/api';
 import { coreMessage } from '../core/coreText';
 import { titleFor } from '../features/library/library';
+import { useSearchHistory } from '../features/library/useSearchHistory';
 import { imageAllowed } from '../features/work/exploration';
 import { Avatar } from '../features/work/ProfileVisuals';
 import { useOpenFiles } from '../features/work/useOpenFiles';
-import { Button } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { Cover, titleLang } from '../ui/Cover';
 import { useNames } from '../ui/display';
-import { PaletteContext, shortcut } from '../ui/SearchPill';
+import { apple, PaletteContext, shortcut } from '../ui/SearchPill';
 import { openPage, SITE_NAMES, SiteIcon, type Site } from '../ui/SiteLink';
 import { StatusLabel } from '../ui/Status';
 import { useCatalog } from './catalog';
@@ -87,6 +90,8 @@ const PAGES: View[] = [
   'quarantine',
   'settings',
 ];
+/** Of what was searched for before. The works added lately stay in sight below. */
+const RECENT = 5;
 const SITES: Site[] = ['vndb', 'bangumi', 'steam'];
 /** Bangumi is asked with the owner's account, which is not for whoever may only look around. */
 const OPEN_SITES = SITES.filter(site => site !== 'bangumi');
@@ -95,6 +100,8 @@ type Row =
   | { kind: EntityKind; entity: FoundEntity }
   | { kind: 'all' }
   | { kind: 'page'; view: View }
+  /** Searched for before. */
+  | { kind: 'recent'; query: string }
   /** Asks the sites, and then says what came of it. */
   | { kind: 'online' }
   | { kind: 'online-work'; found: Shared<OnlineWork> }
@@ -105,11 +112,13 @@ const keyOf = (row: Row) =>
     ? row.work.id
     : row.kind === 'page'
       ? row.view
-      : row.kind === 'online-work'
-        ? row.found.vndb_id || row.found.page
-        : 'entity' in row
-          ? row.entity.id || ('page' in row.entity && row.entity.page) || row.entity.name
-          : row.kind;
+      : row.kind === 'recent'
+        ? row.query
+        : row.kind === 'online-work'
+          ? row.found.vndb_id || row.found.page
+          : 'entity' in row
+            ? row.entity.id || ('page' in row.entity && row.entity.page) || row.entity.name
+            : row.kind;
 
 function reason(t: TFunction, why: Why | null) {
   // The studio is on the line already.
@@ -335,7 +344,9 @@ function Palette({ onClose }: { onClose: () => void }) {
     { openWork, openReference, openLibrary, openProfile, go } = useNavigation(),
     { titleMode } = usePreferences();
   const files = useOpenFiles();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { history, remember, forget, clear } = useSearchHistory();
+  const dialog = useRef<HTMLDialogElement>(null),
+    input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(''),
     /** The row chosen, or none for the first, whichever that is. */
     [chosen, setChosen] = useState<{ at: number; key: string } | null>(null);
@@ -367,6 +378,10 @@ function Palette({ onClose }: { onClose: () => void }) {
       const title = t('palette_' + kind) + (total > items.length ? ' · ' + total.toLocaleString() : '');
       return { key: kind, title, rows: items.map(entity => ({ kind, entity })) };
     });
+    if (!words && history.length) {
+      const rows = history.slice(0, RECENT).map<Row>(query => ({ kind: 'recent', query }));
+      out.unshift({ key: 'recent', title: t('recentSearches'), rows });
+    }
     const typed = words.toLowerCase();
     const pages = PAGES.filter(
       view =>
@@ -381,7 +396,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         rows: pages.map(view => ({ kind: 'page', view })),
       });
     return out;
-  }, [found, words, canWrite, t]);
+  }, [found, words, canWrite, history, t]);
   const here = local.reduce((sum, section) => sum + section.rows.length, 0);
   const sections = [...local];
   // Below what is here, and the results below it, so that nothing moves while the sites are asked.
@@ -414,7 +429,18 @@ function Palette({ onClose }: { onClose: () => void }) {
     // Only when a site has added something, not for whoever scrolls on.
   }, [beyond]);
 
+  /** What was typed is worth keeping once it has led somewhere, not at every key. */
+  const keep = () => {
+    if (words && !unfinished(words)) remember(words);
+  };
+  const drop = (query: string) => {
+    // The next row moves up to where this one was, and is the one chosen.
+    const at = keys.indexOf('recent:' + query);
+    setChosen(keys[at + 1] ? { at, key: keys[at + 1] } : null);
+    forget(query);
+  };
   const askOnline = () => {
+    keep();
     setActive(here);
     document.getElementById('palette-' + here)?.scrollIntoView({ block: 'nearest' });
     ask();
@@ -426,6 +452,13 @@ function Palette({ onClose }: { onClose: () => void }) {
       askOnline();
       return;
     }
+    if (row.kind === 'recent') {
+      setQuery(row.query);
+      remember(row.query);
+      input.current?.focus();
+      return;
+    }
+    if (row.kind !== 'page') keep();
     const work = row.kind === 'work' ? row.work : row.kind === 'online-work' ? row.found.owned : null;
     if (work && folder) {
       void files.open(work).then(done => {
@@ -471,6 +504,11 @@ function Palette({ onClose }: { onClose: () => void }) {
       const next = (active + step + rows.length) % rows.length;
       setActive(next);
       document.getElementById('palette-' + next)?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Delete' || (event.key === 'Backspace' && event.shiftKey)) {
+      const row = rows[active];
+      if (query || row?.kind !== 'recent') return;
+      event.preventDefault();
+      drop(row.query);
     } else if (event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'BUTTON') {
       event.preventDefault();
       if (event.shiftKey) {
@@ -499,6 +537,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         <label className="palette-input">
           <Search size={18} aria-hidden="true" />
           <input
+            ref={input}
             autoFocus
             role="combobox"
             aria-label={t('search')}
@@ -532,9 +571,21 @@ function Palette({ onClose }: { onClose: () => void }) {
               aria-labelledby={section.title ? 'palette-in-' + section.key : undefined}
             >
               {section.title && (
-                <p id={'palette-in-' + section.key} className="palette-heading">
-                  {section.title}
-                </p>
+                <div className="palette-heading">
+                  <span id={'palette-in-' + section.key}>{section.title}</span>
+                  {section.key === 'recent' && (
+                    <Button
+                      variant="link"
+                      size="s"
+                      onClick={() => {
+                        clear();
+                        input.current?.focus();
+                      }}
+                    >
+                      {t('clearSearchHistory')}
+                    </Button>
+                  )}
+                </div>
               )}
               <ul role="presentation">
                 {section.rows.map(row => {
@@ -555,6 +606,24 @@ function Palette({ onClose }: { onClose: () => void }) {
                         <>
                           <LibraryBig size={18} aria-hidden="true" />
                           <span className="palette-text">{t('paletteShowAll')}</span>
+                        </>
+                      ) : row.kind === 'recent' ? (
+                        <>
+                          <Clock3 size={18} aria-hidden="true" />
+                          <span className="palette-text">{row.query}</span>
+                          <IconButton
+                            size="s"
+                            label={t('removeSearch', { query: row.query })}
+                            // The keyboard has a key for it, and typing goes on in the field.
+                            tabIndex={-1}
+                            onMouseDown={event => event.preventDefault()}
+                            onClick={event => {
+                              event.stopPropagation();
+                              drop(row.query);
+                            }}
+                          >
+                            <X size={15} aria-hidden="true" />
+                          </IconButton>
                         </>
                       ) : row.kind === 'page' ? (
                         <>
@@ -587,10 +656,17 @@ function Palette({ onClose }: { onClose: () => void }) {
           <span>
             <kbd>Enter</kbd> {t('paletteOpen')}
           </span>
-          <span>
-            <kbd>{shortcut('Enter')}</kbd> <FolderOpen size={13} aria-hidden="true" />{' '}
-            {t(isDesktop ? 'openFolder' : 'copyPath')}
-          </span>
+          {rows[active]?.kind === 'recent' ? (
+            <span>
+              {/* Mac keyboards have no other Delete. */}
+              <kbd>{apple ? '⇧⌫' : 'Delete'}</kbd> {t('paletteForget')}
+            </span>
+          ) : (
+            <span>
+              <kbd>{shortcut('Enter')}</kbd> <FolderOpen size={13} aria-hidden="true" />{' '}
+              {t(isDesktop ? 'openFolder' : 'copyPath')}
+            </span>
+          )}
         </footer>
       </div>
     </dialog>

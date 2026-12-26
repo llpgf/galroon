@@ -1,30 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Search, Clock3, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { readHistory, rememberSearch, writeHistory } from './search';
-export function CollectionSearch({
-  query,
-  onChange,
-  storageKey,
-}: {
-  query: string;
-  onChange: (s: string) => void;
-  storageKey: string;
-}) {
+import { useSearchHistory } from './useSearchHistory';
+export function CollectionSearch({ query, onChange }: { query: string; onChange: (s: string) => void }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false),
-    [history, setHistory] = useState(() => readHistory(storageKey));
+  const [open, setOpen] = useState(false);
+  const { history, remember, forget, clear } = useSearchHistory();
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const read = () => setHistory(readHistory(storageKey));
-    read();
-    window.addEventListener('galroon-search-history', read);
-    window.addEventListener('storage', read);
-    return () => {
-      window.removeEventListener('galroon-search-history', read);
-      window.removeEventListener('storage', read);
-    };
-  }, [storageKey]);
   return (
     <div
       className="collection-search"
@@ -42,7 +24,7 @@ export function CollectionSearch({
         role="search"
         onSubmit={e => {
           e.preventDefault();
-          rememberSearch(query, storageKey);
+          remember(query);
           setOpen(false);
         }}
       >
@@ -83,11 +65,7 @@ export function CollectionSearch({
         <div className="search-history" id="search-history">
           <div className="history-heading">
             <span>{t('recentSearches')}</span>
-            <button
-              className="icon-button"
-              aria-label={t('clearSearchHistory')}
-              onClick={() => writeHistory(storageKey, [])}
-            >
+            <button className="icon-button" aria-label={t('clearSearchHistory')} onClick={clear}>
               <X size={14} />
             </button>
           </div>
@@ -97,7 +75,7 @@ export function CollectionSearch({
                 className="history-query"
                 onClick={() => {
                   onChange(value);
-                  rememberSearch(value, storageKey);
+                  remember(value);
                   setOpen(false);
                 }}
               >
@@ -107,12 +85,7 @@ export function CollectionSearch({
               <button
                 className="icon-button"
                 aria-label={t('removeSearch', { query: value })}
-                onClick={() =>
-                  writeHistory(
-                    storageKey,
-                    history.filter(s => s !== value),
-                  )
-                }
+                onClick={() => forget(value)}
               >
                 <X size={14} />
               </button>

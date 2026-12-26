@@ -69,6 +69,7 @@ const en = {
   paletteOwnedWorks_other: '{{count}} in the collection',
   paletteMove: 'move',
   paletteOpen: 'open',
+  paletteForget: 'remove from history',
   sidebarCollapse: 'Collapse sidebar',
   sidebarExpand: 'Expand sidebar',
   railBack: 'Scroll back',

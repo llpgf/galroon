@@ -101,6 +101,72 @@ test('says that a search did not arrive instead of finding nothing', async () =>
   await expect(page.locator('.palette-empty')).toContainText('遺');
 });
 
+test('offers what was searched for before, and forgets it on request', async () => {
+  await go('#/stats');
+  const input = page.locator('.palette-input input'),
+    recent = page.getByRole('group', { name: 'Recent searches' }).getByRole('option'),
+    names = page.getByRole('group', { name: 'Recent searches' }).locator('.palette-text');
+  const look = async (words: string) => {
+    await page.keyboard.press('Control+k');
+    await input.fill(words);
+    // The offer to look online has the words as well, and comes first until the collection has answered.
+    await expect(page.getByRole('option').first()).toHaveText(new RegExp('^(?!Search).*' + words));
+    await page.keyboard.press('Enter');
+    await expect(page.locator('dialog.palette')).toHaveCount(0);
+  };
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('group', { name: 'Recently added' })).toBeVisible();
+  await expect(recent).toHaveCount(0);
+  // Typing alone is not kept.
+  await input.fill('コトリ');
+  await expect(page.getByRole('option').first()).toContainText('コトリ');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  for (const words of ['夏空', '硝子', 'Clover', '蒼穹', '深海', '夕凪']) await look(words);
+
+  await page.keyboard.press('Control+k');
+  // The latest five; what was added lately stays below them.
+  await expect(names).toHaveText(['夕凪', '深海', '蒼穹', 'Clover', '硝子']);
+  await expect(page.getByRole('group', { name: 'Recently added' })).toBeVisible();
+  // The x takes one away without searching for it, and an older one moves up.
+  await page.getByRole('button', { name: 'Remove 深海 from history' }).click();
+  await expect(names).toHaveText(['夕凪', '蒼穹', 'Clover', '硝子', '夏空']);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('');
+  // So does a key, for the row chosen, and the one after it is next.
+  await expect(recent.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Delete');
+  await expect(names).toHaveText(['夕凪', 'Clover', '硝子', '夏空']);
+  await expect(recent.nth(1)).toHaveAttribute('aria-selected', 'true');
+  // Enter searches for it again, which makes it the latest.
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('Clover');
+  await expect(page.getByRole('option').first()).toContainText('Clover Garden');
+  // In a field with text in it the same key only edits.
+  await page.keyboard.press('Shift+Backspace');
+  await expect(input).toHaveValue('Clove');
+  await input.fill('');
+  await expect(names).toHaveText(['Clover', '夕凪', '硝子', '夏空']);
+
+  // The collection's own box has the same list.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await go('#/library');
+  await page.getByRole('search').getByRole('textbox').click();
+  await expect(page.locator('.history-query')).toHaveText(['Clover', '夕凪', '硝子', '夏空']);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('button', { name: 'Clear search history' }).click();
+  await expect(recent).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await page.reload();
+  await page.getByRole('navigation').first().waitFor();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('group', { name: 'Recently added' })).toBeVisible();
+  await expect(recent).toHaveCount(0);
+});
+
 test('looks elsewhere only when asked, below what the collection has', async () => {
   await go('#/stats');
   const asked: string[] = [];
