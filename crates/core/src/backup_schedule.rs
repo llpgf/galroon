@@ -368,6 +368,30 @@ impl Schedule {
         backup::export_with(&a.db, path, Some(&a.device_dir), backup::Options { mode, ..Default::default() })
     }
 }
+fn source_roots(a: &App) -> R<Vec<PathBuf>> {
+    let c = a.db.lock().map_err(|e| e.to_string())?;
+    let mut q = c.prepare("SELECT path FROM roots").map_err(|e| e.to_string())?;
+    let rows = q
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(PathBuf::from).map(|p| p.canonicalize().unwrap_or(p)).collect())
+}
+// Older versions could export into the data directory, so a backup there can be deleted even though a new one
+// cannot be written there. What must never go is a folder that holds the live data or shares files with a source.
+fn removable(a: &App, path: &Path) -> R<()> {
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    for live in [&a.state_dir, &a.device_dir] {
+        if live.canonicalize().map_err(|e| e.to_string())?.starts_with(&path) {
+            return Err(crate::say::BACKUP_IN_DATA.into());
+        }
+    }
+    if source_roots(a)?.iter().any(|root| path.starts_with(root) || root.starts_with(&path)) {
+        return Err(crate::say::BACKUP_IN_SOURCE.into());
+    }
+    Ok(())
+}
 fn destination(a: &App, path: &Path) -> R<PathBuf> {
     plans::validate_chain(path)?;
     let path = path.canonicalize().map_err(|_| crate::say::BACKUP_FOLDER_REQUIRED)?;
@@ -377,22 +401,8 @@ fn destination(a: &App, path: &Path) -> R<PathBuf> {
     if path.starts_with(a.state_dir.canonicalize().map_err(|e| e.to_string())?) {
         return Err(crate::say::BACKUP_IN_DATA.into());
     }
-    let roots = {
-        let c = a.db.lock().map_err(|e| e.to_string())?;
-        let mut q = c.prepare("SELECT path FROM roots").map_err(|e| e.to_string())?;
-        let rows = q
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| e.to_string())?;
-        rows
-    };
-    for root in roots {
-        let root = Path::new(&root);
-        let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        if path.starts_with(root) {
-            return Err(crate::say::BACKUP_IN_SOURCE.into());
-        }
+    if source_roots(a)?.iter().any(|root| path.starts_with(root)) {
+        return Err(crate::say::BACKUP_IN_SOURCE.into());
     }
     let probe = path.join(format!(".galroon-backup-probe-{}", db::id()));
     let mut file = fs::OpenOptions::new()
@@ -517,9 +527,8 @@ fn delete_manual(a: &App, id: &str) -> R<()> {
     }
     let path = Path::new(&path);
     crate::trial::files([path])?;
-    destination(a, path.parent().ok_or("Backup has no parent")?)?;
     folder_manifest(path, &library_id(a)?, Origin::Manual)?;
-    destination(a, path)?;
+    removable(a, path)?;
     fs::remove_dir_all(path).map_err(|e| e.to_string())?;
     mark_deleted(a, path)
 }
@@ -1190,5 +1199,44 @@ mod tests {
         let scheduled = h.as_array().unwrap().iter().find(|v| v["origin"] == "scheduled").unwrap();
         assert!(delete_manual(&f.app, scheduled["id"].as_str().unwrap()).is_err());
         assert!(Path::new(scheduled["path"].as_str().unwrap()).exists());
+    }
+    #[test]
+    fn manual_backup_kept_in_the_data_directory_can_be_deleted_but_not_live_data_or_sources() {
+        let f = Fixture::new();
+        let inside = f.app.state_dir.join("backups");
+        fs::create_dir(&inside).unwrap();
+        // New backups are still refused there, so put one where an older version would have.
+        assert_eq!(
+            f.app.backup_schedule.export(&f.app, &inside, Mode::Portable).unwrap_err(),
+            crate::say::BACKUP_IN_DATA.text
+        );
+        let outside = f.app.backup_schedule.export(&f.app, &f.target, Mode::Portable).unwrap();
+        let path = inside.join(outside.file_name().unwrap());
+        fs::rename(&outside, &path).unwrap();
+        let sql = |sql: &str, value: &Path| {
+            f.app.db.lock().unwrap().execute(sql, [value.to_string_lossy().as_ref()]).unwrap()
+        };
+        assert_eq!(sql("UPDATE backup_history SET path=?1", &path), 1);
+        let id = backup::history(&f.app.db).unwrap()[0]["id"].as_str().unwrap().to_string();
+
+        let games = path.join("games");
+        fs::create_dir(&games).unwrap();
+        for root in [&games, &path, &inside] {
+            sql("INSERT INTO roots(id,path,label) VALUES('r',?1,'test')", root);
+            let refused = delete_manual(&f.app, &id).unwrap_err();
+            assert_eq!(refused, crate::say::BACKUP_IN_SOURCE.text, "{root:?}");
+            f.app.db.lock().unwrap().execute("DELETE FROM roots", []).unwrap();
+        }
+        for (state, device) in [(&path, &f.app.device_dir), (&f.app.state_dir, &games)] {
+            let live = App { state_dir: state.clone(), device_dir: device.clone(), ..f.app.clone() };
+            assert_eq!(delete_manual(&live, &id).unwrap_err(), crate::say::BACKUP_IN_DATA.text);
+        }
+        assert!(path.exists());
+
+        delete_manual(&f.app, &id).unwrap();
+        assert!(!path.exists());
+        assert!(inside.exists());
+        assert!(f.app.state_dir.join("library.sqlite").exists());
+        assert_eq!(backup::history(&f.app.db).unwrap()[0]["deleted"], true);
     }
 }
