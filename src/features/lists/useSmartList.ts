@@ -135,16 +135,23 @@ export function useSmartList(id: string, generation: number, canWrite: boolean, 
       return false;
     }
   };
-  const more = async () => {
+  /** The next page, or with `all` everything that is left, shown in one go. */
+  const more = async (all = false) => {
     if (!result?.snapshot || result.next_after == null || loadingMore) return;
     setLoadingMore(true);
     try {
-      const page = await api<SmartResult>(
-        `${path}/results?snapshot=${encodeURIComponent(result.snapshot)}&after=${result.next_after}`,
-      );
+      const entries: SmartResult['entries'] = [];
+      let after: number | null | undefined = result.next_after;
+      do {
+        const page: SmartResult = await api<SmartResult>(
+          `${path}/results?snapshot=${encodeURIComponent(result.snapshot)}&after=${after}`,
+        );
+        entries.push(...page.entries);
+        after = page.next_after;
+      } while (all && after != null);
       setResult(old =>
-        old && old.snapshot === page.snapshot
-          ? { ...old, entries: [...old.entries, ...page.entries], next_after: page.next_after }
+        old && old.snapshot === result.snapshot && old.next_after === result.next_after
+          ? { ...old, entries: [...old.entries, ...entries], next_after: after }
           : old,
       );
     } catch (e) {

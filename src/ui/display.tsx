@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo } from 'react';
 /** How provider names are shown. VNDB `name`/`title` are romanized; `original`/`alttitle` hold the native script. */
 export type NameMode = 'romanized' | 'original';
 export type TitleMode = 'display' | 'original';
-export const DisplayContext = createContext<{ names: NameMode; titles: TitleMode }>({
+export const DisplayContext = createContext<{ names: NameMode; titles: TitleMode; safe?: boolean }>({
   names: 'romanized',
   titles: 'display',
 });

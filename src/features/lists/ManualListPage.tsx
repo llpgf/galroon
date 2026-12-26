@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
-import { Copy, Layers, ListX, MoreHorizontal, PencilLine, Plus, Trash2 } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type RefObject,
+} from 'react';
+import { Copy, Layers, ListX, MoreHorizontal, PencilLine, Plus, SearchX, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { useNavigation } from '../../app/navigation';
 import { usePreferences } from '../../app/preferences';
 import { Button } from '../../ui/Button';
-import { Drawer } from '../../ui/Drawer';
 import { EmptyState, Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { useSettle } from '../../ui/motion';
@@ -16,13 +24,18 @@ import { useEditionLabels } from '../work/useEditionLabels';
 import { useOpenFiles } from '../work/useOpenFiles';
 import { useQuickEdit } from '../work/useQuickEdit';
 import { AddWorksDrawer } from './AddWorksDrawer';
+import { DeleteListDrawer } from './DeleteListDrawer';
 import { EntryDrawer } from './EntryDrawer';
 import { ListDetailsDrawer } from './ListDetailsDrawer';
-import { ListEntryCard } from './ListEntryCard';
+import { entryParts, ListEntryCard } from './ListEntryCard';
 import { ListHeader } from './ListHeader';
+import { ListRow, ListRows } from './ListRows';
+import { ListToolbar } from './ListToolbar';
 import { LoadMore } from './LoadMore';
 import { dropPosition, entryKey, rememberList, useManualList, useWorksByKey, type ListEntry } from './lists';
+import { progressOf, type Row } from './listView';
 import { ReferenceCard } from './ReferenceCard';
+import { useListView } from './useListView';
 
 /** Arrow presses in a row become one saved move, this long after the last of them. */
 const SETTLE = 600;
@@ -49,7 +62,7 @@ export function ManualListPage({
     quickEdit = useQuickEdit();
   const { list, error, loadError, busy, loadingMore, edit, reorder, move, more, reload, ...lists } =
     useManualList(id, generation, onChanged);
-  const entries = list?.entries || [];
+  const entries = useMemo(() => list?.entries || [], [list]);
   const {
     works,
     settled,
@@ -79,9 +92,32 @@ export function ManualListPage({
     if (canWrite && list && !list.deleted) rememberList(id);
   }, [canWrite, id, list?.deleted, !list]);
 
+  const rows = useMemo(
+    () =>
+      entries.map((entry): Row & { entry: ListEntry; key: string } => {
+        const key = entryKey(entry),
+          work = works.get(key);
+        return {
+          entry,
+          key,
+          work,
+          id: entry.id,
+          position: entry.position,
+          title: work ? titleFor(work, titleMode) : entry.current_title || entry.title,
+          notes: entry.notes,
+          added: entry.added,
+        };
+      }),
+    [entries, works, titleMode],
+  );
+  const complete = !!list && list.next_after === null;
+  const known = !!worksError || rows.every(row => settled.has(row.key));
+  const look = useListView(rows, { source: list, complete, known, readAll: () => void more(true) });
+  const asRows = look.view === 'rows';
+
   // Keyboard moves show at once and are saved together when the keys rest, the grip loses focus or the page closes.
   const nudged = useRef<{ entry: string; position: number; timer: number } | null>(null);
-  const grid = useSettle<HTMLOListElement>(entries.map(entry => entry.id).join()),
+  const grid = useSettle<HTMLElement>(look.view + look.shown.map(row => row.id).join()),
     refocus = useRef('');
   const flush = useCallback(() => {
     const pending = nudged.current;
@@ -137,7 +173,8 @@ export function ManualListPage({
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       const box = e.currentTarget.getBoundingClientRect();
-      const side = e.clientX > box.left + box.width / 2 ? 'after' : 'before';
+      const past = asRows ? e.clientY > box.top + box.height / 2 : e.clientX > box.left + box.width / 2;
+      const side = past ? 'after' : 'before';
       if (target?.id !== entry.id || target.side !== side) setTarget({ id: entry.id, side });
     },
     drop: (e: DragEvent<HTMLElement>) => {
@@ -171,16 +208,75 @@ export function ManualListPage({
       </>
     );
   const canEdit = canWrite && !list.deleted;
-  const first = entries.map(entry => works.get(entryKey(entry))?.cover).find(Boolean);
+  const onStatus = canWrite
+    ? (work: Parameters<typeof quickEdit>[0], status: string) => quickEdit(work, { status })
+    : undefined;
   const card = {
     safe,
     titleMode,
     onOpen: openWork,
     onFiles: (work: Parameters<typeof files.open>[0]) => void files.open(work),
-    onStatus: canWrite
-      ? (work: Parameters<typeof quickEdit>[0], status: string) => quickEdit(work, { status })
-      : undefined,
+    onStatus,
   };
+  const canMove = canEdit && !look.arranged;
+  const leaveGrip = (e: { target: EventTarget }) => {
+    if ((e.target as HTMLElement).classList.contains('list-entry-grip') && !refocus.current) flush();
+  };
+  const items = look.shown.map(row => {
+    const { entry, key, work, title } = row;
+    const outside = key.startsWith('vndb:'),
+      missing = !work && (settled.has(key) || !!worksError);
+    const parts = entryParts({
+      entry,
+      title,
+      total: list.total,
+      edition: entry.preferred_release_id ? editionName(entry.preferred_release_id) : undefined,
+      canEdit,
+      canMove,
+      onMove: position => {
+        flush();
+        void move(entry.id, position);
+      },
+      onNudge: position => nudge(entry, position),
+      onEdit: () => void show(entry),
+      onRemove: () => {
+        flush();
+        void edit({ action: 'remove', entry_id: entry.id }).then(
+          ok => ok && toast(t('listRemoved', { title })),
+        );
+      },
+    });
+    const place = {
+      drag: canMove ? dragHandlers(entry) : undefined,
+      dragging: dragging?.id === entry.id,
+      dropSide: target?.id === entry.id && dragging && dragging.id !== entry.id ? target.side : undefined,
+    };
+    const reference = missing && outside ? () => openReference({ id: key.slice(5), title }) : undefined;
+    return asRows ? (
+      <ListRow
+        key={entry.id}
+        row={row}
+        id={work?.id || (outside ? key.slice(5) : key)}
+        columns={look.columns}
+        safe={safe}
+        state={missing ? t(outside ? 'listState_external' : 'listState_missing') : undefined}
+        onOpen={work ? () => openWork(work) : reference}
+        onStatus={onStatus}
+        {...parts}
+        {...place}
+      />
+    ) : (
+      <ListEntryCard key={entry.id} entry={entry} parts={parts} {...place}>
+        {work ? (
+          <WorkCard work={work} {...card} />
+        ) : missing ? (
+          <ReferenceCard id={key} title={title} gone={!outside} onOpen={reference} />
+        ) : (
+          <Skeleton className="skeleton-cover" />
+        )}
+      </ListEntryCard>
+    );
+  });
   const saved = (next: string) => {
     setSheet(null);
     void reload();
@@ -205,7 +301,8 @@ export function ManualListPage({
         description={list.description}
         pinned={list.pinned}
         facts={<span>{t('listCount', { count: list.total })}</span>}
-        cover={first}
+        works={rows.flatMap(row => row.work || []).slice(0, 4)}
+        progress={complete && known ? progressOf(rows, list.total) : null}
         safe={safe}
         actions={
           canEdit && (
@@ -293,71 +390,43 @@ export function ManualListPage({
         <p className="visually-hidden" role="status">
           {announced}
         </p>
+        {entries.length > 0 && <ListToolbar look={look} dated />}
         {!entries.length ? (
           <EmptyState compact icon={<Layers size={28} />} title={t('listNoEntries')}>
             {canEdit ? t('listNoEntriesHint') : undefined}
           </EmptyState>
+        ) : !items.length ? (
+          <EmptyState
+            compact
+            icon={<SearchX size={28} />}
+            title={t('listNoneFound')}
+            action={<Button onClick={() => look.setQuery('')}>{t('clearSearch')}</Button>}
+          />
+        ) : asRows ? (
+          <ListRows
+            label={list.name}
+            columns={look.columns}
+            sort={look.sort}
+            onSort={look.turn}
+            menus={canEdit}
+            sorting={!!dragging}
+            body={grid as RefObject<HTMLDivElement | null>}
+            onBlur={leaveGrip}
+          >
+            {items}
+          </ListRows>
         ) : (
           <ol
-            ref={grid}
+            ref={grid as RefObject<HTMLOListElement | null>}
             className="work-grid list-grid"
             aria-label={list.name}
             data-sorting={dragging ? true : undefined}
-            onBlur={e => {
-              if ((e.target as HTMLElement).classList.contains('list-entry-grip') && !refocus.current)
-                flush();
-            }}
+            onBlur={leaveGrip}
           >
-            {entries.map(entry => {
-              const key = entryKey(entry),
-                work = works.get(key),
-                title = titleOf(entry);
-              return (
-                <ListEntryCard
-                  key={entry.id}
-                  entry={entry}
-                  title={title}
-                  total={list.total}
-                  edition={entry.preferred_release_id ? editionName(entry.preferred_release_id) : undefined}
-                  canEdit={canEdit}
-                  dragging={dragging?.id === entry.id}
-                  dropSide={
-                    target?.id === entry.id && dragging && dragging.id !== entry.id ? target.side : undefined
-                  }
-                  drag={dragHandlers(entry)}
-                  onMove={position => {
-                    flush();
-                    void move(entry.id, position);
-                  }}
-                  onNudge={position => nudge(entry, position)}
-                  onEdit={() => void show(entry)}
-                  onRemove={() => {
-                    flush();
-                    void edit({ action: 'remove', entry_id: entry.id }).then(
-                      ok => ok && toast(t('listRemoved', { title })),
-                    );
-                  }}
-                >
-                  {work ? (
-                    <WorkCard work={work} {...card} />
-                  ) : settled.has(key) || worksError ? (
-                    <ReferenceCard
-                      id={key}
-                      title={title}
-                      gone={!key.startsWith('vndb:')}
-                      onOpen={
-                        key.startsWith('vndb:') ? () => openReference({ id: key.slice(5), title }) : undefined
-                      }
-                    />
-                  ) : (
-                    <Skeleton className="skeleton-cover" />
-                  )}
-                </ListEntryCard>
-              );
-            })}
+            {items}
           </ol>
         )}
-        {list.next_after !== null && entries.length > 0 && (
+        {list.next_after !== null && entries.length > 0 && !look.arranged && (
           <LoadMore
             shown={entries.length}
             total={list.total}
@@ -409,35 +478,21 @@ export function ManualListPage({
         />
       )}
       {sheet?.kind === 'delete' && (
-        <Drawer
-          title={t('listAction_delete')}
-          locked={busy}
+        <DeleteListDrawer
+          name={list.name}
+          count={list.total}
+          busy={busy}
+          error={error}
           onClose={() => setSheet(null)}
-          footer={
-            <>
-              <Button data-autofocus disabled={busy} onClick={() => setSheet(null)}>
-                {t('cancel')}
-              </Button>
-              <Button
-                variant="danger"
-                loading={busy}
-                onClick={() =>
-                  void edit({ action: 'delete' }, { revision: list.revision }).then(ok => {
-                    if (!ok) return;
-                    setSheet(null);
-                    toast(t('listDeletedToast', { name: list.name }));
-                    back();
-                  })
-                }
-              >
-                {t('listAction_delete')}
-              </Button>
-            </>
+          onDelete={() =>
+            void edit({ action: 'delete' }, { revision: list.revision }).then(ok => {
+              if (!ok) return;
+              setSheet(null);
+              toast(t('listDeletedToast', { name: list.name }));
+              back();
+            })
           }
-        >
-          <p>{t('listDeleteImpact', { name: list.name, count: list.total })}</p>
-          {error && <Notice tone="danger">{error}</Notice>}
-        </Drawer>
+        />
       )}
     </div>
   );

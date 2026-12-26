@@ -1,4 +1,5 @@
 // Lists, statistics and tags as people use them, against a real Core.
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
 
@@ -34,14 +35,27 @@ const entriesOf = async (name: string) =>
   (await stage.core.api<{ entries: Entry[] }>(`/lists/${(await saved(name)).id}`)).entries;
 const titles = async (name: string) => (await entriesOf(name)).map(entry => entry.title);
 const sheet = () => page.locator('dialog.sheet[open]');
-const entries = () => page.locator('.list-entry');
+const entries = () => page.locator('.list-row, .list-entry');
+const covers = () => page.addInitScript(() => localStorage.setItem('galroon.listView', 'covers'));
+const heading = (name: string) =>
+  page.locator('.list-columns').getByRole('columnheader', { name: new RegExp('^' + name) });
+const shown = () => page.locator('.list-row-title').allInnerTexts();
+/** A hand-made list of its own, so a test can change it. */
+const makeList = async (name: string, members: { work_key: string; title: string }[]) => {
+  const id = randomUUID();
+  const edit = (revision: number, change: object) =>
+    stage.core.api(`/lists/${id}`, { request_id: randomUUID(), revision, edit: change });
+  await edit(0, { action: 'create', name });
+  await edit(1, { action: 'add', members });
+  return id;
+};
 
 test('opens a list, a work from it, and comes back to each', async () => {
   await go('#/lists');
   await page.locator('.list-tile', { hasText: '夏天要玩的' }).click();
   await expect(page.locator('.list-head h1')).toHaveText('夏天要玩的');
   await expect(entries()).toHaveCount(5);
-  await entries().nth(2).locator('.work-card-open').click();
+  await entries().nth(2).locator('.list-row-title button').click();
   await expect(page).toHaveURL(/#\/lists\/[^/]+\/work\//);
   await expect(page.locator('.work-info h1')).toBeVisible();
   await page.reload();
@@ -59,7 +73,7 @@ test('opens a listed work that is not in the collection, and comes back', async 
   await go(`#/lists/${(await saved('等特價')).id}`);
   const card = entries().filter({ hasText: outside });
   await expect(card).toContainText('Not in your collection');
-  await card.locator('.work-card-open').click();
+  await card.locator('.list-row-title button').click();
   await expect(page.locator('h1:visible').first()).toContainText(outside);
   await expect(entries().first()).toBeHidden();
   await page.getByRole('button', { name: 'Back' }).locator('visible=true').first().click();
@@ -67,10 +81,11 @@ test('opens a listed work that is not in the collection, and comes back', async 
   await expect(card).toBeVisible();
 });
 
-test('puts a list in order with the keyboard and by dragging', async () => {
+test('puts the covers of a list in order with the keyboard and by dragging', async () => {
+  await covers();
   const [a, b, c, d] = await titles('音樂神作');
   await go(`#/lists/${(await saved('音樂神作')).id}`);
-  await expect(entries()).toHaveCount(4);
+  await expect(page.locator('.list-entry .work-card')).toHaveCount(4);
   const grip = entries().first().locator('.list-entry-grip');
   await grip.focus();
   await page.keyboard.press('ArrowRight');
@@ -86,9 +101,294 @@ test('puts a list in order with the keyboard and by dragging', async () => {
   await expect(entries().first()).toContainText(d);
 });
 
+test('puts the rows of a list in order with the keyboard and by dragging', async () => {
+  const name = '短篇，一個晚上讀完';
+  const [a, b, c, d, e] = await titles(name);
+  await go(`#/lists/${(await saved(name)).id}`);
+  await expect(entries()).toHaveCount(5);
+  await entries().first().locator('.list-entry-grip').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(entries().nth(2).locator('.list-entry-grip')).toBeFocused();
+  await expect.poll(() => titles(name)).toEqual([b, c, a, d, e]);
+  await entries()
+    .nth(4)
+    .dragTo(entries().first(), { targetPosition: { x: 200, y: 8 } });
+  await expect.poll(() => titles(name)).toEqual([e, b, c, a, d]);
+  await expect.poll(shown).toEqual([e, b, c, a, d]);
+});
+
+test('sorts and searches a list without changing it', async () => {
+  const name = '夏天要玩的';
+  const own = await titles(name);
+  await go(`#/lists/${(await saved(name)).id}`);
+  await expect(entries()).toHaveCount(5);
+  const years = () => page.locator('.list-row .col-year').allInnerTexts();
+  await heading('Year').getByRole('button').click();
+  await expect(heading('Year')).toHaveAttribute('aria-sort', 'ascending');
+  await expect.poll(years).toEqual(['2019', '2021', '2026', '2026', '2026']);
+  await expect(page.locator('.list-entry-grip')).toHaveCount(0);
+  await entries()
+    .first()
+    .getByRole('button', { name: /^More for/ })
+    .click();
+  await expect(page.getByRole('button', { name: 'Remove from list' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Move to the front' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await heading('Year').getByRole('button').click();
+  await expect(heading('Year')).toHaveAttribute('aria-sort', 'descending');
+  await heading('Year').getByRole('button').click();
+  await expect.poll(shown).toEqual(own);
+  await expect(page.locator('.list-entry-grip')).toHaveCount(5);
+  const find = page.getByRole('searchbox', { name: 'Find on this list' });
+  await find.fill('Koharu');
+  await expect(entries()).toHaveCount(3);
+  await expect(page.getByText('3 works found')).toBeVisible();
+  await find.fill('zzzzzzzz');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(entries()).toHaveCount(5);
+  expect(await titles(name)).toEqual(own);
+});
+
+for (const view of ['rows', 'covers'])
+  test(`moves nothing while ${view} are sorted or searched`, async () => {
+    const name = '夏天要玩的';
+    const own = await titles(name);
+    await page.addInitScript(view => localStorage.setItem('galroon.listView', view), view);
+    await go(`#/lists/${(await saved(name)).id}`);
+    const kind = page.locator(view === 'rows' ? '.list-row' : '.list-entry');
+    await expect(kind).toHaveCount(5);
+    const movable = () => kind.and(page.locator('[draggable="true"]'));
+    const grips = kind.locator('.list-entry-grip');
+    await expect(movable()).toHaveCount(5);
+    const bar = page.locator('.list-body .list-toolbar');
+    const sortBy = async (now: string, next: string) => {
+      await bar.getByRole('button', { name: `Sort by: ${now}` }).click();
+      await bar.locator('.popover').getByRole('button', { name: next }).click();
+      await page.keyboard.press('Escape');
+    };
+    await sortBy('List order', 'Year');
+    await expect(movable()).toHaveCount(0);
+    await expect(grips).toHaveCount(0);
+    await kind.nth(4).dragTo(kind.first(), { targetPosition: { x: 12, y: 8 } });
+    await sortBy('Year', 'List order');
+    await expect(movable()).toHaveCount(5);
+    const find = page.getByRole('searchbox', { name: 'Find on this list' });
+    await find.fill('Koharu');
+    await expect(kind).toHaveCount(3);
+    await expect(movable()).toHaveCount(0);
+    await expect(grips).toHaveCount(0);
+    await kind.nth(2).dragTo(kind.first(), { targetPosition: { x: 12, y: 8 } });
+    await find.fill('');
+    await expect(grips).toHaveCount(5);
+    expect(await titles(name)).toEqual(own);
+  });
+
+test('sorts all of a smart list for now and leaves its rules alone', async () => {
+  const { id } = await saved('今年想玩的', '/smart-lists');
+  const read = () => stage.core.api<{ revision: number; definition: object }>(`/smart-lists/${id}`);
+  const before = await read();
+  // What Core answers, handed out three at a time, so that this list has more than one page.
+  let pages = 0;
+  await page.route(/\/smart-lists\/[^/]+\/results/, async route => {
+    const url = new URL(route.request().url()),
+      after = Number(url.searchParams.get('after') ?? -1);
+    url.searchParams.delete('after');
+    const response = await route.fetch({ url: stage.core.session.url + url.pathname + url.search });
+    const all = (await response.json()) as { entries: { position: number }[] };
+    const left = all.entries.filter(entry => entry.position > after),
+      entries = left.slice(0, 3);
+    pages += 1;
+    await route.fulfill({
+      response,
+      json: { ...all, entries, next_after: left.length > 3 ? entries[2].position : null },
+    });
+  });
+  await go(`#/lists/smart/${id}`);
+  await expect(entries()).toHaveCount(3);
+  await expect(page.locator('.list-progress')).toHaveCount(0);
+  const first = pages;
+  await heading('Year').getByRole('button').click();
+  await expect(entries()).toHaveCount(8);
+  expect(pages).toBeGreaterThan(first);
+  // Rows below the window are not drawn yet, so this reads what they hold.
+  const years = await page.locator('.list-row .col-year').allTextContents();
+  expect(years.every(year => /^\d{4}$/.test(year))).toBe(true);
+  expect(years).toEqual([...years].sort());
+  await expect(page.locator('.list-progress')).toHaveText('0 of 8 completed');
+  expect(await read()).toMatchObject({ revision: before.revision, definition: before.definition });
+});
+
+test('offers nothing to change in a session that only reads', async () => {
+  await page.route(/\/api\/access\/me$/, async route => {
+    const response = await route.fetch({ url: stage.core.session.url + '/api/access/me' });
+    await route.fulfill({ response, json: { ...(await response.json()), can_write: false } });
+  });
+  await go('#/lists');
+  await expect(page.locator('.list-tile')).not.toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New list' })).toHaveCount(0);
+  await expect(page.locator('.list-tile-menu')).toHaveCount(0);
+  await page.locator('.list-tile', { hasText: '夏天要玩的' }).click();
+  await expect(entries()).toHaveCount(5);
+  await expect(page.locator('.list-entry-grip, [draggable="true"]')).toHaveCount(0);
+  await expect(page.locator('.list-row .col-status button')).toHaveCount(0);
+  await expect(page.locator('.list-body').getByRole('button', { name: /^More for/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add works' })).toHaveCount(0);
+  // Looking still works.
+  await heading('Year').getByRole('button').click();
+  await expect(page.locator('.list-row .col-year').first()).toHaveText('2019');
+});
+
+test('reads all of a long list before sorting it', async () => {
+  const members = Array.from({ length: 120 }, (_, i) => ({
+    work_key: `vndb:v${880001 + i}`,
+    title: `Long ${i + 1}`,
+  }));
+  await go(`#/lists/${await makeList('A long one', members)}`);
+  await expect(entries().first()).toContainText('Long 1');
+  await heading('Work').getByRole('button').click();
+  await heading('Work').getByRole('button').click();
+  await expect(entries()).toHaveCount(120);
+  await expect(entries().first()).toContainText('Long 120');
+  await expect(entries().nth(119)).toContainText('Long 1');
+  await page.getByRole('searchbox', { name: 'Find on this list' }).fill('Long 77');
+  await expect(entries().first()).toContainText('Long 77');
+});
+
+test('chooses columns and keeps them, and turns to covers', async () => {
+  await go(`#/lists/${(await saved('夏天要玩的')).id}`);
+  await page.getByRole('button', { name: 'Columns' }).click();
+  await page.locator('.list-columns-menu').getByRole('button', { name: 'Studio' }).click();
+  await expect(heading('Studio')).toHaveCount(0);
+  await page.reload();
+  await expect(heading('Year')).toBeVisible();
+  await expect(heading('Studio')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Columns' }).click();
+  await page.getByRole('button', { name: 'Back to the default' }).click();
+  await expect(heading('Studio')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('radio', { name: 'Covers' }).click();
+  await expect(page.locator('.list-entry .work-card')).toHaveCount(5);
+});
+
+test('changes a status from its row', async () => {
+  const works = await stage.core.api<{ id: string; vndb_id: string; title: string }[]>('/works');
+  const work = works.find(w => w.title === '白昼夢ラジオ')!;
+  await go(`#/lists/${await makeList('One row', [{ work_key: 'local:' + work.id, title: work.title }])}`);
+  await expect(page.locator('.list-progress')).toHaveText('0 of 1 completed');
+  await entries().first().locator('.col-status button').click();
+  await page.locator('.col-status .popover').getByRole('button', { name: 'Completed' }).click();
+  await expect(page.locator('.list-progress')).toHaveText('1 of 1 completed');
+});
+
+test('keeps the lists in the sidebar at hand', async () => {
+  await go('#/home');
+  const side = page.getByRole('region', { name: 'Lists', exact: true });
+  const names = () => side.locator('.side-list > span:not(.list-mosaic)').allInnerTexts();
+  await side.getByRole('button', { name: '等特價' }).click();
+  await expect(page.locator('.list-head h1')).toHaveText('等特價');
+  await expect(side.getByRole('button', { name: '等特價' })).toHaveAttribute('aria-current', 'page');
+  await side.getByRole('button', { name: 'Sort and view of your lists' }).click();
+  await side.getByRole('button', { name: 'Number of works' }).click();
+  await side.getByRole('button', { name: 'Thumbnails' }).click();
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await names())[0]).toContain('夏天要玩的');
+  // The smart lists are counted too, each after a request of its own.
+  await expect.poll(async () => (await names()).every(name => /\d+ works?$/.test(name))).toBe(true);
+  const counts = (await names()).slice(1).map(name => Number(/(\d+) works?$/.exec(name)![1]));
+  expect(counts).toEqual([...counts].sort((x, y) => y - x));
+  await page.reload();
+  await expect(side.locator('.side-list .list-mosaic').first()).toBeVisible();
+  await side.getByRole('button', { name: 'New list' }).click();
+  await side.getByRole('button', { name: /Manual list/ }).click();
+  await expect(sheet().getByRole('textbox', { name: 'List name' })).toBeFocused();
+  await page.keyboard.type('From the side');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.list-head h1')).toHaveText('From the side');
+  await expect(side.getByRole('button', { name: /From the side/ })).toHaveAttribute('aria-current', 'page');
+  await side.getByRole('button', { name: 'Lists', exact: true }).click();
+  await expect(page).toHaveURL(/#\/lists$/);
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(side).toHaveCount(0);
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Lists' })).toBeVisible();
+});
+
+test('keeps lists, settings and titles readable in a small window', async () => {
+  await page.setViewportSize({ width: 820, height: 560 });
+  await go(`#/lists/${(await saved('等特價')).id}`);
+  await expect(entries()).toHaveCount(3);
+  const side = page.getByRole('region', { name: 'Lists', exact: true });
+  // Pressed for real: whatever covers one of them would take the click.
+  await side.getByRole('button', { name: '等特價' }).click({ timeout: 3000 });
+  const uncovered = (selector: string) =>
+    page.evaluate(selector => {
+      const item = document.querySelector(selector)!,
+        box = item.getBoundingClientRect();
+      const at = (y: number) => document.elementFromPoint(box.left + 20, y);
+      return item.contains(at(box.top + 2)) && item.contains(at(box.bottom - 2));
+    }, selector);
+  await expect.poll(() => uncovered('.side-list[aria-current="page"]')).toBe(true);
+  expect(await uncovered('.nav-item[data-view="settings"]')).toBe(true);
+  const cut = await page.locator('.list-row-title button').evaluateAll(
+    titles =>
+      titles.filter(title => {
+        const text = document.createRange();
+        text.selectNodeContents(title);
+        return text.getBoundingClientRect().left < title.getBoundingClientRect().left - 1;
+      }).length,
+  );
+  expect(cut).toBe(0);
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/#\/settings/);
+});
+
+test('finds, pins, renames, copies and deletes from the overview', async () => {
+  const id = await makeList('Overview one', [{ work_key: 'vndb:v880001', title: 'Somewhere' }]);
+  await go('#/lists');
+  const tile = (name: string) =>
+    page.locator('.list-tiles > li').filter({ has: page.getByText(name, { exact: true }) });
+  const choose = async (name: string, action: string) => {
+    await tile(name).hover();
+    await tile(name)
+      .getByRole('button', { name: `More for ${name}`, exact: true })
+      .click();
+    await tile(name).getByRole('button', { name: action }).click();
+  };
+  const main = page.getByRole('main');
+  await main.getByRole('radio', { name: 'Smart' }).click();
+  await expect(tile('Overview one')).toHaveCount(0);
+  await expect(tile('今年想玩的')).toBeVisible();
+  await main.getByRole('radio', { name: 'All' }).click();
+  await main.getByRole('searchbox', { name: 'Find a list' }).fill('overview');
+  await expect(page.locator('.list-tiles > li')).toHaveCount(1);
+  await choose('Overview one', 'Keep at the front');
+  await expect(tile('Overview one').getByLabel('Pinned')).toBeVisible();
+  await choose('Overview one', 'Edit list');
+  await sheet().getByRole('textbox', { name: 'List name' }).fill('Overview two');
+  await sheet().getByRole('button', { name: 'Save' }).click();
+  await choose('Overview two', 'Duplicate list');
+  await sheet().getByRole('button', { name: 'Duplicate list' }).click();
+  await expect(page.locator('.list-head h1')).toHaveText('Overview two (copy)');
+  await page.locator('.page-bar:visible').getByRole('button', { name: 'Back' }).click();
+  await choose('Overview two', 'Delete list');
+  await sheet().getByRole('button', { name: 'Delete list' }).click();
+  await expect(tile('Overview two')).toHaveCount(0);
+  expect((await stage.core.api<{ name: string; deleted: boolean }>(`/lists/${id}`)).deleted).toBe(true);
+  // Pinning a smart list keeps its rules.
+  await main.getByRole('searchbox', { name: 'Find a list' }).fill('');
+  const rules = async () =>
+    await stage.core.api<{ pinned: boolean; definition: object }>(
+      `/smart-lists/${(await saved('通關又喜歡', '/smart-lists')).id}`,
+    );
+  const before = await rules();
+  await choose('通關又喜歡', 'Keep at the front');
+  await expect(tile('通關又喜歡').getByLabel('Pinned')).toBeVisible();
+  expect(await rules()).toMatchObject({ pinned: true, definition: before.definition });
+});
+
 test('makes a list, adds works, notes one and removes another', async () => {
   await go('#/lists');
-  await page.getByRole('button', { name: 'New list' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'New list' }).click();
   await page.getByRole('button', { name: /Manual list/ }).click();
   await expect(sheet().getByRole('textbox', { name: 'List name' })).toBeFocused();
   await page.keyboard.type('Rainy days');
@@ -121,8 +421,12 @@ test('makes a list, adds works, notes one and removes another', async () => {
 
 test('writes a rule, sees its count, and gets a list that fills itself', async () => {
   await go('#/lists');
-  await page.getByRole('button', { name: 'New list' }).click();
-  await page.getByRole('button', { name: /Smart list/ }).click();
+  await page.getByRole('main').getByRole('button', { name: 'New list' }).click();
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: /^Smart list/ })
+    .click();
+  await expect(sheet().getByRole('textbox', { name: 'List name' })).toBeFocused();
   await page.keyboard.type('Dropped ones');
   await sheet().getByRole('button', { name: 'Want to play' }).click();
   await expect(sheet().locator('.rule-count')).toHaveText(/Fill in every condition/);

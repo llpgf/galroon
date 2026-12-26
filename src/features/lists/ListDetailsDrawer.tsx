@@ -14,7 +14,7 @@ export function ListDetailsDrawer({
   onSaved,
 }: {
   /** The list being edited or copied; without it a new list is made. */
-  list?: ManualList;
+  list?: Details & { id: string; revision: number; total: number };
   copy?: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
