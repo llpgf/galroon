@@ -31,6 +31,7 @@ export function SourceCard({
   jobs,
   generation,
   canWrite,
+  canFile,
   lead,
   onChanged,
   onScanOptions,
@@ -43,6 +44,8 @@ export function SourceCard({
   jobs: Job[];
   generation: number;
   canWrite: boolean;
+  /** May point the source at another folder and choose how it is watched. */
+  canFile: boolean;
   /** Its scan button is the page's main action. */
   lead: boolean;
   onChanged: () => Promise<void>;
@@ -140,13 +143,14 @@ export function SourceCard({
                       () => onScanOptions(watch?.exclude || []),
                       !root.online,
                     )}
-                    {item(
-                      t('watchSettings'),
-                      <SlidersHorizontal size={16} />,
-                      () => setSettings(true),
-                      !watch,
-                    )}
-                    {item(t('remapSource'), <FolderSync size={16} />, onRelocate)}
+                    {canFile &&
+                      item(
+                        t('watchSettings'),
+                        <SlidersHorizontal size={16} />,
+                        () => setSettings(true),
+                        !watch,
+                      )}
+                    {canFile && item(t('remapSource'), <FolderSync size={16} />, onRelocate)}
                     {path && (
                       <>
                         <hr />
@@ -167,7 +171,7 @@ export function SourceCard({
                         )}
                       </>
                     )}
-                    {root.role !== 'managed' && (
+                    {canFile && root.role !== 'managed' && (
                       <>
                         <hr />
                         <MenuItem
@@ -195,11 +199,11 @@ export function SourceCard({
           tone="warn"
           action={
             // Every other advice is the scan button right above.
-            canWrite && advice === 'offline' ? (
+            canFile && advice === 'offline' ? (
               <Button size="s" onClick={onRelocate}>
                 {t('remapTitle')}
               </Button>
-            ) : canWrite && advice === 'missing' ? (
+            ) : canFile && advice === 'missing' ? (
               <a className="btn btn-secondary btn-s" href="#/settings/care">
                 {t('sourceSeeMissing')}
               </a>

@@ -33,6 +33,7 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/access/me", WebAccess::Unchanged),
     ("/api/access/pairing-codes", WebAccess::Deny),
     ("/api/access/network", WebAccess::Deny),
+    ("/api/access/browsers", WebAccess::Deny),
     ("/api/access/devices", WebAccess::Deny),
     ("/api/changes", WebAccess::Unchanged),
     ("/api/dashboard", WebAccess::Unchanged),

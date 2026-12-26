@@ -29,12 +29,17 @@ fn cookie_name(a: &App) -> String {
 }
 pub(crate) const CREDENTIAL_INVALID: &str = crate::say::CREDENTIAL_INVALID.text;
 const WEB_LIFETIME: i64 = 12 * 60 * 60;
+/// What `sessions` calls the password browser that signed in from outside; to the rest of Core it is a `web_owner`.
+/// A Core from before remote access knows no such role and refuses the session.
+pub(crate) const REMOTE_ROLE: &str = "remote_owner";
 const OWNER_WEB_LIFETIME: i64 = 30 * 24 * 60 * 60;
 #[derive(Clone, Debug)]
 pub struct Identity {
     pub id: String,
     pub role: String,
     pub permission: Mode,
+    /// Signed in from outside, with a code. Such a session works there only, and one from home never does.
+    pub remote: bool,
 }
 pub fn migrate(c: &Connection, version: i64) -> rusqlite::Result<()> {
     let cols = c
@@ -204,6 +209,14 @@ fn issue(
     }
     Ok((token, value))
 }
+fn owner_password(c: &Connection) -> R<Option<String>> {
+    sql(c.query_row("SELECT value FROM settings WHERE key='owner_password'", [], |r| r.get(0)).optional())
+}
+fn password_matches(encoded: &str, password: &str) -> bool {
+    PasswordHash::new(encoded)
+        .ok()
+        .is_some_and(|p| Argon2::default().verify_password(password.as_bytes(), &p).is_ok())
+}
 fn login_from(db: &Db, password: &str, device_name: &str, source: IpAddr) -> R<(String, Value)> {
     let device_name = name(device_name)?;
     let encoded = {
@@ -212,21 +225,13 @@ fn login_from(db: &Db, password: &str, device_name: &str, source: IpAddr) -> R<(
         if password.len() > 1024 {
             return Err(crate::say::SIGN_IN_FAILED.into());
         }
-        sql(c
-            .query_row("SELECT value FROM settings WHERE key='owner_password'", [], |r| r.get::<_, String>(0))
-            .optional())?
-        .ok_or(crate::say::OWNER_NOT_SET_UP)?
+        owner_password(&c)?.ok_or(crate::say::OWNER_NOT_SET_UP)?
     };
-    let valid = PasswordHash::new(&encoded)
-        .ok()
-        .is_some_and(|p| Argon2::default().verify_password(password.as_bytes(), &p).is_ok());
-    if !valid {
+    if !password_matches(&encoded, password) {
         return Err(crate::say::SIGN_IN_FAILED.into());
     }
     let c = db.lock().map_err(|e| e.to_string())?;
-    let current: String =
-        sql(c.query_row("SELECT value FROM settings WHERE key='owner_password'", [], |r| r.get(0)))?;
-    if current != encoded {
+    if owner_password(&c)?.as_ref() != Some(&encoded) {
         return Err(crate::say::OWNER_CHANGED.into());
     }
     issue(&c, &device_name, "web_owner", Mode::Bypass, Some(OWNER_WEB_LIFETIME))
@@ -303,7 +308,12 @@ pub fn authenticate(a: &App, h: &HeaderMap) -> R<Identity> {
     let bearer =
         h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
     if bearer.is_some_and(|value| value.len() == a.token.len() && hash(value) == hash(&a.token)) {
-        return Ok(Identity { id: "local-owner".into(), role: "owner".into(), permission: Mode::Bypass });
+        return Ok(Identity {
+            id: "local-owner".into(),
+            role: "owner".into(),
+            permission: Mode::Bypass,
+            remote: false,
+        });
     }
     let (token, role) = if let Some(b) = bearer {
         (b, "desktop")
@@ -325,14 +335,25 @@ pub fn authenticate(a: &App, h: &HeaderMap) -> R<Identity> {
         let c = a.db.read();
         sql(c
             .prepare_cached(
-                "SELECT id,role,permission,last_used FROM sessions WHERE token_hash=?1 AND role IN (?2,?3) AND revoked=0 AND ((role='desktop' AND expires=0) OR expires>?4)",
+                "SELECT id,role,permission,last_used FROM sessions WHERE token_hash=?1 AND role IN (?2,?3,?4) AND revoked=0 AND ((role='desktop' AND expires=0) OR expires>?5)",
             )
             .and_then(|mut s| {
                 s.query_row(
-                    params![hash(token), role, if role == "web" { "web_owner" } else { role }, now],
+                    params![
+                        hash(token),
+                        role,
+                        if role == "web" { "web_owner" } else { role },
+                        if role == "web" { REMOTE_ROLE } else { role },
+                        now
+                    ],
                     |r| {
                         let permission = Mode::parse(&r.get::<_, String>(2)?).unwrap_or(Mode::Read);
-                        Ok((Identity { id: r.get(0)?, role: r.get(1)?, permission }, r.get::<_, i64>(3)?))
+                        let mut role: String = r.get(1)?;
+                        let remote = role == REMOTE_ROLE;
+                        if remote {
+                            role = "web_owner".into();
+                        }
+                        Ok((Identity { id: r.get(0)?, role, permission, remote }, r.get::<_, i64>(3)?))
                     },
                 )
                 .optional()
@@ -364,7 +385,7 @@ fn local(a: &App, h: &HeaderMap) -> Result<(), ApiError> {
 fn origin_allowed(h: &HeaderMap, transport: Transport) -> bool {
     let Some(origin) = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else { return false };
     let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
-    if transport == Transport::Lan {
+    if transport != Transport::Loopback {
         return !host.is_empty() && origin == format!("https://{host}");
     }
     (!host.is_empty() && origin == format!("http://{host}")) || crate::APP_ORIGINS.contains(&origin)
@@ -378,6 +399,21 @@ pub async fn response_headers(request: Request, next: Next) -> Response {
     h.insert(header::REFERRER_POLICY, header::HeaderValue::from_static("no-referrer"));
     if api {
         h.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    }
+    response
+}
+/// For answers that leave the home. There is no Strict-Transport-Security on purpose: it covers every port of a
+/// name, and a NAS often serves its own pages without encryption on the same one.
+pub(crate) async fn remote_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let h = response.headers_mut();
+    for (name, value) in [
+        ("x-robots-tag", "noindex, nofollow"),
+        ("cross-origin-opener-policy", "same-origin"),
+        ("cross-origin-resource-policy", "same-origin"),
+        ("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    ] {
+        h.insert(name, header::HeaderValue::from_static(value));
     }
     response
 }
@@ -395,9 +431,29 @@ pub(crate) async fn transport_host(
         Transport::Lan => {
             host.is_some_and(|host| a.network.as_ref().is_some_and(|n| n.enabled() && n.allows_host(host)))
         }
+        Transport::Remote => host.is_some_and(|host| a.remote.allows_host(host)),
     };
     if !allowed {
-        return (StatusCode::FORBIDDEN,Json(json!({"error":if transport==Transport::Loopback{"Core currently accepts loopback hosts only"}else{"LAN Host not allowed"}}))).into_response();
+        let error = match transport {
+            Transport::Loopback => "Core currently accepts loopback hosts only",
+            Transport::Lan => "LAN Host not allowed",
+            Transport::Remote => "Not available",
+        };
+        return (StatusCode::FORBIDDEN, Json(json!({"error":error}))).into_response();
+    }
+    if transport == Transport::Loopback && crate::remote::passed_on(request.headers()) {
+        let error = "This address is for programs on the Core computer. Point the tunnel or proxy at the remote entrance instead.";
+        return (StatusCode::FORBIDDEN, Json(json!({"error":error}))).into_response();
+    }
+    if transport == Transport::Remote {
+        // Paired desktops and AI assistants carry their credential here; a copied one is worth nothing outside.
+        if crate::remote::has_bearer(request.headers()) {
+            return (StatusCode::FORBIDDEN, Json(json!({"error":"Only browsers can sign in from outside"})))
+                .into_response();
+        }
+        if crate::remote::plain_http(request.headers()) {
+            return to_https(host.unwrap_or(""), &request);
+        }
     }
     // Outside CORS: the LAN owner-bearer restriction also covers OPTIONS and static files.
     if transport == Transport::Lan && is_owner_bearer(&a, request.headers()) {
@@ -405,6 +461,16 @@ pub(crate) async fn transport_host(
             .into_response();
     }
     next.run(request).await
+}
+/// The program in front was reached without encryption. Reading a page moves on to the encrypted address; anything
+/// else was already readable on the way and is refused.
+fn to_https(host: &str, request: &Request) -> Response {
+    let name = host.split(':').next().unwrap_or("");
+    let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
+    if request.method() == axum::http::Method::GET && !path.starts_with("/api/") {
+        return axum::response::Redirect::permanent(&format!("https://{name}{path}")).into_response();
+    }
+    (StatusCode::FORBIDDEN, Json(json!({"error":"Use https"}))).into_response()
 }
 fn is_owner_bearer(a: &App, h: &HeaderMap) -> bool {
     h.get(header::AUTHORIZATION)
@@ -417,16 +483,16 @@ pub async fn guard(State(a): State<App>, mut request: Request, next: Next) -> Re
         return (StatusCode::FORBIDDEN, Json(json!({"error":"Core currently accepts loopback hosts only"})))
             .into_response();
     };
-    if transport == Transport::Lan && is_owner_bearer(&a, request.headers()) {
+    if transport != Transport::Loopback && is_owner_bearer(&a, request.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let source = if transport == Transport::Loopback {
-        Some(Ipv4Addr::LOCALHOST.into())
-    } else {
-        request
+    let source = match transport {
+        Transport::Loopback => Some(Ipv4Addr::LOCALHOST.into()),
+        Transport::Lan => request
             .extensions()
             .get::<axum::extract::ConnectInfo<crate::lan_tls::PeerAddr>>()
-            .map(|peer| peer.0 .0.ip())
+            .map(|peer| peer.0 .0.ip()),
+        Transport::Remote => Some(a.remote.source(request.headers())),
     };
     if let Some(source) = source {
         request.extensions_mut().insert(SourceIp(source));
@@ -436,6 +502,10 @@ pub async fn guard(State(a): State<App>, mut request: Request, next: Next) -> Re
         return next.run(request).await;
     }
     if matches!(path, "/api/access/login" | "/api/access/pair" | "/api/access/pair-web") {
+        // A pairing code would get in without the phone.
+        if transport == Transport::Remote && path != "/api/access/login" {
+            return crate::say::respond(crate::say::AT_HOME_ONLY.text);
+        }
         if source.is_none() {
             return (StatusCode::FORBIDDEN, Json(json!({"error":"Socket peer address required"})))
                 .into_response();
@@ -466,7 +536,14 @@ pub async fn guard(State(a): State<App>, mut request: Request, next: Next) -> Re
     };
     match identity {
         Err(error) => return ApiError(error).into_response(),
+        Ok(who) if who.remote != (transport == Transport::Remote) => {
+            return ApiError(CREDENTIAL_INVALID.into()).into_response()
+        }
         Ok(who) => {
+            // An address nobody registered answers 404 by itself.
+            if who.remote && !route.is_empty() && !crate::remote::allowed(request.method(), &route) {
+                return crate::say::respond(crate::say::AT_HOME_ONLY.text);
+            }
             web = who.role == "web";
             if web
                 && !route.is_empty()
@@ -551,7 +628,7 @@ pub async fn status(
 ) -> Result<Json<Value>, ApiError> {
     let c = a.db.read();
     Ok(Json(
-        json!({"configured":configured(&c)?,"transport":if transport==Transport::Lan{"lan"}else{"loopback"}}),
+        json!({"configured":configured(&c)?,"transport":match transport{Transport::Loopback=>"loopback",Transport::Lan=>"lan",Transport::Remote=>"remote"}}),
     ))
 }
 pub async fn me(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiError> {
@@ -594,6 +671,9 @@ pub(crate) async fn web_login_from(
     Json(v): Json<Value>,
 ) -> Result<Response, ApiError> {
     let cookie_name = cookie_name(&a);
+    if transport == Transport::Remote {
+        return remote_login(a, cookie_name, source, &v).await;
+    }
     let permit =
         a.login_gate.clone().try_acquire_owned().map_err(|_| ApiError(crate::say::SIGN_IN_BUSY.into()))?;
     let password = crate::text(&v, "password")?;
@@ -607,6 +687,68 @@ pub(crate) async fn web_login_from(
     let cookie = session_cookie(&cookie_name, &token, OWNER_WEB_LIFETIME, transport);
     Ok(([(header::SET_COOKIE, cookie), (header::CACHE_CONTROL, "no-store".into())], Json(value))
         .into_response())
+}
+/// How long a sign-in from outside may wait for the one before it. Strangers can keep the line busy, within the
+/// limits on tries, and the owner should still get a turn.
+const REMOTE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+async fn remote_login(a: App, cookie_name: String, source: IpAddr, v: &Value) -> Result<Response, ApiError> {
+    let (password, code) = (crate::text(v, "password")?, v["code"].as_str().unwrap_or("").to_owned());
+    let device_name = v["name"].as_str().unwrap_or("Web browser").to_owned();
+    let permit = tokio::time::timeout(REMOTE_WAIT, a.remote.gate.0.clone().acquire_owned())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(crate::say::SIGN_IN_BUSY)?;
+    let (token, value) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let result = remote_login_from(&a.db, &password, &code, &device_name, source);
+        match &result {
+            Ok(_) => crate::diagnostics::record("info", "remote.signed_in", &format!("From {source}"), None),
+            Err(e) => {
+                crate::diagnostics::record("warn", "remote.refused", &format!("From {source}: {e}"), None)
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|e| ApiError(e.to_string()))??;
+    let cookie = session_cookie(&cookie_name, &token, crate::remote::LIFETIME, Transport::Remote);
+    Ok(([(header::SET_COOKIE, cookie), (header::CACHE_CONTROL, "no-store".into())], Json(value))
+        .into_response())
+}
+fn remote_login_from(
+    db: &Db,
+    password: &str,
+    code: &str,
+    device_name: &str,
+    source: IpAddr,
+) -> R<(String, Value)> {
+    let device_name = name(device_name)?;
+    let failed = || crate::say::REMOTE_SIGN_IN_FAILED.to_string();
+    let encoded = {
+        let c = db.lock().map_err(|e| e.to_string())?;
+        // Counted apart from sign-ins at home, which strangers must not be able to use up.
+        budget_from(&c, "remote", source)?;
+        if !crate::second_factor::configured(&c)? {
+            return Err(crate::say::SECOND_FACTOR_NEEDED.into());
+        }
+        owner_password(&c)?.ok_or(crate::say::OWNER_NOT_SET_UP)?
+    };
+    // One answer for a wrong password, a missing code and a wrong code: it must not tell which part was right.
+    if password.len() > 1024 || !password_matches(&encoded, password) || code.trim().is_empty() {
+        return Err(failed());
+    }
+    let mut c = db.lock().map_err(|e| e.to_string())?;
+    if owner_password(&c)?.as_ref() != Some(&encoded) {
+        return Err(crate::say::OWNER_CHANGED.into());
+    }
+    crate::second_factor::spend(&c, code, db::now())?;
+    let tx = sql(c.transaction())?;
+    let (token, mut value) =
+        issue(&tx, &device_name, REMOTE_ROLE, Mode::Bypass, Some(crate::remote::LIFETIME))?;
+    sql(tx.commit())?;
+    value["role"] = json!("web_owner");
+    Ok((token, value))
 }
 pub async fn pairing(
     State(a): State<App>,
@@ -722,6 +864,40 @@ pub async fn devices(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, 
     })
     .await
 }
+/// The browsers that are signed in, for a browser that knows the owner password: a phone lost on the way can be
+/// signed out from any other one. Paired programs, codes and the password stay with the owner.
+fn password_browser(a: &App, h: &HeaderMap) -> Result<Identity, ApiError> {
+    let who = authenticate(a, h)?;
+    if !matches!(who.role.as_str(), "owner" | "web_owner") {
+        return Err(ApiError(crate::say::OWNER_ONLY.into()));
+    }
+    Ok(who)
+}
+pub async fn browsers(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiError> {
+    let who = password_browser(&a, &h)?;
+    crate::read_blocking(&a, move |c| {
+        let mut s = c.prepare(
+            "SELECT id,name,role,created,expires,last_used FROM sessions WHERE id!='' AND role!='desktop' AND revoked=0 AND expires>?1 ORDER BY id=?2 DESC,last_used DESC,id",
+        )?;
+        let rows = s
+            .query_map(params![db::now(), who.id], |r| {
+                let (id, role) = (r.get::<_, String>(0)?, r.get::<_, String>(2)?);
+                Ok(json!({"current":id==who.id,"id":id,"name":r.get::<_,String>(1)?,"read_only":role=="web","remote":role==REMOTE_ROLE,"created":r.get::<_,i64>(3)?,"expires":r.get::<_,i64>(4)?,"last_used":r.get::<_,i64>(5)?}))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Json(json!(rows)))
+    })
+    .await
+}
+pub async fn revoke_browser(
+    State(a): State<App>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    password_browser(&a, &h)?;
+    a.db.lock_or_recover().execute("UPDATE sessions SET revoked=1 WHERE id=?1 AND role!='desktop'", [id])?;
+    Ok(Json(json!({"revoked":true})))
+}
 fn set_permission(db: &Db, id: &str, permission: &str) -> R<()> {
     let mode = Mode::parse(permission).ok_or("Permission must be read, suggest, auto or bypass")?;
     let c = db.lock().map_err(|e| e.to_string())?;
@@ -774,7 +950,7 @@ pub async fn logout(
 fn session_cookie(name: &str, token: &str, lifetime: i64, transport: Transport) -> String {
     format!(
         "{name}={token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age={lifetime}{}",
-        if transport == Transport::Lan { "; Secure" } else { "" }
+        if transport == Transport::Loopback { "" } else { "; Secure" }
     )
 }
 #[cfg(test)]

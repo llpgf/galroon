@@ -8,7 +8,7 @@ import { HomePanel } from './HomePanel';
 import { InboxStrip } from './InboxStrip';
 
 export function HomePage() {
-  const { canWrite, generation, jobPage, roots, summary } = useCatalog(),
+  const { canFile, canWrite, generation, jobPage, roots, summary } = useCatalog(),
     { open } = useDialogs(),
     { go, openLibrary, openReference, openWork, setOrganizeStatus } = useNavigation(),
     { safe, titleMode } = usePreferences();
@@ -24,7 +24,7 @@ export function HomePage() {
       onReference={openReference}
       onFiles={work => void files.open(work)}
       onStatus={canWrite ? (work, status) => edit(work, { status }) : undefined}
-      onAddSource={canWrite ? () => open({ kind: 'addSource' }) : undefined}
+      onAddSource={canFile ? () => open({ kind: 'addSource' }) : undefined}
       inbox={
         canWrite && (
           <InboxStrip
@@ -36,10 +36,14 @@ export function HomePage() {
               setOrganizeStatus('unmatched');
               go('organize');
             }}
-            onFile={() => {
-              setOrganizeStatus('to_file');
-              go('organize');
-            }}
+            onFile={
+              canFile
+                ? () => {
+                    setOrganizeStatus('to_file');
+                    go('organize');
+                  }
+                : undefined
+            }
             onTasks={() => go('tasks')}
             onSources={() => go('sources')}
           />

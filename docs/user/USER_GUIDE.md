@@ -64,7 +64,7 @@ Restoring shows what is in the backup first and keeps a copy of the collection y
 
 ## On other devices
 
-Galroon's Core can run on a Windows PC or on a NAS. Open the same collection from Galroon on another PC, or in a browser. Pairing codes are under **Settings → Devices & access**. The [NAS guide](../development/NAS.md) covers installing Core there.
+Galroon's Core can run on a Windows PC or on a NAS. Open the same collection from Galroon on another PC, or in a browser. Pairing codes are under **Settings → Devices & access**. The [NAS guide](../development/NAS.md) covers installing Core there. To use it away from home, see [Galroon outside the home](OUTSIDE.md).
 
 Closing the window leaves Core and its tasks running. To stop it entirely use **Settings → Core → Stop Core**.
 

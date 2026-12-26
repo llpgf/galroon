@@ -64,7 +64,7 @@ Galroon 幫你管理放在 NAS 或硬碟上的 galgame：認出每個資料夾�
 
 ## 在其他裝置上使用
 
-Galroon 的核心（Core）可以跑在 Windows 電腦或 NAS 上。同一個收藏可以用另一台電腦的 Galroon，或用瀏覽器開啟。到 **設定 → 裝置與存取** 建立配對碼。NAS 的安裝方式見 [NAS 指南](../development/NAS.md)。
+Galroon 的核心（Core）可以跑在 Windows 電腦或 NAS 上。同一個收藏可以用另一台電腦的 Galroon，或用瀏覽器開啟。到 **設定 → 裝置與存取** 建立配對碼。NAS 的安裝方式見 [NAS 指南](../development/NAS.md)。想在外面也能用，見[在外面使用 Galroon](OUTSIDE.zh-TW.md)。
 
 關閉視窗不會停止 Core，任務會繼續。要完全停止，用 **設定 → Core 主機 → 停止 Core**。
 

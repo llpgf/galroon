@@ -41,16 +41,7 @@ impl NetworkSettings {
             return Err("network.json: port must be between 1 and 65535".into());
         }
         for host in &self.hostnames {
-            if host.len() > 253
-                || host.parse::<IpAddr>().is_ok()
-                || !host.split('.').all(|label| {
-                    !label.is_empty()
-                        && label.len() <= 63
-                        && !label.starts_with('-')
-                        && !label.ends_with('-')
-                        && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                })
-            {
+            if !is_dns_name(host) {
                 return Err(format!(
                     "network.json: invalid hostname {host:?}; use DNS labels without a scheme or port"
                 ));
@@ -104,6 +95,17 @@ impl NetworkSettings {
         Self { version: 1, enabled: true, address, port, hostnames: vec!["nas.local".into()] }
     }
 }
+pub(crate) fn is_dns_name(host: &str) -> bool {
+    host.len() <= 253
+        && host.parse::<IpAddr>().is_err()
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkEdit {
@@ -136,14 +138,20 @@ pub fn save(device_dir: &Path, edit: NetworkEdit) -> R<NetworkSettings> {
         hostnames: edit.hostnames,
     };
     settings.validate()?;
-    let path = device_dir.join("network.json");
+    write_device_json(device_dir, "network.json", &settings)?;
+    Ok(settings)
+}
+/// Replaces a settings file of this device in one step, so a crash leaves the old one or the new one.
+pub(crate) fn write_device_json(device_dir: &Path, name: &str, value: &impl Serialize) -> R<()> {
+    let path = device_dir.join(name);
     crate::plans::validate_chain(&path)?;
-    let temp = device_dir.join(format!(".network-{}.tmp", crate::db::id()));
+    let stem = name.trim_end_matches(".json");
+    let temp = device_dir.join(format!(".{stem}-{}.tmp", crate::db::id()));
     let result = (|| {
         use std::io::Write;
         let mut file =
             fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| e.to_string())?;
-        file.write_all(&serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?)
+        file.write_all(&serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?)
             .and_then(|_| file.sync_all())
             .map_err(|e| e.to_string())?;
         drop(file);
@@ -152,8 +160,7 @@ pub fn save(device_dir: &Path, edit: NetworkEdit) -> R<NetworkSettings> {
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
-    result?;
-    Ok(settings)
+    result
 }
 pub fn validate_address(address: IpAddr) -> R<()> {
     let reason = if address.is_unspecified() {

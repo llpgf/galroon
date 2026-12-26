@@ -344,9 +344,10 @@ export async function webPair(url: string, code: string) {
   setSession({ url, token: '' });
   await api('/access/pair-web', { code });
 }
-export async function webLogin(url: string, password: string, name: string) {
+/** `code` comes from the owner's phone and is asked for outside the home only. */
+export async function webLogin(url: string, password: string, name: string, code?: string) {
   setSession({ url, token: '' });
-  await api('/access/login', { password, name });
+  await api('/access/login', { password, name, code });
 }
 /** Signs the browser out. If Core cannot confirm the sign-out the session is kept, so the caller can show the
  * error instead of pretending this browser is signed out. Search history is personal, so it goes with the session. */
