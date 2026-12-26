@@ -61,6 +61,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const positions = useRef(new Map<string, number>()).current;
   const shown = useRef(hash),
     depth = useRef(0);
+  /** Where the page was when a reference opened over it. The two share an address, so it is kept apart. */
+  const under = useRef<number | null>(null);
 
   // The page follows the address in one movement; a work's cover travels between its card and its page.
   useLayoutEffect(() => {
@@ -74,6 +76,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       pass(
         to.work ? 'open' : from.work ? 'close' : 'page',
         () => {
+          under.current = null;
           setReference(null);
           setHash(next);
         },
@@ -92,7 +95,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   // Remember where each page was scrolled to, continuously: by the time a hash changes the page may already be gone.
   useEffect(() => {
     window.history.scrollRestoration = 'manual';
-    const save = () => positions.set(shown.current, window.scrollY);
+    const save = () => {
+      if (under.current === null) positions.set(shown.current, window.scrollY);
+    };
     window.addEventListener('scroll', save, { passive: true });
     return () => window.removeEventListener('scroll', save);
   }, [positions]);
@@ -110,10 +115,26 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       requestAnimationFrame(() => window.scrollTo(0, y));
     });
   }, [hash, positions]);
+  useLayoutEffect(() => {
+    if (reference) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const y = under.current;
+    if (y === null) return;
+    window.scrollTo(0, y);
+    // Only once the page is back at its place does its position count again.
+    requestAnimationFrame(() => {
+      if (under.current !== y) return;
+      window.scrollTo(0, y);
+      under.current = null;
+    });
+  }, [reference]);
 
   const push = useCallback((next: Route) => {
     const target = formatRoute(next);
     if (target === window.location.hash) {
+      under.current = null;
       setReference(null);
       window.scrollTo(0, 0);
       return;
@@ -145,8 +166,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const back = useCallback(() => {
     if (reference) {
       pass('close', () => setReference(null), reference.id);
-      const y = positions.get(shown.current) || 0;
-      requestAnimationFrame(() => window.scrollTo(0, y));
       return;
     }
     if (depth.current > 0) {
@@ -155,7 +174,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     } else {
       window.location.hash = formatRoute({ view, work: null, list: route.work ? list : undefined });
     }
-  }, [positions, reference, view, list, route.work]);
+  }, [reference, view, list, route.work]);
   const setLibrary = useCallback(
     (change: Partial<LibraryView>) => setLibraryState(old => ({ ...old, ...change })),
     [],
@@ -166,8 +185,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     openList,
     openWork,
     openReference: work => {
+      under.current ??= window.scrollY;
       pass('open', () => setReference(work), work.id);
-      requestAnimationFrame(() => window.scrollTo(0, 0));
     },
     reference: route.work ? null : reference,
     back,

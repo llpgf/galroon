@@ -76,6 +76,16 @@ const rowMenu = (action: number) => async (page: Page) => {
 };
 const ROUTES: [string, Screen['go'], boolean?][] = [
   ['home', async () => {}, true],
+  [
+    'home-calendar',
+    async page => {
+      const calendar = page.locator('.release-calendar');
+      await calendar.locator('.release-toggle').click();
+      await page.waitForLoadState('networkidle');
+      await calendar.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 72));
+      await page.waitForTimeout(600);
+    },
+  ],
   ['library', visit('#/library')],
   [
     'library-filter',
@@ -194,6 +204,7 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
 /** Every route in the usual dark window; these also in the light theme, on a phone and in English. */
 const LIGHT = [
     'home',
+    'home-calendar',
     'library',
     'work',
     'lists',
@@ -209,6 +220,7 @@ const LIGHT = [
   ],
   PHONE = [
     'home',
+    'home-calendar',
     'library',
     'work',
     'lists',

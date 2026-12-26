@@ -1,65 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, type Work } from '../../core/api';
+import { readStored, writeStored } from '../../core/storage';
 import { Button, IconButton } from '../../ui/Button';
 import { Cover, titleLang } from '../../ui/Cover';
 import { Notice, Skeleton } from '../../ui/Feedback';
 import { Rail } from '../../ui/Rail';
 import type { DiscoveryWork } from '../work/discovery';
+import { ReleaseMonth } from './ReleaseMonth';
+import {
+  byDay,
+  localMonth,
+  monthIndex,
+  monthLabel,
+  releaseReference,
+  useReleases,
+  type Calendar,
+  type Release,
+} from './releases';
 
-export type Release = {
-  release_id: string;
-  vn_id: string;
-  released: string;
-  title: string;
-  original_title: string;
-  producers: string[];
-  image: { url: string } | null;
-  work_id?: string;
-  status?: string;
-};
-/** The reference page's first paint for a release outside the collection; it then loads the full VNDB entry. */
-export function releaseReference(release: Release): DiscoveryWork {
-  const title = release.title || release.original_title;
-  return {
-    id: release.vn_id,
-    title,
-    alttitle: release.original_title && release.original_title !== title ? release.original_title : undefined,
-    released: release.released,
-    image: release.image ? { url: release.image.url } : undefined,
-  };
-}
-type Calendar = {
-  month: string;
-  current_month: string;
-  window: number;
-  fetched_at: number;
-  expires_at: number;
-  releases: Release[];
-};
-
-/** Months as `year * 12 + month - 1`, the same arithmetic Core uses for its window. */
-const index = (month: string) => {
-  const [y, m] = month.split('-').map(Number);
-  return y * 12 + m - 1;
-};
-const label = (value: number) => `${Math.floor(value / 12)}-${String((value % 12) + 1).padStart(2, '0')}`;
-function localMonth() {
-  const now = new Date();
-  return label(now.getFullYear() * 12 + now.getMonth());
-}
+const VIEW_KEY = 'galroon.homeCalendarView';
 
 /**
- * Release calendar on the home page: VNDB releases for this month and six months either side.
- * Core caches each month for a week in a separate file; nothing here is added to the collection.
+ * Release calendar on the home page: VNDB releases for this month and six months either side, as a row of covers or
+ * opened out into the whole month. Core caches each month for a week in a separate file; nothing here is added to the
+ * collection. Everything a month can turn out to be takes the same room, so the page stays still while paging.
  */
 export function ReleaseCalendar({
+  generation,
   safe,
   titleMode,
   onSelect,
   onReference,
 }: {
+  generation: number;
   safe: boolean;
   titleMode: 'display' | 'original';
   onSelect: (w: Work) => void;
@@ -67,95 +42,77 @@ export function ReleaseCalendar({
 }) {
   const { t, i18n } = useTranslation();
   const [month, setMonth] = useState(localMonth);
-  const [data, setData] = useState<Calendar | null>(null),
-    [error, setError] = useState(''),
-    [loading, setLoading] = useState(true);
-  const seen = useRef(new Map<string, Calendar>());
-  useEffect(() => {
-    let live = true;
-    const hit = seen.current.get(month);
-    if (hit) {
-      setData(hit);
-      setError('');
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError('');
-    api<Calendar>('/release-calendar?' + new URLSearchParams({ month }))
-      .then(result => {
-        if (!live) return;
-        seen.current.set(month, result);
-        setData(result);
-      })
-      .catch(e => {
-        if (live) setError(e instanceof Error ? e.message : String(e));
-      })
-      .finally(() => {
-        if (live) setLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [month]);
+  const [open, setOpen] = useState(() => readStored(VIEW_KEY) === 'month');
+  const [problem, setProblem] = useState('');
+  const { data, error, loading, previous } = useReleases(month, generation);
 
   // Core decides which month is "now" and how far the window reaches.
-  const current = data?.current_month || localMonth(),
-    reach = data?.window ?? 6;
-  const offset = index(month) - index(current);
-  const go = (step: number) => setMonth(label(index(month) + step));
-  const releases = data?.month === month ? data.releases : [];
-  const owned = releases.filter(r => r.work_id).length;
+  const known = data ?? previous;
+  const current = known?.current_month || localMonth(),
+    reach = known?.window ?? 6;
+  const offset = monthIndex(month) - monthIndex(current);
+  const show = (next: string) => {
+    setMonth(next);
+    setProblem('');
+  };
+  const go = (step: number) => show(monthLabel(monthIndex(month) + step));
   const [year, monthNumber] = month.split('-').map(Number);
   const heading = new Intl.DateTimeFormat(i18n.language, { year: 'numeric', month: 'long' }).format(
     new Date(year, monthNumber - 1, 1),
   );
-  const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: 'short' });
-  const open = async (id: string) => {
+  const count = data?.releases.length ?? 0,
+    owned = data?.releases.filter(r => r.work_id).length ?? 0;
+  const titleOf = (release: Release) =>
+    titleMode === 'original'
+      ? release.original_title || release.title
+      : release.title || release.original_title;
+  const openRelease = async (release: Release) => {
+    if (!release.work_id) return onReference(releaseReference(release));
     try {
-      onSelect(await api<Work>(`/works/${encodeURIComponent(id)}`));
+      onSelect(await api<Work>(`/works/${encodeURIComponent(release.work_id)}`));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setProblem(e instanceof Error ? e.message : String(e));
     }
   };
-
-  // Releases share a column per day, so the row reads as a timeline. Undated ones wait at the end.
-  const days: { key: string; date: Date | null; releases: Release[] }[] = [];
-  for (const release of [...releases].sort((a, b) => sortKey(a).localeCompare(sortKey(b)))) {
-    const exact = /^\d{4}-\d{2}-\d{2}$/.test(release.released),
-      key = exact ? release.released : 'undated';
-    const last = days.at(-1);
-    if (last?.key === key) last.releases.push(release);
-    else
-      days.push({
-        key,
-        date: exact ? new Date(release.released + 'T00:00:00') : null,
-        releases: [release],
-      });
-  }
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const next = offset === 0 ? days.find(day => day.date && day.date >= today)?.key : undefined;
+  const shown = data ?? previous;
 
   return (
-    <section className="home-section" aria-labelledby="home-calendar-title" aria-busy={loading}>
+    <section
+      className="home-section release-calendar"
+      aria-labelledby="home-calendar-title"
+      aria-busy={loading}
+    >
       <header>
         <h2 id="home-calendar-title">{t('homeCalendar')}</h2>
         <span className="home-section-fact" aria-live="polite" title={t('homeCalendarNote')}>
           {heading}
-          {!loading &&
-            !error &&
+          {data &&
             ' · ' +
-              (owned
-                ? t('homeCalendarSummaryOwned', { count: releases.length, owned })
-                : t('homeCalendarSummary', { count: releases.length }))}
+              (owned ? t('homeCalendarSummaryOwned', { count, owned }) : t('homeCalendarSummary', { count }))}
         </span>
         <div className="home-section-tools">
-          {offset !== 0 && (
-            <Button variant="link" onClick={() => setMonth(current)}>
-              {t('homeCalendarToday')}
-            </Button>
-          )}
+          {/* Always there, so the controls beside it never shift. */}
+          <Button
+            variant="link"
+            className="release-now"
+            disabled={offset === 0}
+            onClick={() => show(current)}
+          >
+            {t('homeCalendarToday')}
+          </Button>
+          <Button
+            size="s"
+            className="release-toggle"
+            icon={<CalendarDays size={16} />}
+            aria-label={t(open ? 'homeCalendarCollapse' : 'homeCalendarExpand')}
+            aria-expanded={open}
+            onClick={() => {
+              setOpen(!open);
+              writeStored(VIEW_KEY, open ? 'row' : 'month');
+            }}
+          >
+            <span>{t(open ? 'homeCalendarCollapse' : 'homeCalendarExpand')}</span>
+          </Button>
           <IconButton label={t('homeCalendarPrevious')} disabled={offset <= -reach} onClick={() => go(-1)}>
             <ChevronLeft size={18} />
           </IconButton>
@@ -164,83 +121,123 @@ export function ReleaseCalendar({
           </IconButton>
         </div>
       </header>
-      {error ? (
-        <Notice tone="warn">{t('homeCalendarError', { message: error })}</Notice>
-      ) : loading ? (
-        <div className="release-loading">
-          <Skeleton className="skeleton-cover" count={8} />
-        </div>
-      ) : releases.length === 0 ? (
-        <p className="hint">{t('homeCalendarNone')}</p>
+      {problem && <Notice tone="warn">{problem}</Notice>}
+      {open ? (
+        <ReleaseMonth
+          month={month}
+          heading={heading}
+          data={data}
+          error={error}
+          safe={safe}
+          titleOf={titleOf}
+          onOpen={release => void openRelease(release)}
+        />
       ) : (
-        <Rail
-          key={month}
-          label={heading}
-          className="release-rail"
-          startAt={next ? `[data-day="${next}"]` : undefined}
-        >
-          {days.map(day => (
-            <section
-              key={day.key}
-              className="release-day"
-              data-day={day.key}
-              data-past={(day.date && day.date < today) || undefined}
-              data-next={day.key === next || undefined}
-            >
-              <h3>
-                {day.date ? (
-                  <>
-                    <strong>{day.date.getDate()}</strong>
-                    {weekday.format(day.date)}
-                  </>
-                ) : (
-                  t('homeCalendarUndated')
-                )}
-              </h3>
-              <ul>
-                {day.releases.map(release => {
-                  const title =
-                    titleMode === 'original'
-                      ? release.original_title || release.title
-                      : release.title || release.original_title;
-                  return (
-                    <li key={release.vn_id}>
-                      <button
-                        type="button"
-                        className="release"
-                        data-owned={!!release.work_id || undefined}
-                        onClick={() =>
-                          release.work_id
-                            ? void open(release.work_id)
-                            : onReference(releaseReference(release))
-                        }
-                      >
-                        <Cover
-                          id={release.vn_id}
-                          title={release.original_title || release.title}
-                          studio={release.producers[0]}
-                          source={release.image?.url}
-                          hidden={safe}
-                        />
-                        <strong lang={titleLang(title)}>{title}</strong>
-                        <small>
-                          {release.work_id && (
-                            <span className="release-owned">
-                              {t(release.status === 'backlog' ? 'homeCalendarWanted' : 'homeCalendarOwned')}
-                            </span>
-                          )}
-                          {release.producers.join('、')}
-                        </small>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </Rail>
+        <div className="release-body">
+          {error ? (
+            <Notice tone="warn">{t('homeCalendarError', { message: error })}</Notice>
+          ) : shown?.releases.length ? (
+            <div className="release-shown" inert={loading}>
+              <ReleaseRow
+                key={shown.month}
+                calendar={shown}
+                label={heading}
+                current={current}
+                safe={safe}
+                titleOf={titleOf}
+                onOpen={release => void openRelease(release)}
+              />
+            </div>
+          ) : (
+            data && <p className="hint">{t('homeCalendarNone')}</p>
+          )}
+          {loading && (
+            <div className="release-loading">
+              <Skeleton className="skeleton-cover" count={16} />
+            </div>
+          )}
+        </div>
       )}
     </section>
   );
 }
-const sortKey = (release: Release) => (/^\d{4}-\d{2}-\d{2}$/.test(release.released) ? release.released : '~');
+
+/** Releases share a column per day, so the row reads as a timeline. */
+function ReleaseRow({
+  calendar,
+  label,
+  current,
+  safe,
+  titleOf,
+  onOpen,
+}: {
+  calendar: Calendar;
+  label: string;
+  current: string;
+  safe: boolean;
+  titleOf: (release: Release) => string;
+  onOpen: (release: Release) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: 'short' });
+  const days = byDay(calendar);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const next = calendar.month === current ? days.find(day => day.date && day.date >= today)?.key : undefined;
+  return (
+    <Rail label={label} className="release-rail" startAt={next ? `[data-day="${next}"]` : undefined}>
+      {days.map(day => (
+        <section
+          key={day.key}
+          className="release-day"
+          data-day={day.key}
+          data-past={(day.date && day.date < today) || undefined}
+          data-next={day.key === next || undefined}
+        >
+          <h3>
+            {day.date ? (
+              <>
+                <strong>{day.date.getDate()}</strong>
+                {weekday.format(day.date)}
+              </>
+            ) : (
+              t('homeCalendarUndated')
+            )}
+          </h3>
+          <ul>
+            {day.releases.map(release => {
+              const title = titleOf(release);
+              return (
+                <li key={release.vn_id}>
+                  <button
+                    type="button"
+                    className="release"
+                    data-owned={!!release.work_id || undefined}
+                    onClick={() => onOpen(release)}
+                  >
+                    <Cover
+                      id={release.vn_id}
+                      title={release.original_title || release.title}
+                      studio={release.producers[0]}
+                      source={release.image?.url}
+                      hidden={safe}
+                    />
+                    <strong lang={titleLang(title)}>{title}</strong>
+                    <small>
+                      {release.work_id && (
+                        <span className="release-owned">
+                          {t(release.status === 'backlog' ? 'homeCalendarWanted' : 'homeCalendarOwned')}
+                        </span>
+                      )}
+                      {release.producers.join('、')}
+                    </small>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </Rail>
+  );
+}
