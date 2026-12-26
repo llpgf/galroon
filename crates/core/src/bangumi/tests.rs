@@ -20,6 +20,9 @@ fn subject(id: i64) -> Subject {
         date: Some("2020-01-01".into()),
         summary: "A game".into(),
         kind: 4,
+        score: json!(7.4),
+        rank: json!(812),
+        rating: Value::Null,
     }
 }
 fn collection(id: i64, status: i64) -> Collection {

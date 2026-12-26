@@ -197,6 +197,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/lookup` | 原樣 | 無實體路徑欄位 |
 | `/api/works/{id}/assets` | 投影 | resources 移除 root_path |
 | `/api/collection` | 原樣 | 無實體路徑欄位 |
+| `/api/statistics` | 原樣 | 無實體路徑欄位 |
 | `/api/search` | 原樣 | 無實體路徑欄位 |
 | `/api/search/online` | 原樣 | 無實體路徑欄位；`source=bangumi` 會用擁有者的帳號，因此回 403 |
 | `/api/issues` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
@@ -300,6 +301,10 @@ Backups include this database automatically when present, using manifest version
 - `POST /api/favourites/{id}`: `{favourite: boolean}`, answered with the same. Repeating it changes nothing. Marking an entry Core has not seen yet asks VNDB for its name first.
 
 Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
+
+## Statistics
+
+`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and the age rule.
 
 ## Bangumi two-way sync (schema 49)
 

@@ -1,0 +1,216 @@
+use super::*;
+use crate::finder::Person;
+
+fn collection() -> (tempfile::TempDir, crate::db::Db) {
+    let temp = tempfile::tempdir().unwrap();
+    let db = crate::db::open(&temp.path().join("library.sqlite")).unwrap();
+    db.lock().unwrap().execute_batch("INSERT INTO works(id,title,original_title,developer,released,tags,status,favorite,personal_rating) VALUES
+        ('a','A','','Key','2004-04-28','[\"Drama\",\"School\"]','completed',1,90),
+        ('b','B','','Key','2004-12-24','[\"Drama\"]','backlog',0,70),
+        ('c','C','','Leaf','2010-04','[\"School\"]','completed',0,NULL),
+        ('d','D','','Leaf','2010','[]','none',0,NULL),
+        ('e','E','','','','[]','none',0,NULL);
+    INSERT INTO roots(id,path,label) VALUES('r','generated','R');
+    INSERT INTO resources(id,root_id,relative_path,title,kind) VALUES('ra','r','a','A','archive'),('rb','r','b','B','archive');
+    INSERT INTO resource_bindings(resource_id,work_id,role) VALUES('ra','a','main'),('rb','b','main'),('rb','a','extra');
+    INSERT INTO files(id,root_id,path,relative_path,size,mtime,ext,seen_job,availability) VALUES
+        ('f1','r','a','a',100,'1','zip','s','present'),('f2','r','b','b',30,'1','zip','s','present'),('f3','r','x','x',999,'1','zip','s','missing');
+    INSERT INTO resource_files VALUES('ra','f1'),('rb','f2'),('ra','f3');
+    UPDATE works SET vndb_id='v'||(rowid) WHERE id IN ('a','b','c');
+    INSERT INTO settings(key,value) VALUES('vndb.score.v1','{\"checked\":1,\"rating\":80,\"votes\":900,\"minutes\":600}'),('vndb.score.v2','{\"checked\":1,\"rating\":85.5,\"votes\":10,\"minutes\":60}'),
+        ('bangumi.title.d','{\"checked\":1,\"subject\":7,\"score\":7.4,\"rank\":99}'),('bangumi.title.e','{\"checked\":1,\"subject\":8,\"score\":6.6,\"rank\":5000}');
+    INSERT INTO bangumi_links(work_id,subject_id) VALUES('a',5),('b',6);
+    INSERT INTO bangumi_remote VALUES(5,2,'{\"id\":5,\"score\":7.5,\"rank\":120}'),(6,1,'{\"id\":6,\"score\":0,\"rank\":0}');").unwrap();
+    (temp, db)
+}
+fn stats(db: &crate::db::Db, change: impl FnOnce(&mut Query)) -> Value {
+    let mut query = Query::default();
+    change(&mut query);
+    let person = |id: &str, works: &[&str]| Person {
+        id: id.into(),
+        name: id.into(),
+        original: None,
+        works: works.iter().map(|id| (*id).into()).collect(),
+    };
+    let people = vec![person("s1", &["a", "c", "gone"]), person("s2", &["b"])];
+    let credits = Credits { crafts: vec![("voice", people)], pending: false };
+    let roots = Roots::from([("r".into(), true)]);
+    read(&db.lock().unwrap(), &roots, &query, &credits, None, &|| false).unwrap_or_else(|e| panic!("{}", e.0))
+}
+fn row<'a>(ranking: &'a Value, label: &str) -> &'a Value {
+    let rows = ranking["rows"].as_array().unwrap();
+    rows.iter().find(|r| r["label"] == label || r["id"] == label).unwrap_or(&Value::Null)
+}
+
+#[test]
+fn the_whole_collection_adds_up() {
+    let (_t, db) = collection();
+    let s = stats(&db, |_| {});
+    assert_eq!(s["total"], 5);
+    // The file two works share takes its space once; a missing file takes none.
+    let found = |key: &str| &s["found"][key];
+    assert_eq!((found("count"), found("bytes"), found("completed")), (&json!(5), &json!(130), &json!(2)));
+    assert_eq!((found("rated"), found("average")), (&json!(2), &json!(8.0)));
+    assert_eq!((found("minutes"), found("played")), (&json!(660), &json!(600)));
+    assert_eq!(s["statuses"], json!({"backlog":[1,30],"completed":[2,130],"none":[2,0]}));
+    assert_eq!(s["favorites"], json!([1, 130]));
+    assert_eq!(s["ratings"], json!({"7":[1,30],"9":[1,130]}));
+    assert_eq!(s["availability"]["no_resources"], json!([3, 0]));
+    let years = s["years"]["rows"].as_array().unwrap();
+    assert_eq!(years.iter().map(|y| y["label"].as_str().unwrap()).collect::<Vec<_>>(), ["2004", "2010"]);
+    assert_eq!(years[0]["statuses"], json!({"backlog":[1,30],"completed":[1,130]}));
+    assert_eq!((&years[0]["months"][3], &years[0]["months"][11]), (&json!([1, 130]), &json!([1, 30])));
+    // A work with only a year belongs to no month.
+    assert_eq!(years[1]["count"], 2);
+    let months = years[1]["months"].as_array().unwrap();
+    assert_eq!(months.iter().map(|m| m[0].as_u64().unwrap()).sum::<u64>(), 1);
+    assert_eq!(s["years"]["undated"]["count"], 1);
+    assert_eq!(row(&s["studios"], "Key")["average"], 8.0);
+    assert_eq!(row(&s["people"]["voice"], "s1")["count"], 2);
+    let records = s["records"].as_array().unwrap();
+    let record = |kind: &str| records.iter().find(|r| r["kind"] == kind).unwrap()["work"]["id"].clone();
+    assert_eq!(
+        [record("best"), record("largest"), record("oldest"), record("newest")],
+        ["a", "a", "a", "c"].map(Value::from)
+    );
+}
+#[test]
+fn a_chart_ignores_its_own_filter_and_follows_all_others() {
+    let (_t, db) = collection();
+    let s = stats(&db, |q| q.filters.year = "value:2004".into());
+    assert_eq!(s["found"]["count"], 2);
+    assert_eq!(s["total"], 5);
+    assert_eq!(s["years"]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(s["studios"]["total"], 1);
+    let s = stats(&db, |q| q.filters.studio = "value:leaf".into());
+    assert_eq!(
+        (s["years"]["rows"].as_array().unwrap().len(), &s["years"]["span"]),
+        (1, &json!([2004, 2010]))
+    );
+    let s = stats(&db, |q| q.filters.year = "value:2004".into());
+    assert_eq!(s["statuses"], json!({"backlog":[1,30],"completed":[1,130]}));
+    assert_eq!(row(&s["people"]["voice"], "s1")["count"], 1);
+
+    let s = stats(&db, |q| q.status = "completed".into());
+    assert_eq!(s["statuses"]["none"], json!([2, 0]));
+    assert_eq!(s["years"]["rows"][0]["count"], 1);
+    assert_eq!(row(&s["people"]["voice"], "s2"), &Value::Null);
+
+    let s = stats(&db, |q| q.filters.tags = vec!["value:drama".into()]);
+    assert_eq!(row(&s["tags"], "Drama")["count"], 2);
+    assert_eq!(row(&s["tags"], "School")["count"], 1);
+
+    let s = stats(&db, |q| q.filters.studio = "value:nobody".into());
+    assert_eq!(s["found"]["count"], 0);
+    assert_eq!(s["found"]["average"], Value::Null);
+    assert_eq!(s["studios"]["total"], 2);
+    assert_eq!(s["records"], json!([]));
+}
+#[test]
+fn public_scores_stand_next_to_the_own_ones() {
+    let (_t, db) = collection();
+    let s = stats(&db, |_| {});
+    let (vndb, bangumi) = (&s["sites"]["vndb"], &s["sites"]["bangumi"]);
+    assert_eq!((&vndb["linked"], &vndb["scored"], &vndb["average"]), (&json!(3), &json!(2), &json!(8.275)));
+    // A score of zero means that too few have voted. One found by title counts without being linked.
+    assert_eq!((&bangumi["linked"], &bangumi["scored"]), (&json!(4), &json!(3)));
+    assert_eq!(vndb["ratings"], json!({"8":[1,130],"9":[1,30]}));
+    assert_eq!(bangumi["shared"], json!({"count":1,"mine":9.0,"theirs":7.5}));
+    // e has not been played either, but nobody would recommend it.
+    let unplayed = |site: &Value| {
+        site["unplayed"].as_array().unwrap().iter().map(|g| g["work"]["id"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!((unplayed(vndb), unplayed(bangumi)), (vec![json!("b")], vec![json!("d")]));
+    assert_eq!(bangumi["unplayed"][0]["rank"], 99);
+    let points = s["sites"]["points"].as_array().unwrap();
+    assert_eq!(points.len(), 2);
+    assert_eq!((&points[1]["vndb"], &points[1]["bangumi"]), (&json!(8.55), &Value::Null));
+    // c is on VNDB, but has not been asked for yet.
+    assert_eq!(s["sites"]["pending"], 1);
+    let s = stats(&db, |q| q.status = "backlog".into());
+    assert_eq!(s["sites"]["vndb"]["scored"], 1);
+}
+#[test]
+fn a_ranking_keeps_the_best_of_every_order() {
+    let tally = |count, bytes, rated, points| Tally { count, bytes, rated, points, ..Default::default() };
+    let mut rows = (0..100).map(|i| (i, tally(200 - i as usize, 1, 0, 0))).collect::<Vec<_>>();
+    rows.push((100, tally(3, 900, 0, 0)));
+    rows.push((101, tally(2, 1, 2, 190)));
+    // One perfect score is not a record.
+    rows.push((102, tally(1, 1, 1, 100)));
+    let kept = ranking(rows, |key, _| json!(key));
+    let kept_rows = kept["rows"].as_array().unwrap();
+    assert_eq!(kept["total"], 103);
+    assert!(kept_rows.contains(&json!(100)) && kept_rows.contains(&json!(101)));
+    assert!(!kept_rows.contains(&json!(102)) && !kept_rows.contains(&json!(99)));
+    assert_eq!(kept_rows[0], 0);
+}
+#[test]
+fn taste_is_what_the_favourites_have_in_common() {
+    let (_t, db) = collection();
+    let score = |tags: &str, voices: &str| {
+        format!("{{\"checked\":1,\"rating\":80,\"votes\":900,\"minutes\":600,\"tags\":{tags},\"voices\":{voices}}}")
+    };
+    let cast = |characters: &str| format!("{{\"checked\":1,\"characters\":{characters}}}");
+    let term = |name: &str, group: &str, sexual: bool| {
+        json!({"name":name,"group":group,"sexual":sexual}).to_string()
+    };
+    {
+        let c = db.lock().unwrap();
+        c.execute_batch("UPDATE works SET favorite=1 WHERE id='d';
+            INSERT INTO entity_favourites(entity_id,added,data) VALUES('c1',1,'{}'),('c2',1,'{}'),('c90',1,'{}'),('s7',1,'{\"name\":\"Seven\"}'),('s8',1,'{\"name\":\"Never heard\"}');").unwrap();
+        for (key, value) in [
+            ("score.v1", score("[1,2,3]", "[[7,1],[7,2]]")),
+            ("score.v2", score("[1]", "[[7,3]]")),
+            ("score.v3", score("[3]", "[]")),
+            // Grown up, no age given, a minor, and one that is drawn as a child whatever the profile says.
+            ("cast.v1", cast("[[1,20,[1,2,4]],[2,null,[1,2,4]],[3,15,[2,4]],[4,300,[3,4]]]")),
+            ("cast.v2", cast("[[5,19,[2]],[1,20,[1,2,4]]]")),
+            ("cast.c90", cast("[[90,null,[1]]]")),
+            ("term.g1", term("Outdoor", "ero", true)),
+            ("term.g2", term("Loli Something", "ero", true)),
+            ("term.g3", term("Drama", "cont", false)),
+            ("term.i1", term("Kind", "Personality", false)),
+            ("term.i2", term("Long", "Hair", false)),
+            ("term.i3", term("Kid", "Body", false)),
+            ("term.i4", term("Something", "Engages in (Sexual)", true)),
+        ] {
+            c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('vndb.'||?1,?2)", [key, &value])
+                .unwrap();
+        }
+    }
+    let s = stats(&db, |_| {});
+    let taste = &s["taste"];
+    // c is on VNDB, and nobody has asked for its characters; the favourites from elsewhere are not known either.
+    assert_eq!(taste["pending"], 3);
+    let kinks = &taste["kinks"];
+    assert_eq!(kinks["tags"], json!([{"id":"g1","label":"Outdoor","value":null,"liked":1,"all":2}]));
+    assert_eq!(kinks["characters"], 2, "only those known to be of age, each once");
+    assert_eq!(
+        kinks["groups"],
+        json!([
+            {"group":"Personality","rows":[{"id":"i1","label":"Kind","all":1}]},
+            {"group":"Hair","rows":[{"id":"i2","label":"Long","all":2}]},
+            {"group":"Engages in (Sexual)","rows":[{"id":"i4","label":"Something","all":1}]},
+        ])
+    );
+    let likes = &taste["likes"];
+    assert_eq!(likes["works"], json!({"liked":2,"all":5}));
+    let characters = &likes["characters"];
+    assert_eq!((&characters["characters"], &characters["marked"]), (&json!({"liked":3,"all":6}), &json!(3)));
+    // Nothing erotic here, whoever it is about.
+    assert_eq!(
+        characters["traits"],
+        json!([{"id":"i1","label":"Kind","group":"Personality","liked":3,"all":3}])
+    );
+    let voices = likes["voices"].as_array().unwrap();
+    assert_eq!(voices.len(), 1);
+    assert_eq!(
+        (&voices[0]["id"], &voices[0]["count"], &voices[0]["characters"]),
+        (&json!("s7"), &json!(2), &json!(3))
+    );
+    // Under a filter, only what appears in those works counts.
+    let s = stats(&db, |q| q.filters.studio = "value:leaf".into());
+    assert_eq!(s["taste"]["likes"]["characters"]["characters"], json!({"liked":0,"all":0}));
+    assert_eq!(s["taste"]["kinks"]["characters"], 0);
+}

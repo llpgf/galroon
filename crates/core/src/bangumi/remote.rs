@@ -16,8 +16,22 @@ pub struct Subject {
     pub summary: String,
     #[serde(rename = "type", default)]
     pub kind: i64,
+    /// What Bangumi's readers give it, and its place among all games. Zero for both when too few have voted. Lists
+    /// carry them like this, searches inside `rating`; an odd value must not stop a sync, so neither is checked here.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub score: Value,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub rank: Value,
+    #[serde(default, skip_serializing)]
+    pub rating: Value,
 }
 impl Subject {
+    pub fn score(&self) -> Option<f64> {
+        [&self.score, &self.rating["score"]].into_iter().find_map(Value::as_f64).filter(|score| *score > 0.0)
+    }
+    pub fn rank(&self) -> Option<i64> {
+        [&self.rank, &self.rating["rank"]].into_iter().find_map(Value::as_i64).filter(|rank| *rank > 0)
+    }
     pub fn title(&self) -> &str {
         if self.name_cn.is_empty() {
             &self.name

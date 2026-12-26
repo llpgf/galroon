@@ -1,378 +1,416 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChartColumn } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ArrowRight, ChartColumn, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { bytes } from '../../core/api';
 import { coreText } from '../../core/coreText';
-import { useCollectionPage, type CollectionQuery } from '../../core/useCollectionPage';
 import { Button } from '../../ui/Button';
+import { Cover, titleLang } from '../../ui/Cover';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
+import { calm } from '../../ui/motion';
+import { Segmented } from '../../ui/Segmented';
 import { PLAY_STATUSES, StatusLabel } from '../../ui/Status';
-import { emptyFilters, type Filters } from '../library/library';
+import { titleFor, type Filters } from '../library/library';
+import { BoardContext, useBoard, type Board } from './board';
+import { Moving, Section, Ticker } from './parts';
+import { Rankings } from './Rankings';
+import { Scores } from './Scores';
+import {
+  asFilters,
+  toggle,
+  useStatistics,
+  useStatsView,
+  type Choice,
+  type Measure,
+  type Statistics,
+} from './statistics';
+import { Kinks, Likes } from './Taste';
+import { STACK, Timeline } from './Timeline';
 
-type TitleMode = 'display' | 'original';
-type Open = (status?: string, filters?: Partial<Filters>) => void;
 const STATUSES = [...PLAY_STATUSES, 'none'] as const;
 const AVAILABILITY = ['available', 'offline', 'missing', 'unverified', 'no_resources', 'unknown'] as const;
-type Row = { key: string; label: string; count: number; open: () => void };
-type Column = { key: string; label: string; short: string; count: number; open?: () => void };
-
-/** Facet options by their whole-collection counts, largest first. */
-function ranked(
-  options: { value: string; label: string }[] | undefined,
-  counts: Record<string, number> | undefined,
-  open: (value: string) => Row['open'],
-  label = (s: string) => s,
-): Row[] {
-  return (options || [])
-    .map(option => ({
-      key: option.value,
-      label: label(option.label),
-      count: counts?.[option.value] || 0,
-      open: open(option.value),
-    }))
-    .filter(row => row.count)
-    .sort((a, b) => b.count - a.count);
-}
+type Actions = Omit<Board, 'view' | 'change' | 'pick' | 'countsOnly'> & {
+  onCollection: (status?: string, filters?: Partial<Filters>) => void;
+};
 
 /**
- * Statistics: the composition of the whole collection. Every number comes from the collection page's metadata,
- * so it matches what the collection shows, and everything that can be filtered opens the collection filtered.
+ * Statistics: what the collection is made of, how far the person has come, and how their taste compares with that of
+ * others. Whatever is clicked narrows the whole page to it, except for the chart it was clicked in.
  */
-export function StatsPanel({
-  generation,
-  titleMode,
-  onCollection,
-}: {
-  generation: number;
-  titleMode: TitleMode;
-  onCollection: Open;
-}) {
+export function StatsPanel({ generation, ...actions }: Actions & { generation: number }) {
   const { t, i18n } = useTranslation();
-  const request: CollectionQuery = {
-    filters: emptyFilters,
-    query: '',
-    status: 'all',
-    sort: 'added',
-    titleMode,
-    locale: i18n.language,
-  };
-  const page = useCollectionPage(request, generation, 60, false, true);
-  const { data } = page;
-  const total = data?.total ?? 0;
-  const pct = (count: number) =>
-    new Intl.NumberFormat(i18n.language, { style: 'percent' }).format(total ? count / total : 0);
-  const languageName = useMemo(() => {
-    const names = new Intl.DisplayNames([i18n.language], { type: 'language' });
-    return (code: string) => {
-      try {
-        return names.of(code) || code;
-      } catch {
-        return code;
+  const { view, change } = useStatsView();
+  const { data, shown, waiting, error, reload } = useStatistics(view.scope, i18n.language, generation);
+  const failed = error && (
+    <Notice
+      tone="danger"
+      action={
+        <Button size="s" onClick={reload}>
+          {t('retry')}
+        </Button>
       }
-    };
-  }, [i18n.language]);
-
-  const view = useMemo(() => {
-    if (!data) return null;
-    const byYear = new Map(
-      (data.options.year || [])
-        .map(option => ({ value: option.value, year: Number(option.label) }))
-        .filter(({ value, year }) => Number.isFinite(year) && data.year_counts?.[value])
-        .map(({ value, year }) => [year, { value, count: data.year_counts![value] }]),
-    );
-    const years: Column[] = [];
-    if (byYear.size)
-      for (let year = Math.min(...byYear.keys()); year <= Math.max(...byYear.keys()); year++) {
-        const entry = byYear.get(year);
-        years.push({
-          key: String(year),
-          label: t('statsYearBar', { year, count: entry?.count || 0 }),
-          short: String(year),
-          count: entry?.count || 0,
-          open: entry && (() => onCollection(undefined, { year: entry.value })),
-        });
-      }
-    const scores = Array.from({ length: 10 }, (_, i) => ({
-      score: i + 1,
-      count: data.rating_counts?.[String(i + 1)] || 0,
-    }));
-    const rated = scores.reduce((sum, r) => sum + r.count, 0);
-    return {
-      statuses: STATUSES.map(key => ({ key, count: data.status_counts[key] || 0 })),
-      availability: AVAILABILITY.map(key => ({
-        key,
-        label: t('availability_' + key),
-        count: data.availability_counts?.[key] || 0,
-        open: () => onCollection(undefined, { availability: key }),
-      })).filter(row => row.count),
-      years,
-      ratings: scores.map(({ score, count }) => ({
-        key: String(score),
-        label: t('statsRatingBar', { score, count }),
-        short: String(score),
-        count,
-      })) as Column[],
-      rated,
-      average: rated ? scores.reduce((sum, r) => sum + r.score * r.count, 0) / rated : 0,
-      studios: ranked(
-        data.options.studio,
-        data.studio_counts,
-        value => () => onCollection(undefined, { studio: value }),
-      ),
-      tags: ranked(
-        data.options.tag,
-        data.tag_counts,
-        value => () => onCollection(undefined, { tags: [value] }),
-      ),
-      languages: ranked(
-        data.options.language,
-        data.language_counts,
-        value => () => onCollection(undefined, { language: value }),
-        languageName,
-      ),
-    };
-  }, [data, t, onCollection, languageName]);
-
-  if (page.error && !data)
-    return (
-      <Notice
-        tone="danger"
-        action={
-          <Button size="s" onClick={page.reload}>
-            {t('retry')}
-          </Button>
-        }
-      >
-        {coreText(t, page.error)}
-      </Notice>
-    );
-  if (!view || !data) return <Skeleton className="skeleton-panel stats-loading" count={4} />;
-  if (!total)
+    >
+      {coreText(t, error)}
+    </Notice>
+  );
+  if (!data) return failed || <Skeleton className="skeleton-panel stats-loading" count={4} />;
+  if (!data.total)
     return (
       <EmptyState icon={<ChartColumn size={28} />} title={t('statsEmptyTitle')}>
         {t('statsEmpty')}
       </EmptyState>
     );
-  const available = data.availability_counts?.available || 0,
-    completed = data.status_counts.completed || 0,
-    favorites = data.favorite_count || 0;
   return (
-    <div className="stats">
-      <ul className="stats-figures">
-        <Figure label={t('statsWorks')} value={total} note={t('statsAllWorks')} open={() => onCollection()} />
-        <Figure
-          label={t('statsReady')}
-          value={available}
-          note={t('statsShare', { pct: pct(available) })}
-          open={() => onCollection(undefined, { availability: 'available' })}
-        />
-        <Figure
-          label={t('completed')}
-          value={completed}
-          note={t('statsShare', { pct: pct(completed) })}
-          open={() => onCollection('completed')}
-        />
-        <Figure
-          label={t('favorite')}
-          value={favorites}
-          note={t('statsShare', { pct: pct(favorites) })}
-          open={() => onCollection('favorite')}
-        />
-        <Figure
-          label={t('statsAverage')}
-          value={view.rated ? view.average.toFixed(1) : '—'}
-          note={view.rated ? t('statsRated', { count: view.rated }) : t('statsUnrated')}
-        />
-      </ul>
+    <>
+      {failed}
+      <StatsBoard {...actions} data={data} shown={shown} waiting={waiting} view={view} change={change} />
+    </>
+  );
+}
 
-      <Section id="stats-status" title={t('statsStatus')}>
-        <div className="stats-split" aria-hidden="true">
-          {view.statuses
-            .filter(row => row.count)
-            .map(row => (
-              <span key={row.key} data-status={row.key} style={{ flexGrow: row.count }} />
-            ))}
-        </div>
-        <ul className="stats-legend">
-          {view.statuses.map(row => (
-            <li key={row.key}>
-              <button type="button" onClick={() => onCollection(row.key)}>
-                <StatusLabel status={row.key} />
-                <strong>{row.count}</strong>
-                <small>{pct(row.count)}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Section>
+const ENTRANCE = 900,
+  CHANGE = 480;
+export function StatsBoard({
+  data,
+  shown,
+  waiting,
+  view,
+  change,
+  onCollection,
+  ...actions
+}: Actions & Pick<Board, 'view' | 'change'> & { data: Statistics; shown: string; waiting: boolean }) {
+  const { t } = useTranslation();
+  // Coming back from a work finds the page as it was left, so nothing grows a second time.
+  const [entering, setEntering] = useState(
+    () => !calm() && document.documentElement.dataset?.passage !== 'close',
+  );
+  useEffect(() => {
+    const timer = setTimeout(() => setEntering(false), ENTRANCE);
+    return () => clearTimeout(timer);
+  }, []);
+  // What the person chose moves to its new place; data that is merely read again just changes.
+  const showing = [shown, view.measure, view.stacked, view.site, view.board, view.sort, view.all].join('|');
+  const [moved, setMoved] = useState({ showing, moving: false });
+  if (moved.showing !== showing) setMoved({ showing, moving: true });
+  useEffect(() => {
+    if (!moved.moving) return;
+    const timer = setTimeout(() => setMoved(old => ({ ...old, moving: false })), CHANGE);
+    return () => clearTimeout(timer);
+  }, [moved]);
+  const motion = useMemo(() => ({ entering, moving: moved.moving }), [entering, moved.moving]);
 
-      <div className="stats-wide">
-        {view.years.length > 0 && (
-          <Section id="stats-years" title={t('statsYears')}>
-            <Columns columns={view.years} every={view.years.length > 14 ? 5 : 1} />
-          </Section>
-        )}
-        <Section id="stats-ratings" title={t('statsRatings')}>
-          {view.rated ? (
-            <Columns columns={view.ratings} every={1} />
-          ) : (
-            <p className="hint">{t('statsNoRatings')}</p>
-          )}
-        </Section>
-      </div>
-
-      <div className="stats-ranks">
-        <Section id="stats-studios" title={t('statsStudios')}>
-          <Bars rows={view.studios} numbered />
-        </Section>
-        <Section id="stats-tags" title={t('statsTags')}>
-          <Bars rows={view.tags} numbered />
-        </Section>
-        <div className="stats-stack">
-          <Section id="stats-availability" title={t('statsAvailability')} hint={t('statsAvailabilityHint')}>
-            <Bars rows={view.availability} of={total} />
-          </Section>
-          <Section id="stats-languages" title={t('statsLanguages')} hint={t('statsLanguagesHint')}>
-            {view.languages.length ? (
-              <Bars rows={view.languages} of={total} />
+  const countsOnly = !data.sites;
+  const { scope } = view;
+  const pick = useCallback(
+    (choice: Choice) => {
+      if (!countsOnly) return change({ scope: toggle(scope, choice) });
+      const { status, filters } = asFilters([choice]);
+      onCollection(status, filters);
+    },
+    [countsOnly, scope, change, onCollection],
+  );
+  const board: Board = { ...actions, view, change, pick, countsOnly };
+  if (countsOnly && view.measure === 'bytes') board.view = { ...view, measure: 'count' };
+  return (
+    <BoardContext.Provider value={board}>
+      <Moving.Provider value={motion}>
+        <div className="stats" data-moving={moved.moving || undefined}>
+          <ScopeBar
+            found={data.found.count}
+            onOpen={() => {
+              const { status, filters } = asFilters(scope);
+              onCollection(status, filters);
+            }}
+          />
+          <div className="stats-body" data-waiting={waiting || undefined} aria-busy={waiting || undefined}>
+            <Figures data={data} />
+            {!data.found.count ? (
+              <EmptyState compact title={t('statsNothingFound')} />
             ) : (
-              <p className="hint">{t('statsNoLanguages')}</p>
+              <>
+                <Statuses data={data} />
+                <Timeline data={data} />
+                <Scores data={data} />
+                {data.taste && <Likes taste={data.taste} />}
+                {data.taste && <Kinks taste={data.taste} />}
+                <Rankings data={data} />
+                <div className="stats-last">
+                  <Records data={data} />
+                  <Files data={data} />
+                </div>
+              </>
             )}
-          </Section>
+          </div>
         </div>
-      </div>
+      </Moving.Provider>
+    </BoardContext.Provider>
+  );
+}
+
+/** What the page is about right now. It stays in reach while scrolling, since any chart further down can change it. */
+function ScopeBar({ found, onOpen }: { found: number; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const { view, change, countsOnly } = useBoard();
+  const { scope } = view;
+  const box = useRef<HTMLDivElement>(null);
+  const remove = (choice: Choice) => {
+    change({ scope: toggle(scope, choice) });
+    // The button that had the focus is about to go.
+    box.current?.querySelector<HTMLElement>('.btn')?.focus({ preventScroll: true });
+  };
+  return (
+    <div ref={box} className="stats-scope">
+      {scope.length ? (
+        <ul>
+          {scope.map(choice => {
+            const label = choice.facet === 'status' ? t(choice.value) : choice.label;
+            return (
+              <li key={choice.facet}>
+                <button type="button" aria-label={t('removeFocus', { label })} onClick={() => remove(choice)}>
+                  <small>{t('statsFacet_' + choice.facet)}</small>
+                  <span>{label}</span>
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+          {scope.length > 1 && (
+            <li>
+              <Button variant="link" size="s" onClick={() => change({ scope: [] })}>
+                {t('clearFilters')}
+              </Button>
+            </li>
+          )}
+        </ul>
+      ) : (
+        <p className="hint">{t(countsOnly ? 'statsHintOpen' : 'statsHint')}</p>
+      )}
+      {!countsOnly && (
+        <Segmented<Measure>
+          label={t('statsMeasure')}
+          value={view.measure}
+          options={[
+            { value: 'count', label: t('statsWorks') },
+            { value: 'bytes', label: t('statsSize') },
+          ]}
+          onChange={measure => change({ measure })}
+        />
+      )}
+      <Button variant="primary" onClick={onOpen} disabled={!found}>
+        <span aria-live="polite">{t('statsOpen', { count: found })}</span>
+        <ArrowRight size={16} aria-hidden="true" />
+      </Button>
     </div>
   );
 }
 
-function Figure({
-  label,
-  value,
-  note,
-  open,
-}: {
-  label: string;
-  value: number | string;
-  note: string;
-  open?: () => void;
-}) {
-  const { i18n } = useTranslation();
-  const body = (
-    <>
-      <span>{label}</span>
-      <strong>{typeof value === 'number' ? value.toLocaleString(i18n.language) : value}</strong>
-      <small>{note}</small>
-    </>
-  );
+function Figures({ data }: { data: Statistics }) {
+  const { t } = useTranslation();
+  const { countsOnly, pick, chosen, number, percent, score, hours, view } = useBoard();
+  const { found, sites } = data;
+  const state = chosen('status');
+  const theirs = sites?.[view.site];
+  const [favorites] = data.favorites;
+  // These two choose a status, so like the bar of statuses they count as if none were chosen.
+  const [completed] = data.statuses.completed || [0];
+  const open = Object.values(data.statuses).reduce((sum, [count]) => sum + count, 0);
+  const share = open ? completed / open : 0;
   return (
-    <li>
-      {open ? (
-        <button type="button" className="stats-figure" onClick={open}>
-          {body}
+    <ul className="stats-figures">
+      <li>
+        <div className="stats-figure">
+          <span>{t('statsWorks')}</span>
+          <strong>
+            <Ticker value={found.count} format={number} />
+          </strong>
+          <small>
+            {found.count === data.total
+              ? t('statsWhole')
+              : t('statsPart', { pct: percent(found.count, data.total) })}
+          </small>
+        </div>
+      </li>
+      <li>
+        <button
+          type="button"
+          className="stats-figure"
+          aria-pressed={countsOnly ? undefined : state === 'completed'}
+          onClick={() => pick({ facet: 'status', value: 'completed', label: t('completed') })}
+        >
+          <span>{t('completed')}</span>
+          <strong>
+            <Ticker value={completed} format={number} />
+            <svg className="stats-ring" viewBox="0 0 36 36" aria-hidden="true">
+              <circle cx="18" cy="18" r="15" />
+              <circle
+                cx="18"
+                cy="18"
+                r="15"
+                pathLength="1"
+                strokeDasharray="1"
+                style={{ '--share': share } as CSSProperties}
+              />
+            </svg>
+          </strong>
+          <small>{t(state ? 'statsShareAny' : 'statsShare', { pct: percent(completed, open) })}</small>
         </button>
-      ) : (
-        <div className="stats-figure">{body}</div>
-      )}
-    </li>
-  );
-}
-
-function Section({
-  id,
-  title,
-  hint,
-  children,
-}: {
-  id: string;
-  title: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="stats-section" aria-labelledby={id}>
-      <h2 id={id} title={hint}>
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
-/** A histogram: every bar carries its value, and the axis names as many steps as fit. */
-function Columns({ columns, every }: { columns: Column[]; every: number }) {
-  const top = Math.max(1, ...columns.map(column => column.count));
-  return (
-    <ol className="stats-columns" data-many={columns.length > 24 || undefined}>
-      {columns.map((column, index) => {
-        const named = every === 1 || Number(column.short) % every === 0;
-        const body = (
-          <>
-            <span className="stats-value" aria-hidden="true">
-              {column.count || ''}
-            </span>
-            <span
-              className="stats-column-bar"
-              data-empty={!column.count || undefined}
-              style={{ '--share': column.count / top } as CSSProperties}
-            />
-            <span
-              className="stats-tick"
-              data-named={named || undefined}
-              data-end={index === 0 || index === columns.length - 1 || undefined}
-              aria-hidden="true"
-            >
-              {column.short}
-            </span>
-          </>
-        );
-        return (
-          <li key={column.key}>
-            {column.open ? (
-              <button type="button" title={column.label} aria-label={column.label} onClick={column.open}>
-                {body}
-              </button>
-            ) : (
-              <span className="stats-column" title={column.label}>
-                <span className="visually-hidden">{column.label}</span>
-                {body}
-              </span>
-            )}
+      </li>
+      {!countsOnly && (
+        <>
+          <li>
+            <div className="stats-figure" title={t('statsTimeHint')}>
+              <span>{t('statsTime')}</span>
+              <strong>{found.minutes ? <Ticker value={found.minutes} format={hours} /> : '—'}</strong>
+              <small>
+                {found.minutes ? t('statsPlayed', { time: hours(found.played) }) : t('statsNoTime')}
+              </small>
+            </div>
           </li>
-        );
-      })}
-    </ol>
+          <li>
+            <div className="stats-figure">
+              <span>{t('statsSize')}</span>
+              <strong>
+                <Ticker value={found.bytes} format={bytes} />
+              </strong>
+              <small>{t('statsEach', { size: bytes(found.count ? found.bytes / found.count : 0) })}</small>
+            </div>
+          </li>
+        </>
+      )}
+      <li>
+        <div className="stats-figure">
+          <span>{t('statsAverage')}</span>
+          <strong>{found.average ? <Ticker value={found.average} format={score} /> : '—'}</strong>
+          <small>
+            {found.rated ? t('statsRated', { count: found.rated }) : t('statsUnrated')}
+            {theirs?.average
+              ? ` · ${view.site === 'vndb' ? 'VNDB' : 'Bangumi'} ${score(theirs.average)}`
+              : ''}
+          </small>
+        </div>
+      </li>
+      <li>
+        <button
+          type="button"
+          className="stats-figure"
+          aria-pressed={countsOnly ? undefined : state === 'favorite'}
+          onClick={() => pick({ facet: 'status', value: 'favorite', label: t('favorite') })}
+        >
+          <span>{t('favorite')}</span>
+          <strong>
+            <Ticker value={favorites} format={number} />
+          </strong>
+          <small>{t(state ? 'statsShareAny' : 'statsShare', { pct: percent(favorites, open) })}</small>
+        </button>
+      </li>
+    </ul>
   );
 }
 
-const FIRST = 10,
-  MOST = 40;
-function Bars({ rows, of, numbered }: { rows: Row[]; of?: number; numbered?: boolean }) {
-  const { t, i18n } = useTranslation();
-  const [all, setAll] = useState(false);
-  const top = of || rows[0]?.count || 1,
-    shown = rows.slice(0, all ? MOST : FIRST);
+function Statuses({ data }: { data: Statistics }) {
+  const { t } = useTranslation();
+  const { amount, show, percent, chosen, pick, countsOnly } = useBoard();
+  const state = chosen('status');
+  const whole = STATUSES.reduce((sum, status) => sum + amount(data.statuses[status]), 0);
   return (
-    <>
-      <ol className="stats-bars" data-numbered={numbered || undefined}>
-        {shown.map((row, index) => (
-          <li key={row.key}>
-            <button type="button" onClick={row.open}>
-              {numbered && <span className="stats-rank">{index + 1}</span>}
-              <span className="stats-label" title={row.label}>
-                {row.label}
-              </span>
-              <span className="stats-meter" aria-hidden="true">
-                <span style={{ width: Math.min(100, (row.count / top) * 100) + '%' }} />
-              </span>
-              <span className="stats-count">{row.count.toLocaleString(i18n.language)}</span>
+    <Section id="stats-status" title={t('statsStatus')}>
+      <div
+        className="stats-split"
+        data-picked={state && state !== 'favorite' ? '' : undefined}
+        aria-hidden="true"
+      >
+        {STACK.map(status => (
+          <span
+            key={status}
+            data-status={status}
+            data-chosen={state === status || undefined}
+            data-empty={!amount(data.statuses[status]) || undefined}
+            style={{ flexGrow: whole ? amount(data.statuses[status]) / whole : 0 }}
+          />
+        ))}
+      </div>
+      <ul className="stats-legend">
+        {STATUSES.map(status => (
+          <li key={status}>
+            <button
+              type="button"
+              aria-pressed={countsOnly ? undefined : state === status}
+              onClick={() => pick({ facet: 'status', value: status, label: t(status) })}
+            >
+              <StatusLabel status={status} />
+              <strong>{show(amount(data.statuses[status]))}</strong>
+              <small>{percent(amount(data.statuses[status]), whole)}</small>
             </button>
           </li>
         ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** Which files are there. Several states can be true of one work, so these are no parts of a whole. */
+function Files({ data }: { data: Statistics }) {
+  const { t } = useTranslation();
+  const { amount, show, chosen, pick, countsOnly } = useBoard();
+  const state = chosen('availability');
+  const rows = AVAILABILITY.filter(key => data.availability[key]?.[0]);
+  const top = Math.max(1, ...rows.map(key => amount(data.availability[key])));
+  return (
+    <Section id="stats-availability" title={t('statsAvailability')} hint={t('statsAvailabilityHint')}>
+      <ol className="stats-bars">
+        {rows.map((key, at) => {
+          const value = amount(data.availability[key]),
+            label = t('availability_' + key);
+          return (
+            <li key={key} style={{ '--at': at } as CSSProperties}>
+              <button
+                type="button"
+                aria-pressed={countsOnly ? undefined : state === key}
+                onClick={() => pick({ facet: 'availability', value: key, label })}
+              >
+                <span className="stats-label">{label}</span>
+                <span className="stats-meter" aria-hidden="true">
+                  <span style={{ '--share': value / top } as CSSProperties} />
+                </span>
+                <span className="stats-count">{show(value)}</span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
-      {rows.length > FIRST && (
-        <Button variant="link" size="s" className="stats-more" onClick={() => setAll(!all)}>
-          {all ? t('statsFewer') : t('statsMore', { count: Math.min(rows.length, MOST) })}
-        </Button>
-      )}
-    </>
+    </Section>
+  );
+}
+
+function Records({ data }: { data: Statistics }) {
+  const { t } = useTranslation();
+  const { titleMode, safe, onWork, score } = useBoard();
+  // A single work would hold every one of them.
+  if (!data.records?.length || data.found.count < 2) return null;
+  return (
+    <Section id="stats-records" title={t('statsRecords')}>
+      <ul className="stats-records">
+        {data.records.map(({ kind, work, bytes: size }) => {
+          const title = titleFor(work, titleMode);
+          const fact =
+            kind === 'best'
+              ? '★ ' + score((work.personal_rating || 0) / 10)
+              : kind === 'largest'
+                ? bytes(size)
+                : work.released;
+          return (
+            <li key={kind}>
+              <button type="button" onClick={() => onWork(work)}>
+                <Cover id={work.id} title={title} studio={work.developer} source={work.cover} hidden={safe} />
+                <span>
+                  <small>{t('statsRecord_' + kind)}</small>
+                  <strong lang={titleLang(title)}>{title}</strong>
+                  <span>{fact}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
   );
 }

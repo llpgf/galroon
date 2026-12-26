@@ -3,6 +3,7 @@ import type { DemoCore } from './demo/core.ts';
 import { answer, FAVOURITES as COMPARED, SETTINGS_ROUTES, SYNCED } from './settings-screens.ts';
 import { WORK_SCREENS } from './screens.work.ts';
 import { ACTIVITY_SCREENS } from './activity.screens.ts';
+import { STATS_SCREENS } from './stats.screens.ts';
 import { favour, FAVOURITES, noFavouriteWorks } from './stage.ts';
 
 export type Screen = {
@@ -215,7 +216,6 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
       await page.waitForTimeout(1500);
     },
   ],
-  ['stats', visit('#/stats'), true],
   ['organize', organize('unmatched', inboxItem('硝子の街'))],
   ['organize-choose', organize('unmatched', inboxItem('クラウンメイデン DL'))],
   [
@@ -260,7 +260,6 @@ const LIGHT = [
     'settings-favourites-review',
     'list',
     'list-rules',
-    'stats',
     'organize',
     'settings',
     'settings-sync-review',
@@ -282,7 +281,6 @@ const LIGHT = [
     'settings-favourites-review',
     'list',
     'list-rules',
-    'stats',
     'settings',
     'settings-devices',
     'settings-sync-review',
@@ -301,7 +299,6 @@ const LIGHT = [
     'work',
     'list-smart',
     'list-rules',
-    'stats',
     'tags',
     'organize',
     'settings',
@@ -329,4 +326,5 @@ export const SCREENS: Screen[] = [
   ...shots('en', { ...DARK, language: 'en', width: 1280, height: 800 }, ENGLISH),
   ...WORK_SCREENS,
   ...ACTIVITY_SCREENS,
+  ...STATS_SCREENS,
 ];

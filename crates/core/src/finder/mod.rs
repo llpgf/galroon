@@ -145,6 +145,45 @@ pub(crate) fn works(a: &App, query: &str) -> Result<BTreeSet<String>, ApiError> 
     Ok(found.works.iter().map(|w| all.works[w.at].id.to_string()).collect())
 }
 
+/// Who had which part in which works of the collection, for the statistics.
+pub(crate) struct Credits {
+    pub crafts: Vec<(&'static str, Vec<Person>)>,
+    /// Names are still being read, so there will be more in a moment.
+    pub pending: bool,
+}
+pub(crate) struct Person {
+    pub id: std::sync::Arc<str>,
+    pub name: std::sync::Arc<str>,
+    pub original: Option<std::sync::Arc<str>>,
+    /// Identities of works, each once.
+    pub works: Vec<std::sync::Arc<str>>,
+}
+const CRAFTS: [(&str, &[&str]); 4] = [
+    ("voice", &["voice"]),
+    ("scenario", &["scenario"]),
+    ("art", &["art", "chardesign"]),
+    ("music", &["music", "songs"]),
+];
+pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
+    let all = a.finder.snapshot(a)?;
+    let crafts = CRAFTS.map(|(craft, roles)| {
+        let people = all.entities.iter().filter(|entity| entity.kind == Kind::Person).filter_map(|entity| {
+            let credits = entity.credits.iter().filter(|c| roles.iter().any(|role| c.roles.contains(*role)));
+            let mut at = credits.filter_map(|c| all.by_vndb.get(&c.vndb)).flatten().collect::<Vec<_>>();
+            at.sort_unstable();
+            at.dedup();
+            (!at.is_empty()).then(|| Person {
+                id: entity.id.clone(),
+                name: entity.name.clone(),
+                original: entity.original.clone(),
+                works: at.into_iter().map(|at| all.works[*at].id.clone()).collect(),
+            })
+        });
+        (craft, people.collect())
+    });
+    Ok(Credits { crafts: crafts.into(), pending: all.pending })
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {

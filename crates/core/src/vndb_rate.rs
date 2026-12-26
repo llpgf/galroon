@@ -31,6 +31,8 @@ struct Budget {
     sent: VecDeque<Instant>,
     /// Requests of people that wait for their turn.
     people: usize,
+    /// When someone last took a turn that does not step aside for others.
+    wanted: Option<Instant>,
 }
 struct Gate {
     budget: Mutex<Budget>,
@@ -49,7 +51,7 @@ impl Gate {
 }
 impl Budget {
     const fn new() -> Self {
-        Self { sent: VecDeque::new(), people: 0 }
+        Self { sent: VecDeque::new(), people: 0, wanted: None }
     }
     /// Take a turn, or say when to ask again.
     fn take(&mut self, now: Instant, spacing: Duration, person: bool) -> Result<(), Instant> {
@@ -85,6 +87,11 @@ impl Drop for Waiting<'_> {
     }
 }
 async fn acquire(gate: &Gate, spacing: Duration) -> Instant {
+    let turn = queue(gate, spacing).await;
+    gate.budget().wanted = Some(turn);
+    turn
+}
+async fn queue(gate: &Gate, spacing: Duration) -> Instant {
     let person = asked_for();
     let _waiting = person.then(|| Waiting::new(gate));
     let _queued = if person { None } else { Some(gate.background.lock().await) };
@@ -101,6 +108,24 @@ pub(crate) async fn wait(spacing: Duration) {
     // Provider fixtures explicitly use zero spacing; they do not consume the live budget.
     if !spacing.is_zero() {
         acquire(&GATE, spacing).await;
+    }
+}
+/// For work that nobody misses for a while: it lets others go first as long as they keep asking, but not forever.
+async fn aside(gate: &Gate, spacing: Duration) -> Instant {
+    let patience = Instant::now() + spacing * 5;
+    loop {
+        let now = Instant::now();
+        let wanted = gate.budget().wanted;
+        if now >= patience || wanted.is_none_or(|at| now.duration_since(at) >= spacing * 3) {
+            break;
+        }
+        tokio::time::sleep(spacing / 4).await;
+    }
+    queue(gate, spacing).await
+}
+pub(crate) async fn wait_aside(spacing: Duration) {
+    if !spacing.is_zero() {
+        aside(&GATE, spacing).await;
     }
 }
 #[cfg(test)]
@@ -159,6 +184,33 @@ mod tests {
         download.abort();
         let served = served.load(Ordering::SeqCst);
         assert!(served <= 32, "the download went {served} times in 30 turns");
+    }
+    #[tokio::test(start_paused = true)]
+    async fn what_nobody_misses_lets_others_go_first_but_gets_its_turn() {
+        let gate = Arc::new(Gate::new());
+        // Alone it goes as fast as any other.
+        let start = Instant::now();
+        for _ in 0..3 {
+            aside(&gate, SPACING).await;
+        }
+        assert_eq!(start.elapsed(), SPACING * 2);
+        let theirs = gate.clone();
+        let busy = tokio::spawn(async move {
+            let start = Instant::now();
+            for _ in 0..30 {
+                acquire(&theirs, SPACING).await;
+                tokio::time::sleep(SPACING / 8).await;
+            }
+            start.elapsed()
+        });
+        tokio::time::sleep(SPACING / 2).await;
+        let mut turns = 0;
+        while !busy.is_finished() {
+            aside(&gate, SPACING).await;
+            turns += 1;
+        }
+        assert!((4..=8).contains(&turns), "{turns} turns");
+        assert!(busy.await.unwrap() <= SPACING * 38);
     }
     #[tokio::test(start_paused = true)]
     async fn a_page_someone_waits_for_goes_ahead_of_a_long_download() {

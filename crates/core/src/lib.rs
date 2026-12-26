@@ -108,6 +108,7 @@ pub mod updates;
 #[cfg(test)]
 mod upgrade_tests;
 mod vndb_rate;
+mod vndb_scores;
 pub mod vndb_sync;
 pub mod watching;
 pub mod web_projection;
@@ -425,6 +426,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/works/lookup", get(work_catalog::lookup))
         .route("/api/works/{id}/assets", get(work_catalog::assets))
         .route("/api/collection", get(collection_catalog::get))
+        .route("/api/statistics", get(collection_catalog::statistics::get))
         .route("/api/search", get(finder::get))
         .route("/api/search/online", get(finder::online::get))
         .route("/api/collection/selection", post(collection_catalog::selection))

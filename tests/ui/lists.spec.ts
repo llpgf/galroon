@@ -1,6 +1,6 @@
 // Lists, statistics and tags as people use them, against a real Core.
 import { expect, test, type Page } from '@playwright/test';
-import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+import { ORIGIN, connect, favour, setStage, type Stage } from './stage.ts';
 
 let stage: Stage, page: Page, errors: string[];
 test.beforeAll(async ({ browser }) => {
@@ -150,14 +150,100 @@ test('adds a work to the list used last, or to one made on the way', async () =>
   await expect(sheet().locator('.pick-row').first()).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('opens the collection filtered from a statistic', async () => {
+const year = (name: string) =>
+  page.locator('.stats-columns').getByRole('button', { name: new RegExp(`^${name}:`) });
+const showWorks = () => page.locator('.stats-scope').getByRole('button', { name: /^Show \d+ works?$/ });
+test('narrows the statistics by what is clicked, and opens those works', async () => {
   await go('#/stats');
+  await year('2018').click();
+  await expect(showWorks()).toHaveText('Show 3 works');
+  await expect(year('2018')).toHaveAttribute('aria-pressed', 'true');
+  // The chart that was clicked still shows every year; the others follow it.
+  await expect(year('2017')).toHaveAccessibleName('2017: 2 works');
   await page
-    .locator('.stats-columns')
-    .getByRole('button', { name: /^2018:/ })
+    .locator('.stats-legend')
+    .getByRole('button', { name: /^Want to play/ })
     .click();
+  await expect(showWorks()).toHaveText('Show 2 works');
+  await expect(page.locator('.stats-columns')).toContainText('2017: 0 works');
+  await showWorks().click();
   await expect(page).toHaveURL(/#\/library$/);
   await expect(page.locator('.filter-chips')).toContainText('2018');
+  await expect(page.locator('.work-grid .work-card')).toHaveCount(2);
+  // The way back finds the page as it was left.
+  await page.goBack();
+  await expect(showWorks()).toHaveText('Show 2 works');
+  await page.getByRole('button', { name: 'Remove 2018 filter' }).click();
+  await expect(showWorks()).toHaveText('Show 9 works');
+  await page
+    .locator('.stats-legend')
+    .getByRole('button', { name: /^Want to play/ })
+    .click();
+  await expect(showWorks()).toHaveText('Show 39 works');
+});
+
+test('compares ratings with VNDB and Bangumi, and opens the works', async () => {
+  await go('#/stats');
+  const ratings = page.locator('.stats-section', { has: page.locator('#stats-ratings') });
+  await expect(ratings).toContainText('36 of 39 works are on VNDB, 36 with a score.', { timeout: 20_000 });
+  const gem = ratings.locator('.stats-gem').first();
+  await expect(gem.getByRole('link')).toHaveAttribute('href', /^https:\/\/vndb\.org\/v\d+$/);
+  await ratings.getByRole('radio', { name: 'Bangumi' }).click();
+  await expect(ratings).toContainText('29 of 39 works are on Bangumi, 29 with a score.');
+  await expect(gem.getByRole('link')).toHaveAttribute('href', /^https:\/\/bgm\.tv\/subject\/\d+$/);
+  const gap = ratings.locator('.stats-gaps li button').first();
+  const title = await gap.locator('span').innerText();
+  await gap.click();
+  await expect(page.locator('.work-info h1')).toHaveText(title);
+  await page.goBack();
+  await expect(ratings.getByRole('radio', { name: 'Bangumi' })).toBeChecked();
+});
+
+test('ranks studios and people in the order that is asked for', async () => {
+  await go('#/stats');
+  const rows = page.locator('.stats-table tbody tr');
+  await page.locator('.stats-table').getByRole('button', { name: 'Size' }).click();
+  await expect(page.locator('.stats-table th[aria-sort]')).toHaveText('Size');
+  const sizes = await rows.locator('[data-column="bytes"]').allInnerTexts();
+  const numbers = sizes.map(size => parseFloat(size));
+  expect(numbers).toEqual([...numbers].sort((a, b) => b - a));
+  await page.locator('.stats-tabs').getByRole('button', { name: 'Voice' }).click();
+  await expect(rows.first()).toBeVisible({ timeout: 20_000 });
+  const name = await rows.first().locator('.stats-name').innerText();
+  await rows.first().getByRole('button').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('h1:visible').first()).toContainText(name);
+});
+
+test('tells what the favourites have in common, and filters by it', async () => {
+  await favour(stage.core);
+  await go('#/stats');
+  const likes = page.locator('.stats-section', { has: page.locator('#stats-likes') });
+  await expect(likes.locator('.stats-voices li')).toHaveCount(3, { timeout: 20_000 });
+  const theme = likes.locator('.stats-shares').first().getByRole('button').first();
+  await expect(theme).toHaveAccessibleName(/\d+% of your favourites, \d+% of all$/);
+  const name = await theme.locator('.stats-label').innerText();
+  await theme.click();
+  await expect(page.getByRole('button', { name: `Remove ${name} filter` })).toBeVisible();
+  await expect(showWorks()).not.toHaveText('Show 39 works');
+  await page.getByRole('button', { name: `Remove ${name} filter` }).click();
+  const voice = likes.locator('.stats-voices button').first();
+  const who = await voice.locator('strong').innerText();
+  await voice.click();
+  await expect(page.locator('h1:visible').first()).toContainText(who);
+});
+
+test('keeps the erotic statistics closed in safe mode until they are asked for', async () => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => localStorage.setItem('galroon.safe', 'true'));
+  await go('#/stats');
+  const kinks = page.locator('.stats-section', { has: page.locator('#stats-kinks') });
+  const show = kinks.getByRole('button', { name: 'Show', exact: true });
+  await expect(show).toBeVisible({ timeout: 20_000 });
+  await expect(kinks.locator('.stats-shares, .stats-groups')).toHaveCount(0);
+  await show.click();
+  await expect(kinks.locator('.stats-shares li').first()).toBeVisible();
+  await expect(kinks.locator('.stats-groups h4').first()).toBeVisible({ timeout: 60_000 });
 });
 
 test('makes a tag, gives it works, renames and deletes it', async () => {
