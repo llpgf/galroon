@@ -36,13 +36,14 @@ jobs:
       - if: steps.core.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
       - if: steps.core.outputs.cache-hit != 'true'
-        run: cargo build --release -p galroon-core --example ui_core && mkdir -p ui-core && cp target/release/examples/ui_core ui-core/
+        run: cargo build --release -p galroon-core --example ui_core --bin galroon-core && mkdir -p ui-core && cp target/release/examples/ui_core target/release/galroon-core ui-core/
       - run: npm ci
       - run: npx vite build
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk > /dev/null
       - run: npx playwright test -c playwright.ui.config.ts --shard=${{ matrix.part }}/4
         env:
           GALROON_UI_CORE: ${{ github.workspace }}/ui-core/ui_core
+          GALROON_CORE: ${{ github.workspace }}/ui-core/galroon-core
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -37,6 +37,18 @@ pub(crate) enum OwnerCommand {
     NetworkSet {
         settings: crate::network::NetworkEdit,
     },
+    RemoteShow,
+    RemoteSet {
+        hostname: String,
+        via: crate::remote::Via,
+        port: u16,
+        enabled: Option<bool>,
+    },
+    RemoteOff,
+    SecondFactorStart,
+    SecondFactorConfirm {
+        code: String,
+    },
     Restore {
         from: String,
         #[serde(default)]
@@ -50,7 +62,7 @@ pub enum Command {
     Restore { from: PathBuf, to: PathBuf, full: bool, device_dir: Option<PathBuf> },
 }
 pub struct OwnerAction(OwnerCommand);
-const USAGE:&str="Usage: galroon-core serve --data-dir <dir> [--device-dir <dir>] [--control-dir <dir> (default <data-dir>/control)] [--loopback-port <1-65535>] | galroon-core restore --from <backup> --to <new-dir> [--full] [--device-dir <dir>] | galroon-core owner <setup|change-password|pair --name <name> [--role desktop|web]|pairing-codes [revoke <id>]|network show|network set --address <IP> [--port 14830] [--hostname <name>]... [--enable|--disable]|devices|revoke <id>|restore --from <backup> [--confirm-original-offline]|session> [--data-dir <dir> (default /data)] [--control-dir <dir> (default <data-dir>/control)]";
+const USAGE:&str="Usage: galroon-core serve --data-dir <dir> [--device-dir <dir>] [--control-dir <dir> (default <data-dir>/control)] [--loopback-port <1-65535>] | galroon-core restore --from <backup> --to <new-dir> [--full] [--device-dir <dir>] | galroon-core owner <setup|change-password|pair --name <name> [--role desktop|web]|pairing-codes [revoke <id>]|network show|network set --address <IP> [--port 14830] [--hostname <name>]... [--enable|--disable]|remote show|remote set --hostname <name> [--via tailscale|cloudflare|proxy] [--port 14840] [--enable|--disable]|remote off|second-factor start|second-factor confirm <code>|devices|revoke <id>|restore --from <backup> [--confirm-original-offline]|session> [--data-dir <dir> (default /data)] [--control-dir <dir> (default <data-dir>/control)]";
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
     let mut args = args.into_iter();
     let mode = args.next().ok_or(USAGE)?;
@@ -63,6 +75,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
     let mut role = None;
     let mut address = None;
     let mut network_port = None;
+    let mut via = None;
     let mut hostnames = Vec::new();
     let mut enabled = None;
     let mut from = None;
@@ -111,6 +124,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
             Some("--loopback-port") if mode == "serve" => Some(&mut port),
             Some("--address") if mode == "owner" => Some(&mut address),
             Some("--port") if mode == "owner" => Some(&mut network_port),
+            Some("--via") if mode == "owner" => Some(&mut via),
             Some("--name") if mode == "owner" => Some(&mut name),
             Some("--role") if mode == "owner" => Some(&mut role),
             Some("--from") if mode == "owner" || mode == "restore" => Some(&mut from),
@@ -171,11 +185,20 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
     if verb != "restore" && (from.is_some() || confirm_offline.is_some()) {
         return Err(USAGE.into());
     }
-    if !(verb == "network" && positional.get(1).is_some_and(|v| v == "set"))
-        && (address.is_some() || network_port.is_some() || !hostnames.is_empty() || enabled.is_some())
+    let sets = |what: &str| verb == what && positional.get(1).is_some_and(|v| v == "set");
+    if !sets("network") && address.is_some()
+        || !sets("remote") && via.is_some()
+        || !(sets("network") || sets("remote"))
+            && (network_port.is_some() || !hostnames.is_empty() || enabled.is_some())
     {
         return Err(USAGE.into());
     }
+    let listen_port = |default: u16| match &network_port {
+        Some(v) => {
+            v.to_str().and_then(|v| v.parse::<u16>().ok()).filter(|v| *v != 0).ok_or("Invalid network port")
+        }
+        None => Ok(default),
+    };
     let action = match (verb, positional.len()) {
         ("setup", 1) => OwnerCommand::Setup { password: String::new() },
         ("change-password", 1) => OwnerCommand::ChangePassword { password: String::new() },
@@ -206,17 +229,30 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> R<Command> {
                 .ok_or("Network set requires --address")?
                 .parse()
                 .map_err(|_| "Invalid IP address")?;
-            let port = match network_port {
-                Some(v) => v
-                    .to_str()
-                    .and_then(|v| v.parse::<u16>().ok())
-                    .filter(|v| *v != 0)
-                    .ok_or("Invalid network port")?,
-                None => 14830,
-            };
+            let port = listen_port(14830)?;
             OwnerCommand::NetworkSet {
                 settings: crate::network::NetworkEdit { address, port, hostnames, enabled },
             }
+        }
+        ("remote", 2) if positional[1] == "show" => OwnerCommand::RemoteShow,
+        ("remote", 2) if positional[1] == "off" => OwnerCommand::RemoteOff,
+        ("remote", 2) if positional[1] == "set" => {
+            let [hostname] = hostnames.as_slice() else {
+                return Err("Remote set requires one --hostname, the name in the web address".into());
+            };
+            let via = match &via {
+                Some(v) => v
+                    .to_str()
+                    .and_then(crate::remote::Via::parse)
+                    .ok_or("--via must be tailscale, cloudflare or proxy")?,
+                None => crate::remote::Via::Tailscale,
+            };
+            let port = listen_port(crate::remote::DEFAULT_PORT)?;
+            OwnerCommand::RemoteSet { hostname: hostname.clone(), via, port, enabled }
+        }
+        ("second-factor", 2) if positional[1] == "start" => OwnerCommand::SecondFactorStart,
+        ("second-factor", 3) if positional[1] == "confirm" => {
+            OwnerCommand::SecondFactorConfirm { code: positional[2].to_str().ok_or("Invalid code")?.into() }
         }
         ("restore", 1) => {
             let from = from
@@ -271,6 +307,7 @@ pub async fn run(command: Command) -> R<i32> {
         }
         Command::Owner { control_dir, action, .. } => {
             let is_restore = matches!(action.0, OwnerCommand::Restore { .. });
+            let is_new_phone = matches!(action.0, OwnerCommand::SecondFactorStart);
             let line = action_line(action, &mut std::io::stdin().lock())?;
             let value = crate::unix_core::request_with_timeout(
                 &control_dir,
@@ -278,6 +315,14 @@ pub async fn run(command: Command) -> R<i32> {
                 std::time::Duration::from_secs(if is_restore { 600 } else { 5 }),
             )
             .await?;
+            if let (true, Some(key), Some(address)) =
+                (is_new_phone, value["key"].as_str(), value["address"].as_str())
+            {
+                println!("{}", crate::second_factor::terminal_picture(address)?);
+                println!("Scan this with an authenticator app, or type the key into it: {key}");
+                println!("Then: owner second-factor confirm <the 6 digits it shows>");
+                return Ok(0);
+            }
             // Owner results (including session tokens and pairing codes) go only to stdout.
             println!("{value}");
             Ok(0)
@@ -340,6 +385,36 @@ pub(crate) async fn execute(app: &crate::App, command: OwnerCommand) -> R<Value>
                 .map(|Json(v)| v)
                 .map_err(|e| e.0)
         }
+        OwnerCommand::RemoteShow => remote_state(app),
+        OwnerCommand::RemoteSet { hostname, via, port, enabled } => {
+            let before = app.remote.settings();
+            let enabled = enabled.unwrap_or_else(|| before.is_some_and(|s| s.enabled()));
+            if enabled && !crate::second_factor::configured(&app.db.read())? {
+                return Err(crate::say::SECOND_FACTOR_NEEDED.into());
+            }
+            let settings = crate::remote::Settings::new(&hostname, port, via, enabled)?;
+            app.remote.save(&app.device_dir, settings)?;
+            remote_state(app)
+        }
+        OwnerCommand::RemoteOff => {
+            let closed = app.remote.close(&app.device_dir);
+            app.db
+                .lock()
+                .map_err(|e| e.to_string())?
+                .execute("UPDATE sessions SET revoked=1 WHERE role=?1", [crate::access::REMOTE_ROLE])
+                .map_err(|e| e.to_string())?;
+            closed?;
+            remote_state(app)
+        }
+        OwnerCommand::SecondFactorStart => {
+            let key = crate::second_factor::start(&*app.db.lock().map_err(|e| e.to_string())?)?;
+            Ok(json!({"key":key,"address":crate::second_factor::address(&key)}))
+        }
+        OwnerCommand::SecondFactorConfirm { code } => {
+            let mut c = app.db.lock().map_err(|e| e.to_string())?;
+            crate::second_factor::confirm(&mut c, &code, crate::db::now())?;
+            Ok(json!({"confirmed":true}))
+        }
         OwnerCommand::Restore { from, confirm_original_offline } => {
             let app = app.clone();
             tokio::task::spawn_blocking(move || {
@@ -367,6 +442,21 @@ pub(crate) async fn execute(app: &crate::App, command: OwnerCommand) -> R<Value>
         }
         OwnerCommand::Session => Err("Use the session control command".into()),
     }
+}
+/// Everything the owner has to look at to know whether the collection can be reached from outside.
+fn remote_state(app: &crate::App) -> R<Value> {
+    let c = app.db.read();
+    let mut value = app.remote.describe();
+    value["second_factor"] = json!(crate::second_factor::configured(&c)?);
+    value["signed_in"] = c
+        .query_row(
+            "SELECT count(*) FROM sessions WHERE role=?1 AND revoked=0 AND expires>?2",
+            rusqlite::params![crate::access::REMOTE_ROLE, crate::db::now()],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(|e| e.to_string())?
+        .into();
+    Ok(value)
 }
 
 #[cfg(test)]

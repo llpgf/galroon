@@ -171,6 +171,9 @@ messages! {
         "browser_read_only" {
             BROWSER_READ_ONLY = "This browser session is read-only",
         }
+        "at_home_only" {
+            AT_HOME_ONLY = "This can only be done at home. From outside you can read and edit the collection, but not move files or change Core.",
+        }
         "permission_mode" {
             PERMISSION_MODE = "This device's permission mode ({mode}) does not allow this change. The owner can change it in Settings > Access.",
         }
@@ -188,10 +191,19 @@ messages! {
             TOO_MANY_ATTEMPTS = "Too many attempts. Wait one minute and try again.",
             TOO_MANY_SOURCES = "Too many attempt sources. Wait one minute and try again.",
         }
+        "too_many_codes" {
+            TOO_MANY_CODES = "Too many wrong codes. Wait at least 15 minutes, or set up the phone again on the Core computer.",
+        }
     }
     Invalid {
         "sign_in_failed" {
             SIGN_IN_FAILED = "Unable to sign in",
+        }
+        "remote_sign_in_failed" {
+            REMOTE_SIGN_IN_FAILED = "The password or the code is not right. Each code works once.",
+        }
+        "second_factor_needed" {
+            SECOND_FACTOR_NEEDED = "Set up a phone for sign-in codes on the Core computer first",
         }
         "owner_not_set_up" {
             OWNER_NOT_SET_UP = "Set up the owner in the local Windows app first",

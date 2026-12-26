@@ -59,6 +59,9 @@
     "Artwork download failed",
     "Artwork download interrupted"
   ],
+  "at_home_only": [
+    "This can only be done at home. From outside you can read and edit the collection, but not move files or change Core."
+  ],
   "backup_damaged": [
     "Backup content changed or is incomplete",
     "Backup artwork changed or is incomplete",
@@ -528,6 +531,9 @@
     "Bangumi collection changed. Preview again.",
     "Bangumi collection changed during paging. Preview again."
   ],
+  "remote_sign_in_failed": [
+    "The password or the code is not right. Each code works once."
+  ],
   "resource_has_plan": [
     "Finish the existing approved plan for this resource first",
     "Finish the existing approved file plan for this resource first.",
@@ -632,6 +638,9 @@
     "Collection search is too long",
     "Edition search is too long",
     "Collection query is too long"
+  ],
+  "second_factor_needed": [
+    "Set up a phone for sign-in codes on the Core computer first"
   ],
   "select_files_first": [
     "Review and select the files before starting a transfer",
@@ -815,6 +824,9 @@
   "too_many_attempts": [
     "Too many attempts. Wait one minute and try again.",
     "Too many attempt sources. Wait one minute and try again."
+  ],
+  "too_many_codes": [
+    "Too many wrong codes. Wait at least 15 minutes, or set up the phone again on the Core computer."
   ],
   "too_many_pairing_codes": [
     "Five pairing codes are already active. Wait for one to expire."

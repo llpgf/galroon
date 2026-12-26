@@ -80,6 +80,8 @@ pub mod relation_editor;
 pub mod relation_overrides;
 pub mod relation_projection;
 pub mod release_calendar;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub mod remote;
 pub mod resource_catalog;
 pub mod resource_kinds;
 pub mod resource_members_page;
@@ -87,6 +89,7 @@ pub mod resource_page;
 pub mod roots;
 pub mod say;
 pub mod scan;
+pub mod second_factor;
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 mod secret_files;
 mod services;
@@ -151,6 +154,7 @@ pub struct App {
     pub data_root: PathBuf,
     pub device_dir: PathBuf,
     pub network: Option<network::NetworkSettings>,
+    pub remote: std::sync::Arc<remote::Remote>,
     pub process_lock: std::sync::Arc<std::fs::File>,
     pub mutation_lock: std::sync::Arc<std::sync::Mutex<()>>,
     pub login_gate: std::sync::Arc<tokio::sync::Semaphore>,
@@ -269,6 +273,7 @@ pub fn initialize_with_device(
     let device = context::device(device_dir)?;
     trial::opened(device_dir);
     let network = if trial::on() { None } else { network::NetworkSettings::load(device_dir)? };
+    let remote = if trial::on() { Default::default() } else { remote::Remote::load(device_dir) };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -301,6 +306,7 @@ pub fn initialize_with_device(
         device,
         device_dir: device_dir.to_path_buf(),
         network,
+        remote: std::sync::Arc::new(remote),
         instance_id: db::id(),
         db,
         token,
@@ -324,6 +330,8 @@ pub(crate) const APP_ORIGINS: &[&str] = &["http://tauri.localhost", "tauri://loc
 pub enum Transport {
     Loopback,
     Lan,
+    /// Through whatever the owner put in front for use outside the home. See [`remote`].
+    Remote,
 }
 pub fn router(app: App) -> Router {
     router_for(app, Transport::Loopback)
@@ -331,7 +339,7 @@ pub fn router(app: App) -> Router {
 pub fn router_for(app: App, transport: Transport) -> Router {
     let origins = match transport {
         Transport::Loopback => AllowOrigin::list(APP_ORIGINS.iter().map(|s| s.parse().unwrap())),
-        Transport::Lan => AllowOrigin::predicate(|origin, request| {
+        Transport::Lan | Transport::Remote => AllowOrigin::predicate(|origin, request| {
             request
                 .headers
                 .get(axum::http::header::HOST)
@@ -339,10 +347,16 @@ pub fn router_for(app: App, transport: Transport) -> Router {
                 .is_some_and(|host| origin.as_bytes() == format!("https://{host}").as_bytes())
         }),
     };
-    Router::new()
+    let router = Router::new()
         .route(
             "/api/health",
-            get(|| async { Json(json!({"name":"Galroon","version":env!("CARGO_PKG_VERSION")})) }),
+            // Anyone outside can ask this one, so there it does not say which version runs.
+            get(|axum::Extension(transport): axum::Extension<Transport>| async move {
+                Json(match transport {
+                    Transport::Remote => json!({"name":"Galroon"}),
+                    _ => json!({"name":"Galroon","version":env!("CARGO_PKG_VERSION")}),
+                })
+            }),
         )
         .route("/api/vndb_sync", get(vndb_sync::get))
         .route("/api/vndb_sync/connect", post(vndb_sync::connect))
@@ -407,6 +421,8 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/access/pairing-codes", get(access::pairing_codes))
         .route("/api/access/pairing-codes/{id}/revoke", post(access::revoke_pairing_code))
         .route("/api/access/network", get(access::network_show).post(access::network_set))
+        .route("/api/access/browsers", get(access::browsers))
+        .route("/api/access/browsers/{id}/revoke", post(access::revoke_browser))
         .route("/api/access/devices", get(access::devices))
         .route("/api/access/devices/{id}/revoke", post(access::revoke))
         .route("/api/access/devices/{id}/permission", post(access::permission))
@@ -583,8 +599,12 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         )
         .layer(axum::middleware::from_fn_with_state((app.clone(), transport), access::transport_host))
         .layer(panic_layer())
-        .layer(axum::middleware::from_fn(access::response_headers))
-        .with_state(app)
+        .layer(axum::middleware::from_fn(access::response_headers));
+    match transport {
+        Transport::Remote => router.layer(axum::middleware::from_fn(access::remote_headers)),
+        _ => router,
+    }
+    .with_state(app)
 }
 /// A panicking handler answers 500 instead of dropping the connection; the panic message is not sent to clients.
 fn panic_layer() -> tower_http::catch_panic::CatchPanicLayer<fn(Box<dyn std::any::Any + Send>) -> Response> {
@@ -620,6 +640,7 @@ pub async fn serve_listeners(
                     .ok_or("LAN requires enabled network.json")?;
                 Listener::Lan(listener, lan_tls::LanTls::load_or_generate(&app.device_dir, settings)?.config)
             }
+            Transport::Remote => Listener::Remote(listener),
         });
     }
     serve_tls_listeners(app, configured, shutdown).await
@@ -627,6 +648,7 @@ pub async fn serve_listeners(
 pub enum Listener {
     Loopback(tokio::net::TcpListener),
     Lan(tokio::net::TcpListener, std::sync::Arc<rustls::ServerConfig>),
+    Remote(tokio::net::TcpListener),
 }
 pub(crate) async fn configured_listeners(
     app: &App,
@@ -641,6 +663,7 @@ pub(crate) async fn configured_listeners(
             .map_err(|e| format!("Cannot bind LAN HTTPS listener {address}: {e}"))?;
         listeners.push(Listener::Lan(listener, tls.config));
     }
+    listeners.extend(app.remote.listen().await.map(Listener::Remote));
     Ok(listeners)
 }
 /// Each TLS listener negotiates before axum sees any HTTP bytes; all listeners drain together.
@@ -655,6 +678,7 @@ pub async fn serve_tls_listeners(
         let transport = match &listener {
             Listener::Loopback(_) => Transport::Loopback,
             Listener::Lan(_, _) => Transport::Lan,
+            Listener::Remote(_) => Transport::Remote,
         };
         let router =
             router_for(app.clone(), transport).into_make_service_with_connect_info::<lan_tls::PeerAddr>();
@@ -664,7 +688,9 @@ pub async fn serve_tls_listeners(
                 let _ = stopped.changed().await;
             };
             match listener {
-                Listener::Loopback(tcp) => axum::serve(tcp, router).with_graceful_shutdown(shutdown).await,
+                Listener::Loopback(tcp) | Listener::Remote(tcp) => {
+                    axum::serve(tcp, router).with_graceful_shutdown(shutdown).await
+                }
                 Listener::Lan(tcp, config) => {
                     axum::serve(lan_tls::TlsListener::new(tcp, config), router)
                         .with_graceful_shutdown(shutdown)

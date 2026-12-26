@@ -9,6 +9,7 @@ import { AboutPanel } from './AboutPanel';
 import { AppearancePanel } from './AppearancePanel';
 import { BANGUMI_SYNC, type BangumiRow } from './bangumi';
 import { AutoMatchRow } from './AutoMatchRow';
+import { BrowsersPanel } from './BrowsersPanel';
 import { ClientCachePanel } from './ClientCachePanel';
 import { CollectionPanel } from './CollectionPanel';
 import { SettingsGroup, SettingsRow } from './parts';
@@ -33,7 +34,19 @@ const TranslationPanel = lazyPanel(() => import('./TranslationPanel').then(m => 
 /** What each role may change decides which sections and rows exist at all. */
 export function SettingsPage() {
   const { t } = useTranslation();
-  const { busy, canWrite, context, identity, leave, refresh, reportError, setError, updates } = useCatalog();
+  const {
+    busy,
+    canFile,
+    canWrite,
+    context,
+    identity,
+    leave,
+    outside,
+    refresh,
+    reportError,
+    setError,
+    updates,
+  } = useCatalog();
   const { route } = useNavigation();
   const owner = identity?.can_manage_access === true;
   const sections: (SettingsSection | false | null | undefined)[] = [
@@ -53,9 +66,7 @@ export function SettingsPage() {
       id: 'collection',
       entries: [
         { row: 'name', keys: ['collectionName'] },
-        ...(canWrite
-          ? [{ row: 'offline-artwork', keys: ['offlineArtworkTitle', 'offlineArtworkHint'] }]
-          : []),
+        ...(canFile ? [{ row: 'offline-artwork', keys: ['offlineArtworkTitle', 'offlineArtworkHint'] }] : []),
         ...(owner ? [{ row: 'art-cache', keys: ['artCacheTitle', 'artCacheHint'] }] : []),
         { row: 'client-cache', keys: ['clientCacheTitle', 'clientCacheHint'] },
       ],
@@ -68,15 +79,15 @@ export function SettingsPage() {
               onChanged={refresh}
             />
           )}
-          <SettingsGroup title={t('settingsPictures')} hint={canWrite && t('offlineArtworkHint')}>
-            {canWrite && <OfflineArtworkPanel />}
+          <SettingsGroup title={t('settingsPictures')} hint={canFile && t('offlineArtworkHint')}>
+            {canFile && <OfflineArtworkPanel />}
             {owner && <ArtworkCachePanel />}
             <ClientCachePanel />
           </SettingsGroup>
         </>
       ),
     },
-    canWrite && {
+    canFile && {
       id: 'care',
       entries: [
         { row: 'auto-match', keys: ['autoMatch', 'autoMatchHint'] },
@@ -95,7 +106,7 @@ export function SettingsPage() {
         </>
       ),
     },
-    canWrite && {
+    canFile && {
       id: 'sync',
       entries: [
         { row: 'vns', keys: ['vnsTitle', 'vnsHint'] },
@@ -111,7 +122,7 @@ export function SettingsPage() {
         </>
       ),
     },
-    canWrite && {
+    canFile && {
       id: 'translation',
       entries: [{ row: 'translation', keys: ['translationTitle', 'translationHint', 'translationService'] }],
       content: <TranslationPanel onChanged={refresh} />,
@@ -126,7 +137,12 @@ export function SettingsPage() {
         : [],
       content: (
         <>
-          {owner ? <AccessPanel /> : <p className="hint">{t('settingsAccessManaged')}</p>}
+          {owner ? (
+            <AccessPanel />
+          ) : (
+            <p className="hint">{t(outside ? 'settingsOutside' : 'settingsAccessManaged')}</p>
+          )}
+          {identity?.role === 'web_owner' && <BrowsersPanel />}
           {!isDesktop && (
             <SettingsGroup title={t('thisBrowser')}>
               <SettingsRow title={t('signOut')} hint={t('signOutHint')}>
@@ -149,12 +165,12 @@ export function SettingsPage() {
       id: 'core',
       entries: [
         { row: 'core', keys: ['coreComputer', 'connectionDetails', 'savedCores'] },
-        ...(canWrite ? [{ row: 'device-name', keys: ['coreName', 'coreNameHint'] }] : []),
+        ...(canFile ? [{ row: 'device-name', keys: ['coreName', 'coreNameHint'] }] : []),
         ...(isDesktop && owner ? [{ row: 'stop', keys: ['backgroundCore', 'stopCore'] }] : []),
       ],
       content: <CorePanel />,
     },
-    canWrite && {
+    canFile && {
       id: 'backup',
       entries: [
         { row: 'backup', keys: ['backupScheduleTitle', 'recentBackups', 'exportBackup'] },
@@ -178,7 +194,7 @@ export function SettingsPage() {
       ],
       content: (
         <>
-          <AboutPanel updates={updates} core={context?.core} canWrite={canWrite} />
+          <AboutPanel updates={updates} core={context?.core} canWrite={canFile} />
           {(!isDesktop || owner) && (
             <SettingsGroup title={t('settingsHelp')}>
               <DiagnosticsPanel core={isDesktop} />

@@ -51,7 +51,7 @@ export function OrganizePanel({
   onMatch: (r: Resource) => void;
   onReferences: (r: Resource) => void;
   onGroup: (r: Resource) => void;
-  onPreview: (r: Resource) => void;
+  onPreview?: (r: Resource) => void;
   onKinds: () => void;
 }) {
   const { t } = useTranslation(),
@@ -224,13 +224,15 @@ export function OrganizePanel({
                         <>
                           {r.work_id && (
                             <>
-                              <MenuItem
-                                icon={<FolderInput size={16} />}
-                                disabled={busy}
-                                onSelect={run(onPreview)}
-                              >
-                                {t('preview')}
-                              </MenuItem>
+                              {onPreview && (
+                                <MenuItem
+                                  icon={<FolderInput size={16} />}
+                                  disabled={busy}
+                                  onSelect={run(onPreview)}
+                                >
+                                  {t('preview')}
+                                </MenuItem>
+                              )}
                               <MenuItem icon={<Wand2 size={16} />} onSelect={run(onMatch)}>
                                 {t('changeWork')}
                               </MenuItem>

@@ -340,7 +340,7 @@ function OnlineRow({ words, sites, online }: { words: string; sites: Site[]; onl
  */
 function Palette({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
-  const { canWrite, reportError } = useCatalog(),
+  const { canFile, canWrite, reportError } = useCatalog(),
     { openWork, openReference, openLibrary, openProfile, go } = useNavigation(),
     { titleMode } = usePreferences();
   const files = useOpenFiles();
@@ -385,7 +385,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const typed = words.toLowerCase();
     const pages = PAGES.filter(
       view =>
-        (canWrite || !['organize', 'quarantine'].includes(view)) &&
+        (view === 'quarantine' ? canFile : canWrite || view !== 'organize') &&
         typed &&
         (t(view).toLowerCase().includes(typed) || view.startsWith(typed)),
     );
@@ -396,7 +396,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         rows: pages.map(view => ({ kind: 'page', view })),
       });
     return out;
-  }, [found, words, canWrite, history, t]);
+  }, [found, words, canFile, canWrite, history, t]);
   const here = local.reduce((sum, section) => sum + section.rows.length, 0);
   const sections = [...local];
   // Below what is here, and the results below it, so that nothing moves while the sites are asked.

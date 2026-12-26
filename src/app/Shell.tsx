@@ -53,7 +53,7 @@ const GROUPS = [
 /** Sidebar, banners and the page area. Everything inside goes quiet while the collection can't be reached. */
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { canWrite, connection, context, error, identity, jobPage, setError, summary, updates } =
+  const { canFile, canWrite, connection, context, error, identity, jobPage, setError, summary, updates } =
     useCatalog();
   const { route, go } = useNavigation(),
     { sidebarOpen, setSidebarOpen, theme, setTheme } = usePreferences();
@@ -105,7 +105,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {GROUPS.map((group, index) => (
               <div className="nav-section" key={index}>
                 {group
-                  .filter(([view]) => canWrite || !['organize', 'quarantine'].includes(view))
+                  .filter(([view]) => (view === 'quarantine' ? canFile : canWrite || view !== 'organize'))
                   .map(([view, Icon]) =>
                     item(
                       view,
@@ -157,7 +157,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
       {/* The About section shows the same update with its progress. */}
       {route.section !== 'about' && (
-        <UpdateBanner updates={updates} coreVersion={context?.core.version} canWrite={canWrite} />
+        <UpdateBanner updates={updates} coreVersion={context?.core.version} canWrite={canFile} />
       )}
     </>
   );
