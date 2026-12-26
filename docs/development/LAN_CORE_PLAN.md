@@ -296,6 +296,7 @@ galroon-pair:v1?addr=<host>:<port>&code=<12 hex>&fp=<SPKI SHA-256，base32 無�
 
 - 第 1 階段支援的方式：Core 的區網監聽器直接綁定 Tailscale 介面位址（`100.64.0.0/10`），客戶端用一般的配對字串連線。
 - **不支援** `tailscale serve` 或任何反向代理。原因是代理會把遠端請求變成 loopback 請求，等於取得 loopback 的權限（owner bearer）；而改成信任 `X-Forwarded-*` 也不安全。若之後要支援，必須另外提供「代理專用入口」，仍然套用 LAN 規則。
+- **2026-12-26 更新**：已提供代理專用入口（`Transport::Remote`，預設關閉，規則比 LAN 更嚴），`tailscale serve`、Funnel 與通道一律接到該入口，見 [REMOTE.md](../features/REMOTE.md)。上面兩點對 LAN 監聽器與 loopback 仍然成立；loopback 另外會拒絕帶有代理標頭的請求。
 
 ### 4.14 延後的項目
 
