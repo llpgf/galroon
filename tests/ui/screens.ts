@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
 import type { DemoCore } from './demo/core.ts';
-import { SETTINGS_ROUTES } from './settings-screens.ts';
+import { answer, FAVOURITES as COMPARED, SETTINGS_ROUTES, SYNCED } from './settings-screens.ts';
 import { WORK_SCREENS } from './screens.work.ts';
 import { ACTIVITY_SCREENS } from './activity.screens.ts';
-import { favour, FAVOURITES } from './stage.ts';
+import { favour, FAVOURITES, noFavouriteWorks } from './stage.ts';
 
 export type Screen = {
   name: string;
@@ -75,10 +75,19 @@ const rowMenu = (action: number) => async (page: Page) => {
   await page.waitForTimeout(1500);
   await page.locator('.finder-best[aria-busy]').waitFor({ state: 'detached' });
 };
-/** The other pictures share this Core and its favourites, so the empty answer is given in the page. */
-const favouritesEmpty = async (page: Page) => {
+/** The other pictures share this Core and its favourites, so the empty answers are given in the page. */
+const favouritesEmpty = (sync: object) => async (page: Page, core: DemoCore) => {
   await page.route(/\/api\/favourites$/, route => route.fulfill({ json: { items: [] } }));
+  await answer(page, '/bangumi/favourites', sync);
+  await noFavouriteWorks(page, core);
   await visit('#/favourites')(page);
+  await page.locator('.empty-state').waitFor();
+};
+const favouritesSynced = (sync: object) => async (page: Page, core: DemoCore) => {
+  await favour(core);
+  await answer(page, '/bangumi/favourites', sync);
+  await visit('#/favourites')(page);
+  await page.locator('.favourite-tile').first().waitFor();
 };
 const ROUTES: [string, Screen['go'], boolean?][] = [
   ['home', async () => {}, true],
@@ -117,6 +126,14 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     },
   ],
   ['palette', press('Control+k', async page => page.keyboard.type('夏'))],
+  [
+    'palette-online',
+    press('Control+k', async page => {
+      await page.keyboard.type('聖夜');
+      await page.keyboard.press('Shift+Enter');
+      await page.locator('.palette-source').first().waitFor();
+    }),
+  ],
   ['work', work('夏空のアステリズム'), true],
   ['work-bare', work('路地裏ねこ喫茶')],
   ['lists', visit('#/lists')],
@@ -184,7 +201,11 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     },
     true,
   ],
-  ['favourites-empty', favouritesEmpty],
+  ['favourites-empty', favouritesEmpty({ connected: false, enabled: false })],
+  ['favourites-import', favouritesEmpty({ connected: true, enabled: false })],
+  ['favourites-synced', favouritesSynced(SYNCED), true],
+  ['favourites-review', favouritesSynced(COMPARED)],
+  ['favourites-offer', favouritesSynced({ connected: true, enabled: false })],
   [
     'favourite-profile',
     async (page, core) => {
@@ -234,6 +255,7 @@ const LIGHT = [
     'work',
     'lists',
     'favourites',
+    'favourites-synced',
     'favourite-profile',
     'settings-favourites-review',
     'list',
@@ -253,6 +275,9 @@ const LIGHT = [
     'work',
     'lists',
     'favourites',
+    'favourites-synced',
+    'favourites-import',
+    'favourites-review',
     'favourite-profile',
     'settings-favourites-review',
     'list',
@@ -268,6 +293,8 @@ const LIGHT = [
   ],
   ENGLISH = [
     'favourites',
+    'favourites-synced',
+    'favourites-import',
     'settings-favourites',
     'settings-favourites-review',
     'home',

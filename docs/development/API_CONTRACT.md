@@ -4,6 +4,10 @@
 
 `GET /collection` and `POST /collection/selection` include the works the same search finds. A client that meets a Core without this route (404) falls back to `/collection`.
 
+`GET /api/search/online?q=&source=` (at most 200 UTF-16 units; `source` is `vndb`, the default, `bangumi` or `steam`) asks one site and returns `{source, groups, failed}`. `groups` holds `{kind, more, items}`, most likely meant first; `more` says that there is more than is listed. `work` items are `{vndb_id, title, alttitle, released, image, developers, matched, owned}`, where `matched` is the other title or alias that fits and `owned` the work in the collection as in `/works/{id}`, or null. `person`, `character` and `company` items are `{id, name, original, image, matched, works, title, alttitle}`; `id` is the one on VNDB, `works` counts those in the collection, and `title`/`alttitle` name the work a character matters most in. Bangumi and Steam results also have `page`, their address there, with `bangumi_id` or `steam_id`; `vndb_id` or `id` is null when no page on VNDB is known to be the same, and such a result opens `page`. `steam_id` is null when only a trial was found. Bangumi answers carry `limited`, true when no account is connected and adult games are missing. `failed` is null, or `{error, code?, params?}` when a part of the search failed; when all of it fails the request does, with the status of that message. Any role may ask VNDB and Steam. Bangumi is asked with the owner's account, so role `web` gets 403 `desktop_only`. A client sends this only when a person asks for it, never while they type. `/api/artwork` serves the pictures of results for 24 hours.
+
+A work has `steam_id` and `bangumi_page`, both nullable: its pages on Steam and Bangumi. `steam_id` is the app chosen for its metadata, or else the one its official releases on VNDB name; `bangumi_page` is the linked entry, or else the one its Chinese title was read from. `GET /api/vns/{id}/steam` returns `{steam_id}` for any work on VNDB, asking VNDB when that is not known or older than 30 days.
+
 ## Release update notices (2026-10-12)
 
 All three endpoints return `{current, install_kind, enabled, checking, last_checked, last_error, update_available, latest}`. `current` is the Core version; `install_kind` is `docker`, `desktop` (Windows) or `standalone`. `last_checked` is nullable Unix seconds for the last completed attempt, including failures; `last_error` is nullable text. `checking` indicates an in-flight check. `latest` is null unless a newer full release is available; otherwise it is `{version, name, url, notes, published_at}`, with nullable ISO timestamp `published_at`. Notes are plain text, capped at 20,000 characters; the URL is restricted to the project's GitHub releases pages.
@@ -194,6 +198,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/{id}/assets` | 投影 | resources 移除 root_path |
 | `/api/collection` | 原樣 | 無實體路徑欄位 |
 | `/api/search` | 原樣 | 無實體路徑欄位 |
+| `/api/search/online` | 原樣 | 無實體路徑欄位；`source=bangumi` 會用擁有者的帳號，因此回 403 |
 | `/api/issues` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/diagnostics` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/vns/{id}/relationship-decisions` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
@@ -226,6 +231,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/artwork/cache` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/artwork/offline` | 拒絕（403） | owner／desktop 管理的永久離線圖片庫與批次下載 |
 | `/api/vns/{id}/exploration` | 原樣 | 無實體路徑欄位 |
+| `/api/vns/{id}/steam` | 原樣 | 無實體路徑欄位 |
 | `/api/lists` | 原樣 | 無實體路徑欄位 |
 | `/api/lists/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/favourites` | 原樣 | 無實體路徑欄位 |

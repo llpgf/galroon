@@ -55,9 +55,9 @@ export async function setStage(browser: Browser, name: string): Promise<Stage> {
   const vndb = await new DemoVndb().start();
   const core = await DemoCore.start(state, {
     GALROON_VNDB_API: vndb.url,
-    GALROON_BANGUMI_API: vndb.bangumi,
+    GALROON_BANGUMI_API: vndb.others,
     GALROON_DLSITE_API: 'http://127.0.0.1:9',
-    GALROON_STEAM_API: 'http://127.0.0.1:9',
+    GALROON_STEAM_API: vndb.others,
   });
   return {
     core,
@@ -76,6 +76,20 @@ export const FAVOURITES = {
 };
 export async function favour(core: DemoCore, ids = Object.values(FAVOURITES).flat()) {
   for (const id of ids) await core.api(`/favourites/${id}`, { favourite: true });
+}
+
+/** Answers as if no work had a heart. Every other question about the collection goes to Core. */
+export async function noFavouriteWorks(page: Page, core: DemoCore) {
+  await page.route(/\/api\/collection\?/, async route => {
+    const { pathname, search, searchParams } = new URL(route.request().url());
+    const query = JSON.parse(searchParams.get('query') || '{}');
+    if (!query.filters?.favorites) return route.fallback();
+    const response = await route.fetch({ url: core.session.url + pathname + search });
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), items: [], next: null, filtered: 0 },
+    });
+  });
 }
 
 /** Points a page at the stage as the desktop app would, with covers served from the painted ones. */

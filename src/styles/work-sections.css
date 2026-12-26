@@ -1548,6 +1548,10 @@ fieldset.drawer-group:has(> label) {
   text-decoration-color: var(--line-hover);
   text-underline-offset: 4px;
 }
+.profile-links .site-icon {
+  margin-right: 3px;
+  vertical-align: -2px;
+}
 .profile-text {
   margin-top: 14px;
 }

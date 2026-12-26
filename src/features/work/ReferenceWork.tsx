@@ -27,6 +27,7 @@ import { relationshipChoices } from './relationshipChoices';
 import { RelationshipEditor } from './RelationshipEditor';
 import { StaffSection } from './StaffSection';
 import { useKnownWorks } from './useKnownWorks';
+import { useSteamPage } from './useSteamPage';
 import { useWorkExploration } from './useWorkExploration';
 import { TagsPanel, WorkHead } from './WorkHead';
 
@@ -75,7 +76,8 @@ export function ReferenceWork({
     active,
   );
   const known = useKnownWorks([initial.id], active),
-    owned = known.owned(initial.id);
+    owned = known.owned(initial.id),
+    steam = useSteamPage(initial.id, active);
   const vn = data?.vn;
   const titled = { title: vn?.title || initial.title, alttitle: vn?.alttitle || initial.alttitle };
   const title = names.title(titled),
@@ -101,6 +103,8 @@ export function ReferenceWork({
             developers={developers}
             released={released}
             vndbId={initial.id}
+            bangumiId={owned?.bangumi_page || initial.bangumi_id}
+            steamId={owned?.steam_id || steam}
             headingRef={heading}
             onCompany={onCompany}
             onSearch={onSearch}

@@ -116,6 +116,9 @@
     "Bangumi authorization failed. Reconnect with a valid personal token.",
     "Bangumi token is unavailable. Reconnect your account."
   ],
+  "bangumi_search_failed": [
+    "Bangumi did not answer this search. Try again later."
+  ],
   "bangumi_subject_invalid": [
     "Choose a Bangumi game subject"
   ],
@@ -683,6 +686,9 @@
   ],
   "steam_not_found": [
     "Steam has no game with this app ID"
+  ],
+  "steam_search_failed": [
+    "Steam did not answer this search. Try again later."
   ],
   "suggestion_changed": [
     "Conflict: resource or suggestion changed. Reload before confirming."

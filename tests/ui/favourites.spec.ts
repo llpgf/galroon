@@ -2,8 +2,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Work } from '../../src/core/api.ts';
 import { charactersOf, staff, VOICE_WITH_PHOTO, works } from './demo/catalog.ts';
-import { answer, BANGUMI, FAVOURITES as COMPARED } from './settings-screens.ts';
-import { FAVOURITES, favour, ORIGIN, connect, setStage, type Stage } from './stage.ts';
+import { answer, BANGUMI, FAVOURITES as COMPARED, SYNCED } from './settings-screens.ts';
+import { FAVOURITES, favour, noFavouriteWorks, ORIGIN, connect, setStage, type Stage } from './stage.ts';
 
 let stage: Stage, page: Page, errors: string[];
 test.beforeAll(async ({ browser }) => {
@@ -54,6 +54,9 @@ test('marks a character on its page and finds it among the favourites', async ()
 
 test('someone found by search opens over a favourite and closes back onto it', async () => {
   await favour(stage.core);
+  // Studios are known from the works Core has read. By itself it reads them in no particular order.
+  const made = (await stage.core.api<Work[]>('/works')).find(work => work.developer === 'Clover Garden')!;
+  await stage.core.api(`/works/${made.id}/exploration`);
   const [id] = FAVOURITES.characters;
   await page.goto(`${ORIGIN}/#/favourites/${id}`);
   await expect(heart()).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
@@ -110,6 +113,7 @@ test('opens a favourite by its address alone, and says when there is none', asyn
   await expect(page).toHaveURL(/#\/favourites$/);
   await expect(tiles()).toHaveCount(1);
   await stage.core.api('/favourites/p500', { favourite: false });
+  await noFavouriteWorks(page, stage.core);
   await page.reload();
   await expect(page.getByText('No favourites yet')).toBeVisible();
 });
@@ -173,4 +177,50 @@ test('asks before the first sync with Bangumi, and sends exactly what was shown'
     ['skip', { entity_id: 'c2001', skipped: true }],
     ['confirm', { fingerprint: 'f2' }],
   ]);
+});
+
+test('gathers the games with a heart, and a heart taken away on the page of one takes it off', async () => {
+  const hearted = async () =>
+    (await stage.core.api<Work[]>('/works')).filter(work => work.favorite).map(work => work.id);
+  const before = await hearted();
+  expect(before.length).toBeGreaterThan(1);
+  await page.goto(`${ORIGIN}/#/favourites`);
+  const games = page.getByRole('region', { name: /^Games/ });
+  await expect(games.locator('.work-card')).toHaveCount(Math.min(before.length, 12));
+  const id = (await games.locator('.work-card').first().getAttribute('data-work-id'))!;
+  await games.locator('.work-card-open').first().click();
+  await expect(page).toHaveURL(new RegExp(`#/favourites/work/${id}$`));
+  const mark = page.locator('.work-actions:visible').getByRole('button', { name: 'Favourites' });
+  await mark.click();
+  await expect.poll(hearted).not.toContain(id);
+  await page.goBack();
+  await expect(page.locator(`.favourites .work-card[data-work-id="${id}"]`)).toHaveCount(0);
+  const { revision } = (await stage.core.api<Work[]>('/works')).find(work => work.id === id)!;
+  await stage.core.api(`/works/${id}`, { revision, favorite: true });
+});
+
+test('brings favourites in from Bangumi on the page itself, and shows those that are only there', async () => {
+  const sent: string[] = [];
+  let state: object = { connected: true, enabled: false };
+  await noFavouriteWorks(page, stage.core);
+  await page.route(/\/api\/bangumi\/favourites(\/\w+)?$/, async route => {
+    const action = /favourites\/(\w+)$/.exec(route.request().url())?.[1];
+    if (action) sent.push(action);
+    if (action === 'settings') state = COMPARED;
+    if (action === 'confirm') state = SYNCED;
+    await route.fulfill({ json: state });
+  });
+  await page.goto(`${ORIGIN}/#/favourites`);
+  await page.locator('.empty-state').getByRole('button', { name: 'Bring in from Bangumi' }).click();
+  await page.getByText('Ready: 3 favourites to add').waitFor();
+  expect(sent).toEqual(['settings']);
+  await page.locator('.favourites').getByRole('button', { name: 'Review' }).click();
+  await page.locator('.sheet[open]').getByRole('button', { name: 'Sync 3' }).click();
+  await expect(page.locator('.favourites-synced')).toContainText('In sync both ways');
+  expect(sent).toEqual(['settings', 'confirm']);
+  const only = page.getByRole('region', { name: /^Only on Bangumi/ }).getByRole('link');
+  await expect(only).toHaveCount(2);
+  await expect(only.first()).toHaveAttribute('href', 'https://bgm.tv/character/7005');
+  // They are no favourites of this collection: nothing here was marked.
+  expect(await saved()).toEqual([]);
 });

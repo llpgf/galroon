@@ -251,6 +251,11 @@ async fn the_first_sync_waits_for_a_yes_and_only_adds() {
         .collect();
     assert_eq!(actions, BTreeMap::from([("c1", "add_there"), ("c2", "add_here"), ("p1", "add_here")]));
     assert_eq!(shown["alone"]["there"][0]["name"], "ドラえもん");
+    // Its picture is shown, so it may be asked for; it goes with the lists.
+    let url = shown["alone"]["there"][0]["image"]["url"].as_str().unwrap().to_owned();
+    assert_eq!(url, "https://lain.bgm.tv/r/400/pic/crt/l/8c/3a/13_prsn_tP7Ll.jpg");
+    let pictured = |url: &str| pictured(&f.a.db.read(), url).unwrap();
+    assert!(pictured(&url) && !pictured(&url[..url.len() - 1]) && !pictured("https://lain.bgm.tv/x.jpg"));
     assert_eq!((&shown["comparing"], &shown["alone"]["here"]), (&json!(0), &json!([])));
 
     f.agree().await.unwrap();

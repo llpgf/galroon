@@ -29,9 +29,33 @@
   color: var(--accent);
 }
 
-/* Favourite characters, people and companies */
+/* Favourite games, characters, people and companies */
 .favourites > section + section {
   margin-top: 34px;
+}
+.favourites > section > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.favourites > section > .hint {
+  margin: -6px 0 16px;
+}
+.favourites > section > ul + ul {
+  margin-top: 26px;
+}
+.favourites > section > ul + .btn {
+  margin-top: 20px;
+}
+.favourites-synced {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .favourites h2 small {
   margin-left: 4px;
@@ -58,6 +82,11 @@
   width: 100%;
   border-radius: var(--radius-cover);
   text-align: left;
+}
+a.favourite-tile,
+a.favourite-tile:hover {
+  color: inherit;
+  text-decoration: none;
 }
 .favourite-tile:focus-visible {
   outline-offset: 5px;
@@ -110,6 +139,28 @@
 .skeleton-portrait {
   aspect-ratio: 5 / 7;
   border-radius: var(--radius-cover);
+}
+
+/* Up to six choices: on a narrow screen they take a line of their own and slide. */
+@media (max-width: 980px) {
+  .page-bar:has(.favourites-scope) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+  }
+  .page-bar:has(.favourites-scope) > :not(.page-actions) {
+    margin-block: calc((var(--bar-h) - 36px) / 2);
+  }
+  .page-actions:has(.favourites-scope) {
+    flex: 0 0 100%;
+    min-width: 0;
+    padding-bottom: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .favourites-scope button {
+    white-space: nowrap;
+  }
 }
 
 /* The overview */

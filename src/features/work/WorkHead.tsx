@@ -1,8 +1,8 @@
 import { useState, type ReactNode, type Ref } from 'react';
-import { ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Cover, titleLang } from '../../ui/Cover';
 import { useNames } from '../../ui/display';
+import { SiteLink } from '../../ui/SiteLink';
 import { SidePanel } from './Detail';
 import { searchableDate, type DiscoveryQuery } from './discovery';
 import type { Company } from './exploration';
@@ -21,6 +21,8 @@ export function WorkHead({
   studio,
   released,
   vndbId,
+  bangumiId,
+  steamId,
   headingRef,
   actions,
   onCompany,
@@ -39,6 +41,8 @@ export function WorkHead({
   studio?: string;
   released?: string;
   vndbId?: string | null;
+  bangumiId?: number | null;
+  steamId?: number | null;
   headingRef?: Ref<HTMLHeadingElement>;
   actions: ReactNode;
   onCompany: (company: Company) => void;
@@ -87,10 +91,12 @@ export function WorkHead({
             ) : (
               <span>{released || t('unknownDate')}</span>
             )}
-            {vndbId && (
-              <a href={`https://vndb.org/${vndbId}`} target="_blank" rel="noreferrer">
-                VNDB <ExternalLink size={12} aria-hidden="true" />
-              </a>
+            {(vndbId || !!bangumiId || !!steamId) && (
+              <span className="site-links">
+                {vndbId && <SiteLink site="vndb" id={vndbId} />}
+                {!!bangumiId && <SiteLink site="bangumi" id={bangumiId} />}
+                {!!steamId && <SiteLink site="steam" id={steamId} />}
+              </span>
             )}
           </p>
         </div>

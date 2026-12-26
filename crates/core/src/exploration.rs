@@ -209,8 +209,17 @@ async fn entity(a: &App, kind: &str, id: &str, refresh: bool) -> Result<Value, S
     save(a, &profile_key, &json!({"profile":profile,"fetched_at":crate::db::now()}))?;
     Ok(profile)
 }
+/// Whether VNDB said no a moment ago and is left alone for now.
+pub(crate) fn resting() -> bool {
+    COOLDOWN.load(Ordering::Relaxed) > crate::db::now()
+}
+/// Leave VNDB alone for a while after it answered with this status.
+pub(crate) fn rest(status: u16) {
+    let pause = if status == 429 { 300 } else { 30 };
+    COOLDOWN.store(crate::db::now() + pause, Ordering::Relaxed);
+}
 pub(crate) async fn query(endpoint: &str, body: Value) -> Result<Value, String> {
-    if COOLDOWN.load(Ordering::Relaxed) > crate::db::now() {
+    if resting() {
         return Err(crate::say::VNDB_COOLING_DOWN.into());
     }
     crate::vndb_rate::wait(std::time::Duration::from_millis(1600)).await;
@@ -222,8 +231,7 @@ pub(crate) async fn query(endpoint: &str, body: Value) -> Result<Value, String> 
         .await
         .map_err(|e| e.to_string())?;
     if !response.status().is_success() {
-        let pause = if response.status().as_u16() == 429 { 300 } else { 30 };
-        COOLDOWN.store(crate::db::now() + pause, Ordering::Relaxed);
+        rest(response.status().as_u16());
         return Err(crate::say::VNDB_REFUSED.with(&[("status", &response.status())]));
     }
     response.json().await.map_err(|e| e.to_string())

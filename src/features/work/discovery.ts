@@ -4,7 +4,11 @@ export type DiscoveryQuery = {
   value: string;
   label: string;
 };
-export type DiscoveryWork = Related & { developers?: { id: string; name: string }[] };
+export type DiscoveryWork = Related & {
+  developers?: { id: string; name: string }[];
+  /** Its page on Bangumi, when it was found there. */
+  bangumi_id?: number | null;
+};
 export type DiscoveryCharacter = Character & { vns?: { id: string; title?: string; spoiler?: number }[] };
 export type DiscoveryData = {
   results: (DiscoveryWork | DiscoveryCharacter)[];

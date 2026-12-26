@@ -75,16 +75,17 @@ impl Message {
 /// The answer for a failed request: `error` for people, and `code` with `params` when it is one of these sentences.
 pub fn respond(text: &str) -> Response {
     let text = from_sqlite(text).map_or(text, |m| m.text);
-    match find(text) {
-        Some(found) => {
-            let mut body = json!({"error":text,"code":found.message.code});
-            if !found.params.is_empty() {
-                body["params"] = found.params();
-            }
-            (found.message.kind.status(), Json(body)).into_response()
-        }
-        None => (StatusCode::BAD_REQUEST, Json(json!({"error":text}))).into_response(),
+    let status = find(text).map_or(StatusCode::BAD_REQUEST, |found| found.message.kind.status());
+    (status, Json(body(text))).into_response()
+}
+/// What went wrong, for an answer that tells of it beside what did work.
+pub fn body(text: &str) -> Value {
+    let Some(found) = find(text) else { return json!({"error":text}) };
+    let mut body = json!({"error":text,"code":found.message.code});
+    if !found.params.is_empty() {
+        body["params"] = found.params();
     }
+    body
 }
 /// Why a file could not be read or moved, in words that say what to do about it when the reason is a common one.
 pub fn file_error(path: &std::path::Path, error: &std::io::Error) -> String {
@@ -844,6 +845,12 @@ messages! {
         }
         "bangumi_rate_limit" {
             BANGUMI_RATE_LIMIT = "Bangumi rate limit reached. Retry sync later.",
+        }
+        "bangumi_search_failed" {
+            BANGUMI_SEARCH_FAILED = "Bangumi did not answer this search. Try again later.",
+        }
+        "steam_search_failed" {
+            STEAM_SEARCH_FAILED = "Steam did not answer this search. Try again later.",
         }
         "bangumi_failed" {
             BANGUMI_FAILED = "Bangumi request failed ({status}). Retry sync later.",
