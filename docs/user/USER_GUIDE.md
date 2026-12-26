@@ -42,6 +42,18 @@ Every move first shows where from and where to. Contents are checked before movi
 - **Undo last batch** moves the files you filed last back. Older moves can be undone one at a time from **Activity → History**.
 - **Quarantine** holds duplicates you set aside, and gives them back at any time.
 
+## Library care
+
+Cleaning up here changes only Galroon's records. No file on the disk is moved or deleted, and works keep their notes, ratings, lists and tags.
+
+- **Remove a source:** open the source's menu under **Sources** and choose **Remove source…**. It first lists what is forgotten and what stays.
+- **Missing files:** select them under **Settings → Library care** and clear their records. Nothing can be cleared while the source is offline or its folder is empty.
+- **A game never shows up:** **Skipped by scans** on the same page lists what was left out, and why.
+- **Preferred sources:** pick a source for titles, covers, descriptions and so on, for example Bangumi for titles. You see which works change before anything does, and what you wrote yourself stays.
+- **Automatic matching:** turn it off on the same page. New files then wait to be matched, and missing covers and descriptions stay empty.
+
+The desktop app has a text size under **Settings → Appearance**. Every key is listed under **Settings → Keyboard shortcuts**.
+
 ## Backups
 
 Under **Settings → Backup & restore**, back up to a folder or turn on scheduled backups. A backup holds the catalog, your edits, lists, ratings and artwork, but no game files.

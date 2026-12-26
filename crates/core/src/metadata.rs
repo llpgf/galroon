@@ -4,10 +4,10 @@ use serde_json::{json, Value};
 type R<T> = Result<T, String>;
 pub const FIELDS: [&str; 8] =
     ["title", "original_title", "description", "cover", "developer", "released", "tags", "aliases"];
-const PROVIDERS: [&str; 4] = ["vndb", "bangumi", "dlsite", "steam"];
+pub(crate) const PROVIDERS: [&str; 4] = ["vndb", "bangumi", "dlsite", "steam"];
 const VALID_PREFS: [&str; 6] = ["auto", "vndb", "bangumi", "dlsite", "steam", "manual"];
 
-fn non_empty(v: &Value) -> bool {
+pub(crate) fn non_empty(v: &Value) -> bool {
     match v {
         Value::String(s) => !s.trim().is_empty(),
         Value::Array(a) => !a.is_empty(),
@@ -134,7 +134,7 @@ pub(crate) fn steam_app_id(raw: &str) -> Option<u64> {
     let re = crate::re!(r"(?i)^https://store\.steampowered\.com/app/(\d{1,10})(?:[/?#]|$)");
     re.captures(raw).and_then(|c| c[1].parse().ok()).filter(|id| *id > 0)
 }
-fn synthesize_providers(
+pub(crate) fn synthesize_providers(
     c: &rusqlite::Connection,
     id: &str,
     vndb_id: Option<&str>,
@@ -191,10 +191,11 @@ pub fn snapshot(db: &Db, id: &str) -> R<Value> {
         "revision":r,
         "providers":providers,
         "preferences":preferences,
+        "defaults":crate::metadata_defaults::read(&c)?,
         "ids":{"vndb_id":vndb_id,"vndb_release":vndb_release,"bangumi_id":bangumi_id,"dlsite_code":dlsite_code,"steam_app_id":providers["steam"]["app_id"].as_u64()}
     }))
 }
-fn validate(field: &str, v: &Value) -> R<()> {
+pub(crate) fn validate(field: &str, v: &Value) -> R<()> {
     if ["tags", "aliases"].contains(&field) {
         if !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)) {
             return Err(format!("{field} must be a list of text values"));
@@ -213,15 +214,17 @@ fn validate(field: &str, v: &Value) -> R<()> {
     }
     Ok(())
 }
-fn resolve_field<'a>(
+/// `default` is what the collection prefers for the field.
+pub(crate) fn resolve_field<'a>(
     field: &str,
     pref: &str,
+    default: Option<&str>,
     providers: &'a Value,
     baseline: &'a Value,
     overrides: &'a Value,
 ) -> Option<&'a Value> {
     let auto_pick = || {
-        for p in PROVIDERS {
+        for p in default.into_iter().chain(PROVIDERS) {
             if let Some(v) = providers.get(p).and_then(|o| o.get(field)).filter(|v| non_empty(v)) {
                 return Some(v);
             }
@@ -371,9 +374,12 @@ pub fn apply_with_preferences(
         }
     }
     let (providers, _) = synthesize_providers(&tx, id, vndb_id.as_deref(), &baseline);
+    let defaults = crate::metadata_defaults::read(&tx)?;
     for f in FIELDS {
         let pref = baseline["_preferences"][f].as_str().unwrap_or("auto");
-        if let Some(v) = resolve_field(f, pref, &providers, &baseline, &overrides) {
+        if let Some(v) =
+            resolve_field(f, pref, defaults.get(f).map(String::as_str), &providers, &baseline, &overrides)
+        {
             validate(f, v)?;
             let value = if v.is_array() { v.to_string() } else { v.as_str().unwrap().into() };
             tx.execute(&format!("UPDATE works SET {f}=?2 WHERE id=?1"), params![id, value])

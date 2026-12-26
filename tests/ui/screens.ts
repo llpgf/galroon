@@ -258,6 +258,15 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
   ],
   ['tasks', visit('#/tasks'), true],
   ['sources', visit('#/sources')],
+  [
+    'source-remove',
+    async page => {
+      await visit('#/sources')(page);
+      await page.locator('.source-actions .popover-anchor button').first().click();
+      await page.locator('.menu-item').last().click();
+      await page.locator('.remap-result').waitFor();
+    },
+  ],
   ['quarantine', visit('#/quarantine')],
   ...SETTINGS_ROUTES,
 ];
@@ -272,6 +281,7 @@ const LIGHT = [
     'favourites-synced',
     'favourite-profile',
     'settings-favourites-review',
+    'settings-care-clearing',
     'list',
     'list-rules',
     'stats',
@@ -294,6 +304,7 @@ const LIGHT = [
     'favourites-review',
     'favourite-profile',
     'settings-favourites-review',
+    'settings-care-clearing',
     'list',
     'list-rules',
     'stats',
@@ -311,6 +322,7 @@ const LIGHT = [
     'favourites-import',
     'settings-favourites',
     'settings-favourites-review',
+    'settings-care-clearing',
     'home',
     'work',
     'list-smart',

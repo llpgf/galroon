@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '../../app/preferences';
+import { TEXT_SIZES, setTextSize, useTextSize, type TextSize } from '../../app/textSize';
 import type { ThemeChoice } from '../../app/themeChoice';
+import { isDesktop } from '../../core/api';
 import { readStored, writeStored } from '../../core/storage';
 import { resolveLanguage } from '../../i18n/i18n';
 import { Segmented } from '../../ui/Segmented';
@@ -15,6 +17,7 @@ const THEMES: [ThemeChoice, string][] = [
 
 export function AppearancePanel() {
   const { t, i18n } = useTranslation();
+  const textSize = useTextSize();
   const { theme, setTheme, nameMode, setNameMode, titleMode, setTitleMode, safe, setSafe } = usePreferences();
   return (
     <>
@@ -39,6 +42,21 @@ export function AppearancePanel() {
             }))}
           />
         </SettingsRow>
+        {isDesktop && (
+          <SettingsRow id="text-size" title={t('textSize')} hint={t('textSizeHint')}>
+            <select
+              aria-label={t('textSize')}
+              value={textSize}
+              onChange={e => setTextSize(Number(e.target.value) as TextSize)}
+            >
+              {TEXT_SIZES.map(size => (
+                <option key={size} value={size}>
+                  {size}%
+                </option>
+              ))}
+            </select>
+          </SettingsRow>
+        )}
         <SettingsRow id="language" title={t('language')}>
           <select
             aria-label={t('language')}
