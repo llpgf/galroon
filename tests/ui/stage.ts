@@ -78,6 +78,20 @@ export async function favour(core: DemoCore, ids = Object.values(FAVOURITES).fla
   for (const id of ids) await core.api(`/favourites/${id}`, { favourite: true });
 }
 
+/** Answers as if no work had a heart. Every other question about the collection goes to Core. */
+export async function noFavouriteWorks(page: Page, core: DemoCore) {
+  await page.route(/\/api\/collection\?/, async route => {
+    const { pathname, search, searchParams } = new URL(route.request().url());
+    const query = JSON.parse(searchParams.get('query') || '{}');
+    if (!query.filters?.favorites) return route.fallback();
+    const response = await route.fetch({ url: core.session.url + pathname + search });
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), items: [], next: null, filtered: 0 },
+    });
+  });
+}
+
 /** Points a page at the stage as the desktop app would, with covers served from the painted ones. */
 export async function connect(page: Page, core: DemoCore, language: string) {
   await page.addInitScript(

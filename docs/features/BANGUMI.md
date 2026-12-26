@@ -59,7 +59,11 @@ Bangumi 的人物搜尋是模糊比對，第一筆常常是別人，所以只有
 
 VNDB 與 Bangumi 沒有共用的 ID。只有名稱相同、至少有一部共同作品，而且兩邊都沒有第二個符合的條目時，才視為同一個。共同作品以標題（忽略標點、空白與全形半形）或既有的作品關聯判斷。角色只比對主名；人物與公司先比對主名，再比對 VNDB 的其他名義，因為 VNDB 常以本名為主名，Bangumi 則用筆名。VNDB 上同一角色有兩個版本時（例如續作另立條目）不自動選擇。
 
-對不到的列在「在 Bangumi 找不到」與「在 VNDB 找不到」，可以貼上另一邊的網址自行配對。找不到的 30 天後再試，「重新檢查」則立即重試。關閉後保留兩邊的最愛與已知的對應，但清除遠端快照與同步基準；解除帳號或改接其他帳號時也一樣。再次開啟時視為第一次同步，要重新確認，也只會加入。
+最愛頁也有入口：已連接帳號但尚未同步時，按「從 Bangumi 帶入」就會開始比對，同樣要確認後才寫入；之後在同一頁顯示同步狀態與待確認的數量。
+
+對不到的列在「在 Bangumi 找不到」與「在 VNDB 找不到」，可以貼上另一邊的網址自行配對。在 VNDB 找不到的也會出現在最愛頁的「僅在 Bangumi」，只能查看，點擊會開啟 Bangumi 的頁面；它們不會成為本機的最愛，關閉同步後就不再顯示。
+
+最愛頁的「遊戲」是按了愛心的作品。遊戲的愛心只留在本機：Bangumi 的遊戲收藏是遊玩狀態，沒有對應的欄位，所以不轉成狀態、標籤或目錄。找不到的 30 天後再試，「重新檢查」則立即重試。關閉後保留兩邊的最愛與已知的對應，但清除遠端快照與同步基準；解除帳號或改接其他帳號時也一樣。再次開啟時視為第一次同步，要重新確認，也只會加入。
 
 ## 搜尋用的中文譯名
 
@@ -83,7 +87,7 @@ Schema 49 增加 `bangumi_links`（作品對應、同步基準、隱藏狀態）
 - `POST /api/bangumi/apply`：`{preview, choices: [{subject_id, fingerprint, action, work_id}]}`；action 為 `local`、`remote`、`import`、`match`、`skip` 或 `same`。每筆獨立保留成功結果，遇到失敗停止，其餘保持待處理。
 - `POST /api/bangumi/link`：`{work_id, revision, subject}`；空 subject 解除關聯。
 - `POST /api/bangumi/hide`：`{work_id, hidden}`。
-- `GET /api/bangumi/favourites`：最愛的同步狀態、差異、對不到的項目。
+- `GET /api/bangumi/favourites`：最愛的同步狀態、差異、對不到的項目。`alone.there` 的每一項為 `{kind, name, page, image: {url} | null}`；這些圖片可以經 `/api/artwork` 讀取，直到遠端清單不再有它。
 - `POST /api/bangumi/favourites/settings`：`{enabled}`。
 - `POST /api/bangumi/favourites/confirm`：`{fingerprint}`；同意目前列出的差異，內容已變時拒絕。
 - `POST /api/bangumi/favourites/skip`：`{entity_id, skipped}`。
