@@ -31,8 +31,8 @@ struct Budget {
     sent: VecDeque<Instant>,
     /// Requests of people that wait for their turn.
     people: usize,
-    /// When someone last took a turn that does not step aside for others.
-    wanted: Option<Instant>,
+    /// When someone who does not step aside last asked for a turn or took one.
+    others: Option<Instant>,
 }
 struct Gate {
     budget: Mutex<Budget>,
@@ -51,7 +51,7 @@ impl Gate {
 }
 impl Budget {
     const fn new() -> Self {
-        Self { sent: VecDeque::new(), people: 0, wanted: None }
+        Self { sent: VecDeque::new(), people: 0, others: None }
     }
     /// Take a turn, or say when to ask again.
     fn take(&mut self, now: Instant, spacing: Duration, person: bool) -> Result<(), Instant> {
@@ -87,8 +87,9 @@ impl Drop for Waiting<'_> {
     }
 }
 async fn acquire(gate: &Gate, spacing: Duration) -> Instant {
+    gate.budget().others = Some(Instant::now());
     let turn = queue(gate, spacing).await;
-    gate.budget().wanted = Some(turn);
+    gate.budget().others = Some(turn);
     turn
 }
 async fn queue(gate: &Gate, spacing: Duration) -> Instant {
@@ -111,21 +112,24 @@ pub(crate) async fn wait(spacing: Duration) {
     }
 }
 /// For work that nobody misses for a while: it lets others go first as long as they keep asking, but not forever.
-async fn aside(gate: &Gate, spacing: Duration) -> Instant {
-    let patience = Instant::now() + spacing * 5;
-    loop {
+/// Once `wanted` says that someone waits for it after all, it goes like any other.
+async fn aside(gate: &Gate, spacing: Duration, wanted: impl Fn() -> bool) -> Instant {
+    let patience = Instant::now() + spacing * 20;
+    // Before anyone has asked, they may be about to: Core has just started.
+    gate.budget().others.get_or_insert_with(Instant::now);
+    while !wanted() {
         let now = Instant::now();
-        let wanted = gate.budget().wanted;
-        if now >= patience || wanted.is_none_or(|at| now.duration_since(at) >= spacing * 3) {
-            break;
+        let quiet = gate.budget().others.is_none_or(|at| now.duration_since(at) >= spacing * 3);
+        if quiet || now >= patience {
+            return queue(gate, spacing).await;
         }
         tokio::time::sleep(spacing / 4).await;
     }
-    queue(gate, spacing).await
+    acquire(gate, spacing).await
 }
-pub(crate) async fn wait_aside(spacing: Duration) {
+pub(crate) async fn wait_aside(spacing: Duration, wanted: impl Fn() -> bool) {
     if !spacing.is_zero() {
-        aside(&GATE, spacing).await;
+        aside(&GATE, spacing, wanted).await;
     }
 }
 #[cfg(test)]
@@ -188,29 +192,31 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn what_nobody_misses_lets_others_go_first_but_gets_its_turn() {
         let gate = Arc::new(Gate::new());
-        // Alone it goes as fast as any other.
+        let nobody = || false;
+        // Alone it goes as fast as any other, after a moment for those who start at the same time.
+        aside(&gate, SPACING, nobody).await;
         let start = Instant::now();
         for _ in 0..3 {
-            aside(&gate, SPACING).await;
+            aside(&gate, SPACING, nobody).await;
         }
-        assert_eq!(start.elapsed(), SPACING * 2);
+        assert_eq!(start.elapsed(), SPACING * 3);
         let theirs = gate.clone();
         let busy = tokio::spawn(async move {
-            let start = Instant::now();
-            for _ in 0..30 {
+            for _ in 0..60 {
                 acquire(&theirs, SPACING).await;
                 tokio::time::sleep(SPACING / 8).await;
             }
-            start.elapsed()
         });
         tokio::time::sleep(SPACING / 2).await;
-        let mut turns = 0;
-        while !busy.is_finished() {
-            aside(&gate, SPACING).await;
-            turns += 1;
-        }
-        assert!((4..=8).contains(&turns), "{turns} turns");
-        assert!(busy.await.unwrap() <= SPACING * 38);
+        let start = Instant::now();
+        aside(&gate, SPACING, nobody).await;
+        assert!(start.elapsed() >= SPACING * 20 && start.elapsed() <= SPACING * 23, "{:?}", start.elapsed());
+        // Someone opens the page while it waits.
+        let start = Instant::now();
+        aside(&gate, SPACING, || start.elapsed() >= SPACING * 2).await;
+        assert!(start.elapsed() <= SPACING * 5, "{:?}", start.elapsed());
+        assert!(!busy.is_finished());
+        busy.abort();
     }
     #[tokio::test(start_paused = true)]
     async fn a_page_someone_waits_for_goes_ahead_of_a_long_download() {

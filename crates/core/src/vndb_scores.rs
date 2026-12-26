@@ -55,11 +55,8 @@ struct Vndb<'a> {
 }
 impl Vndb<'_> {
     async fn ask(&self, what: &str, body: Value) -> R<(Vec<Value>, bool)> {
-        if crate::db::now() - LOOKED.load(Ordering::Relaxed) < LOOKING {
-            crate::vndb_rate::wait(self.spacing).await;
-        } else {
-            crate::vndb_rate::wait_aside(self.spacing).await;
-        }
+        let looking = || crate::db::now() - LOOKED.load(Ordering::Relaxed) < LOOKING;
+        crate::vndb_rate::wait_aside(self.spacing, looking).await;
         let request = self.client.post(format!("{}/{what}", self.base)).json(&body);
         let response = request.send().await.map_err(|e| e.to_string())?;
         if !response.status().is_success() {
