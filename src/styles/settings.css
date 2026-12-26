@@ -903,6 +903,140 @@
 .about-head p {
   margin: 0;
 }
+.about-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.about-part {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-raised);
+}
+.about-part h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+.about-part > strong {
+  font-size: 22px;
+  font-weight: 650;
+}
+.about-part p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+.about-part p svg {
+  flex: none;
+  margin-top: 2px;
+}
+.about-part p[data-tone="ok"] svg {
+  color: var(--ok);
+}
+.about-part p[data-tone="new"] svg {
+  color: var(--accent);
+}
+.about-part p[data-tone="warn"] svg {
+  color: var(--warn);
+}
+.about-part a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.care-list {
+  max-height: 420px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  list-style: none;
+}
+.care-list li:not(:first-child) {
+  border-top: 1px solid var(--line);
+}
+.care-list li:not(:has(label)),
+.care-list label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+}
+.care-list li span:not(.care-note) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.care-list strong {
+  font-weight: 540;
+  overflow-wrap: anywhere;
+}
+.care-list small {
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.care-note {
+  display: grid;
+  flex: none;
+  max-width: 45%;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: right;
+}
+.care-changes li {
+  align-items: start;
+}
+.care-changes :is(del, ins) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.care-changes del {
+  color: var(--muted);
+}
+.care-changes ins {
+  text-decoration: none;
+}
+.care-all {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 13px;
+}
+.care-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.care-filters input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.care > .set-rows .set-below > .btn {
+  justify-self: center;
+}
+.set-keys {
+  display: inline-flex;
+  gap: 4px;
+}
 
 @media (max-width: 1080px) {
   .settings {

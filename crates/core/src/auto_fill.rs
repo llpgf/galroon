@@ -314,7 +314,7 @@ impl Drop for Worker {
 const BATCH: usize = 25;
 /// Runs without anyone pressing a button: shortly after start, again within seconds of any catalog change (a new
 /// scan, match or work), straight on while a backlog remains, and at least every 20 minutes for due retries.
-/// Only while automatic matching is on.
+/// Only while automatic matching is on, except that works always follow the preferred metadata sources.
 pub fn start(db: Db) -> Worker {
     Worker(tokio::spawn(async move {
         // Unit tests drive `pass` against mock servers; a Core started by a test never reaches the live sites.
@@ -325,6 +325,7 @@ pub fn start(db: Db) -> Worker {
         let mut seen: Option<i64> = None;
         let mut last = std::time::Instant::now() - Duration::from_secs(3600);
         let mut backlog = false;
+        let mut settled: Option<i64> = None;
         loop {
             let (on, seq) = db
                 .lock()
@@ -333,6 +334,14 @@ pub fn start(db: Db) -> Worker {
                     (crate::automatch::enabled(&c).unwrap_or(false), crate::catalog_changes::seq(&c).ok())
                 })
                 .unwrap_or((false, None));
+            if settled != seq {
+                settled = seq;
+                let db = db.clone();
+                let done = tokio::task::spawn_blocking(move || crate::metadata_defaults::settle(&db)).await;
+                if let Ok(Err(e)) = done {
+                    crate::diagnostics::record("error", "metadata.defaults.failed", &e, None);
+                }
+            }
             // A full batch means more works are waiting, whether or not the batch changed anything.
             let due = backlog || seen != seq || last.elapsed() >= Duration::from_secs(20 * 60);
             backlog = false;

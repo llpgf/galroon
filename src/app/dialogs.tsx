@@ -27,6 +27,7 @@ const ResourceReferences = lazyPanel(() =>
   import('../features/organize/ResourceReferences').then(m => m.ResourceReferences),
 );
 const SourceRemap = lazyPanel(() => import('../features/sources/SourceRemap').then(m => m.SourceRemap));
+const SourceRemove = lazyPanel(() => import('../features/sources/SourceRemove').then(m => m.SourceRemove));
 const GroupingEditor = lazyPanel(() => import('../features/work/GroupingEditor').then(m => m.GroupingEditor));
 const MetadataEditor = lazyPanel(() => import('../features/work/MetadataEditor').then(m => m.MetadataEditor));
 
@@ -34,6 +35,7 @@ export type Dialog =
   | { kind: 'addSource' }
   | { kind: 'scan'; root: Root; exclude?: string[] }
   | { kind: 'remap'; root: Root }
+  | { kind: 'removeSource'; root: Root }
   /** Without a resource this adds a work by hand. */
   | { kind: 'match'; resource?: Resource }
   | { kind: 'matchHistory'; resource: Pick<Resource, 'id' | 'title' | 'path'> }
@@ -106,6 +108,9 @@ export function DialogProvider({ children }: { children: ReactNode }) {
         <ResourceReferences resource={dialog.resource} onClose={close} onSaved={refresh} />
       )}
       {dialog?.kind === 'remap' && <SourceRemap root={dialog.root} onClose={close} onSaved={refresh} />}
+      {dialog?.kind === 'removeSource' && (
+        <SourceRemove root={dialog.root} onClose={close} onSaved={refresh} />
+      )}
       {dialog?.kind === 'grouping' && <GroupingEditor work={dialog.work} onClose={close} onSaved={refresh} />}
       {dialog?.kind === 'metadata' && (
         <MetadataEditor

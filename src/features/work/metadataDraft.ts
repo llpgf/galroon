@@ -21,6 +21,8 @@ export type MetadataSnapshot = {
   revision: number;
   providers?: Partial<Record<ProviderKey, Record<string, unknown>>>;
   preferences?: Partial<Record<Field, PrefValue>>;
+  /** The source the whole collection prefers for a field. */
+  defaults?: Partial<Record<Field, ProviderKey>>;
   ids?: {
     vndb_id?: string | null;
     vndb_release?: string | null;
@@ -40,7 +42,8 @@ export function autoField(
   snap: MetadataSnapshot,
   f: Field,
 ): { value: string; from?: ProviderKey | 'source' } {
-  for (const p of providerOrder) {
+  const preferred = snap.defaults?.[f];
+  for (const p of preferred ? [preferred, ...providerOrder] : providerOrder) {
     const v = providerField(snap, p, f);
     if (v) return { value: v, from: p };
   }

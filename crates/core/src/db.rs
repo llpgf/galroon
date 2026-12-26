@@ -165,6 +165,7 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     CREATE TABLE IF NOT EXISTS root_history(id TEXT PRIMARY KEY,root_id TEXT NOT NULL,old_path TEXT NOT NULL,new_path TEXT NOT NULL,created INTEGER NOT NULL);")?;
     crate::editions::migrate(&tx, version)?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS hash_entries(job_id TEXT NOT NULL REFERENCES jobs(id),file_id TEXT NOT NULL REFERENCES files(id),path TEXT NOT NULL,size INTEGER NOT NULL,mtime TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',sha256 TEXT,error TEXT NOT NULL DEFAULT '',attempts INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job_id,file_id)); CREATE INDEX IF NOT EXISTS hash_job_state ON hash_entries(job_id,state);")?;
+    crate::library_care::migrate(&tx)?;
     crate::access::migrate(&tx, version)?;
     crate::watching::migrate(&tx)?;
     crate::undo::migrate(&tx)?;

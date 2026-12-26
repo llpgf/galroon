@@ -312,6 +312,54 @@ const BACKUPS_FOUND = {
     core_version: '0.6.0',
   })),
 };
+const MISSING = {
+  sources: [
+    { id: 'nas', label: 'NAS Galgame', missing: 14, remaining: 9120, hold: null },
+    { id: 'old', label: '舊硬碟', missing: 318, remaining: 0, hold: 'offline' },
+  ],
+  root: 'nas',
+  items: works.slice(0, 6).map((work, i) => ({
+    id: `r${i}`,
+    title: work.title,
+    path: `2026-1${i % 3}/[2612${10 + i}][${work.studio}] ${work.title} DL版`,
+    work: i === 4 ? null : work.title,
+    missing: i + 1,
+    files: i === 2 ? 3 : i + 4,
+    bytes: 1.4e9 * (i + 1),
+  })),
+  total: 6,
+};
+const SKIPPED = {
+  items: [
+    { root: 'nas', path: '2026-12/#recycle', reason: 'system' },
+    { root: 'nas', path: 'BGM/[Lossless] 夏空のパレット オリジナルサウンドトラック', reason: 'excluded' },
+    { root: 'nas', path: 'galroon-backup-20261220', reason: 'backup' },
+    { root: 'nas', path: '捷徑/舊硬碟', reason: 'link' },
+    { root: 'nas', path: '2019/.DS_Store', reason: 'unknown' },
+  ],
+  total: 5,
+  reasons: { backup: 1, excluded: 1, link: 1, system: 1, unknown: 1 },
+};
+const PREFERRED = {
+  works: 214,
+  fields: { title: 214, description: 180 },
+  samples: works.slice(0, 5).map((work, i) => ({
+    id: `w${i}`,
+    title: work.title,
+    field: i % 2 ? 'description' : 'title',
+    before: i % 2 ? work.description : work.title,
+    after:
+      i % 2 ? '高中最後一個夏天，天文社的四個人約好一起看流星雨。'.repeat(3) : `${work.title}（中文名稱）`,
+  })),
+};
+const care =
+  (then?: (page: Page) => Promise<unknown>): Go =>
+  async page => {
+    await answer(page, '/files/missing', MISSING);
+    await answer(page, '/files/skipped', SKIPPED);
+    await answer(page, '/metadata/defaults/preview', PREFERRED);
+    await section('care', then)(page, undefined as never);
+  };
 const firstRun =
   (then?: (page: Page) => Promise<unknown>): Go =>
   async page => {
@@ -368,6 +416,25 @@ export const SETTINGS_ROUTES: [string, Go, boolean?][] = [
       await page.locator('.menu-item').click();
     }),
   ],
+  ['settings-care', care(press('#setting-skipped .btn')), true],
+  [
+    'settings-care-clearing',
+    care(async page => {
+      await page.locator('.care-list input').nth(1).check();
+      await page.locator('.care-list input').nth(2).check();
+      await page.locator('#setting-missing .set-control .btn').click();
+    }),
+    true,
+  ],
+  [
+    'settings-care-sources',
+    care(async page => {
+      await page.locator('#setting-metadata-defaults select').selectOption('bangumi');
+      await page.locator('.care-changes').waitFor();
+    }),
+    true,
+  ],
+  ['settings-shortcuts', section('shortcuts'), true],
   ['settings-core', section('core'), true],
   ['settings-backup', section('backup'), true],
   [
