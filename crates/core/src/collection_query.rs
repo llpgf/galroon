@@ -13,6 +13,8 @@ pub struct Filters {
     pub availability: String,
     pub tags: Vec<String>,
     pub excluded_tags: Vec<String>,
+    /// Works need every selected tag instead of any of them. Exclusions are unaffected.
+    pub all_tags: bool,
     pub favorites: bool,
     /// Hide works whose only local files are bonus material ("bonus only").
     pub hide_bonus_only: bool,
@@ -262,7 +264,12 @@ pub fn matches(e: &Entry, q: &Query, folded_query: &str) -> bool {
         return false;
     }
     let included = f.tags.iter().filter(|tag| !excluded(tag)).collect::<Vec<_>>();
-    if !included.is_empty() && !included.iter().any(|tag| tagged(tag)) {
+    let enough = if f.all_tags {
+        included.iter().all(|tag| tagged(tag))
+    } else {
+        included.is_empty() || included.iter().any(|tag| tagged(tag))
+    };
+    if !enough {
         return false;
     }
     (fuzzy_folded(&e.search, folded_query) || q.also.contains(&e.id))
@@ -351,6 +358,16 @@ mod tests {
         q.filters.excluded_tags = vec!["custom:absent".into()];
         assert!(matches(&e, &q, ""));
         q.filters.excluded_tags.push("value:drama".into());
+        assert!(!matches(&e, &q, ""));
+        q.filters.excluded_tags.clear();
+        q.filters.all_tags = true;
+        assert!(!matches(&e, &q, "")); // One of the two is absent.
+        q.filters.tags = vec!["custom:one".into(), "value:drama".into()];
+        assert!(matches(&e, &q, ""));
+        q.filters.tags.push("custom:absent".into());
+        q.filters.excluded_tags = vec!["custom:absent".into()];
+        assert!(matches(&e, &q, "")); // An excluded tag is not one that is needed.
+        q.filters.excluded_tags = vec!["custom:absent".into(), "value:drama".into()];
         assert!(!matches(&e, &q, ""));
         q.filters.tags.clear();
         assert!(matches(&e, &q, "")); // Unselected exclusions do nothing.

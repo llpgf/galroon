@@ -655,6 +655,12 @@ messages! {
         "list_exists" {
             LIST_EXISTS = "List already exists",
         }
+        "tag_name_deleted" {
+            TAG_NAME_DELETED = "A deleted tag still has this name. Restore it under Your tags, or use another name.",
+        }
+        "tag_undo_in_use" {
+            TAG_UNDO_IN_USE = "A smart list already uses a tag made in this change. Undo is unavailable.",
+        }
         "tag_undo_gone" {
             TAG_UNDO_GONE = "Tag links changed. Undo is unavailable.",
             TAG_UNDO_WORKS_CHANGED = "Work identities changed. Review tag assignments instead.",

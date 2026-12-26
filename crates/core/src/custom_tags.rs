@@ -4,12 +4,12 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use unicode_normalization::UnicodeNormalization;
 
-fn name_key(name: &str) -> String {
+pub(crate) fn name_key(name: &str) -> String {
     name.trim().nfc().collect::<String>().to_lowercase().nfc().collect()
 }
 // Called inside the catalog migration transaction, after its protection snapshot.
@@ -33,7 +33,8 @@ pub fn migrate_names(c: &rusqlite::Connection) -> rusqlite::Result<()> {
 
 pub fn migrate(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS custom_tags(id TEXT PRIMARY KEY,name TEXT NOT NULL,name_key TEXT NOT NULL UNIQUE);
- CREATE TABLE IF NOT EXISTS custom_tag_works(tag_id TEXT NOT NULL REFERENCES custom_tags(id),work_id TEXT NOT NULL REFERENCES works(id),PRIMARY KEY(tag_id,work_id));")?;
+ CREATE TABLE IF NOT EXISTS custom_tag_works(tag_id TEXT NOT NULL REFERENCES custom_tags(id),work_id TEXT NOT NULL REFERENCES works(id),PRIMARY KEY(tag_id,work_id));
+ CREATE INDEX IF NOT EXISTS custom_tag_works_work ON custom_tag_works(work_id,tag_id);")?;
     let has: bool = c.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('custom_tags') WHERE name='revision')",
         [],
@@ -90,6 +91,7 @@ fn list_data(
     } else {
         std::collections::HashMap::new()
     };
+    let covers = if summary { covers(c, has_merges)? } else { Default::default() };
     let mut result = Vec::new();
     for (id, name, revision, deleted) in rows {
         // Resolve merged identities without rewriting the user's original assignments.
@@ -118,11 +120,31 @@ fn list_data(
             .query_row([&id], |r| r.get(0))?;
         let mut item = json!({"work_count":work_count,"impact_revision":impacts[&id],"smart_list_count":dependencies.get(&id).map_or(0,Vec::len),"entity_count":entity_count,"undo_available":undo_available,"id":id,"name":name,"work_ids":work_ids,"revision":revision,"deleted":deleted});
         if summary {
+            item["cover_keys"] = json!(covers.get(&id).map_or(&[][..], Vec::as_slice));
             item.as_object_mut().unwrap().remove("work_ids");
         }
         result.push(item);
     }
     Ok(json!(result))
+}
+
+/// Up to four works of every tag to picture it by: those with a cover first, then the latest.
+fn covers(
+    c: &rusqlite::Connection,
+    has_merges: bool,
+) -> rusqlite::Result<std::collections::HashMap<String, Vec<String>>> {
+    let members = if has_merges {
+        "(WITH RECURSIVE resolved(id,target) AS (SELECT id,id FROM works WHERE merged_into IS NULL UNION SELECT w.id,r.target FROM works w JOIN resolved r ON w.merged_into=r.id) SELECT DISTINCT t.tag_id,r.target work_id FROM custom_tag_works t JOIN resolved r ON r.id=t.work_id)"
+    } else {
+        "custom_tag_works"
+    };
+    let mut q = c.prepare(&format!("SELECT tag_id,id FROM (SELECT t.tag_id,w.id,row_number() OVER (PARTITION BY t.tag_id ORDER BY coalesce(w.cover,'')='',w.rowid DESC) place FROM {members} t JOIN works w ON w.id=t.work_id WHERE w.merged_into IS NULL) WHERE place<=4 ORDER BY tag_id,place"))?;
+    let mut rows = q.query([])?;
+    let mut found = std::collections::HashMap::<String, Vec<String>>::new();
+    while let Some(row) = rows.next()? {
+        found.entry(row.get(0)?).or_default().push(format!("local:{}", row.get::<_, String>(1)?));
+    }
+    Ok(found)
 }
 
 #[derive(Deserialize)]
@@ -175,11 +197,15 @@ pub struct Create {
     #[serde(default)]
     work_ids: Vec<String>,
 }
-fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, ApiError> {
-    let name = input.name.trim();
+pub(crate) fn valid_name(name: &str) -> std::result::Result<&str, ApiError> {
+    let name = name.trim();
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
         return Err(ApiError(crate::say::TAG_NAME_LENGTH.into()));
     }
+    Ok(name)
+}
+fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, ApiError> {
+    let name = valid_name(&input.name)?;
     if input.work_ids.len() > 10000 {
         return Err(ApiError(crate::say::TAG_TOO_MANY_WORKS.into()));
     }
@@ -191,8 +217,7 @@ fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, A
     })? {
         return Err(ApiError(crate::say::TAG_EXISTS.into()));
     }
-    let id = crate::db::id();
-    c.execute("INSERT INTO custom_tags(id,name,name_key) VALUES(?1,?2,?3)", params![id, name, key])?;
+    let id = insert(&c, name)?;
     for work_id in &input.work_ids {
         if !c.query_row(
             "SELECT EXISTS(SELECT 1 FROM works WHERE id=?1 AND merged_into IS NULL)",
@@ -201,10 +226,7 @@ fn create_tag(db: &crate::db::Db, input: Create) -> std::result::Result<Value, A
         )? {
             return Err(ApiError(crate::say::SELECTION_CHANGED.into()));
         }
-        c.execute(
-            "INSERT OR IGNORE INTO custom_tag_works(tag_id,work_id) VALUES(?1,?2)",
-            params![id, work_id],
-        )?;
+        assign(&c, &id, work_id)?;
     }
     c.commit()?;
     Ok(json!({"id":id,"name":name,"work_ids":input.work_ids}))
@@ -228,7 +250,36 @@ pub struct Edit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     into: Option<String>,
 }
-fn raw_members(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+/// A new tag under a checked name that nothing else uses.
+pub(crate) fn insert(c: &rusqlite::Connection, name: &str) -> rusqlite::Result<String> {
+    let id = crate::db::id();
+    c.execute(
+        "INSERT INTO custom_tags(id,name,name_key) VALUES(?1,?2,?3)",
+        params![id, name, name_key(name)],
+    )?;
+    Ok(id)
+}
+pub(crate) fn assign(c: &rusqlite::Connection, tag: &str, work: &str) -> rusqlite::Result<()> {
+    c.prepare_cached("INSERT OR IGNORE INTO custom_tag_works(tag_id,work_id) VALUES(?1,?2)")?
+        .execute([tag, work])?;
+    Ok(())
+}
+/// Also clears the tag from works that were merged into this one, which would otherwise pass it on.
+pub(crate) fn unassign(c: &rusqlite::Connection, tag: &str, work: &str) -> rusqlite::Result<()> {
+    c.prepare_cached("WITH RECURSIVE ancestors(id) AS (SELECT ?2 UNION SELECT w.id FROM works w JOIN ancestors a ON w.merged_into=a.id) DELETE FROM custom_tag_works WHERE tag_id=?1 AND work_id IN (SELECT id FROM ancestors)")?
+        .execute([tag, work])?;
+    Ok(())
+}
+/// The works that have the tag now, with merged works counted as the one that took their place.
+pub(crate) fn members(
+    c: &rusqlite::Connection,
+    tag: &str,
+) -> rusqlite::Result<std::collections::HashSet<String>> {
+    let mut q=c.prepare_cached("WITH RECURSIVE members(id) AS (SELECT work_id FROM custom_tag_works WHERE tag_id=?1 UNION SELECT w.merged_into FROM works w JOIN members m ON w.id=m.id WHERE w.merged_into IS NOT NULL) SELECT DISTINCT w.id FROM works w JOIN members m ON w.id=m.id WHERE w.merged_into IS NULL")?;
+    let rows = q.query_map([tag], |r| r.get(0))?.collect();
+    rows
+}
+pub(crate) fn raw_members(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     let mut q = c.prepare("SELECT work_id FROM custom_tag_works WHERE tag_id=?1 ORDER BY work_id")?;
     let rows = q.query_map([id], |r| r.get(0))?.collect();
     rows
@@ -302,24 +353,103 @@ fn topology(c: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<Vec<(S
         })
         .collect()
 }
-fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Result<Value, ApiError> {
-    use rusqlite::OptionalExtension;
+/// Remembers how to take back a change that brought the tag to `revision`. Only the last one can be taken back, so
+/// earlier copies of the same tag go.
+pub(crate) fn remember_undo(
+    c: &rusqlite::Connection,
+    id: &str,
+    revision: i64,
+    before: &[String],
+    work_ids: &[String],
+) -> std::result::Result<(), ApiError> {
+    let after = raw_members(c, id)?;
+    let mut ids = [before, &after, work_ids].concat();
+    ids.sort();
+    ids.dedup();
+    let identity = topology(c, &ids)?;
+    c.execute("DELETE FROM tag_undo WHERE tag_id=?1 AND revision<?2", params![id, revision])?;
+    c.execute(
+        "INSERT INTO tag_undo(tag_id,revision,before_ids,after_ids,topology) VALUES(?1,?2,?3,?4,?5)",
+        params![
+            id,
+            revision,
+            json!(before).to_string(),
+            json!(after).to_string(),
+            json!(identity).to_string()
+        ],
+    )?;
+    Ok(())
+}
+/// Puts back the works the tag had before the change that brought it to `revision`.
+pub(crate) fn undo_members(
+    c: &rusqlite::Connection,
+    id: &str,
+    revision: i64,
+) -> std::result::Result<(), ApiError> {
+    let (old, after, identity): (String, String, String) = c
+        .query_row(
+            "SELECT before_ids,after_ids,topology FROM tag_undo WHERE tag_id=?1 AND revision=?2",
+            params![id, revision],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .ok_or(ApiError(crate::say::TAG_UNDO_GONE.into()))?;
+    let decode = |s: &str| serde_json::from_str::<Vec<String>>(s).map_err(|e| ApiError(e.to_string()));
+    let old = decode(&old)?;
+    if raw_members(c, id)? != decode(&after)? {
+        return Err(ApiError(crate::say::TAG_UNDO_GONE.into()));
+    }
+    let saved: Vec<(String, Option<String>)> =
+        serde_json::from_str(&identity).map_err(|e| ApiError(e.to_string()))?;
+    if topology(c, &saved.iter().map(|v| v.0.clone()).collect::<Vec<_>>())? != saved {
+        return Err(ApiError(crate::say::TAG_UNDO_WORKS_CHANGED.into()));
+    }
+    c.execute("DELETE FROM custom_tag_works WHERE tag_id=?1", [id])?;
+    for wid in old {
+        assign(c, id, &wid)?;
+    }
+    Ok(())
+}
+pub(crate) fn digest(input: &impl serde::Serialize) -> std::result::Result<String, ApiError> {
     use sha2::{Digest, Sha256};
-    if input.request_id.len() > 128 || input.request_id.is_empty() {
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(input).map_err(|e| ApiError(e.to_string()))?)))
+}
+/// What the same request was answered before, if it already arrived once.
+pub(crate) fn receipt(
+    c: &rusqlite::Connection,
+    request_id: &str,
+    digest: &str,
+) -> std::result::Result<Option<Value>, ApiError> {
+    if request_id.len() > 128 || request_id.is_empty() {
         return Err(ApiError("Request ID required".into()));
     }
-    let digest =
-        hex::encode(Sha256::digest(serde_json::to_vec(&(id, input)).map_err(|e| ApiError(e.to_string()))?));
-    if let Some((old, result)) = c
-        .query_row("SELECT digest,result FROM tag_requests WHERE id=?1", [&input.request_id], |r| {
+    let saved = c
+        .query_row("SELECT digest,result FROM tag_requests WHERE id=?1", [request_id], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })
-        .optional()?
-    {
-        if old != digest {
-            return Err(ApiError("Request ID already used for another edit".into()));
-        }
-        return serde_json::from_str(&result).map_err(|e| ApiError(e.to_string()));
+        .optional()?;
+    match saved {
+        None => Ok(None),
+        Some((old, _)) if old != digest => Err(ApiError("Request ID already used for another edit".into())),
+        Some((_, result)) => serde_json::from_str(&result).map(Some).map_err(|e| ApiError(e.to_string())),
+    }
+}
+pub(crate) fn keep_receipt(
+    c: &rusqlite::Connection,
+    request_id: &str,
+    digest: &str,
+    result: &Value,
+) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO tag_requests(id,digest,result) VALUES(?1,?2,?3)",
+        params![request_id, digest, result.to_string()],
+    )?;
+    Ok(())
+}
+fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Result<Value, ApiError> {
+    let digest = digest(&(id, input))?;
+    if let Some(result) = receipt(c, &input.request_id, &digest)? {
+        return Ok(result);
     }
     let (revision, deleted): (i64, bool) =
         c.query_row("SELECT revision,deleted FROM custom_tags WHERE id=?1", [id], |r| {
@@ -342,10 +472,7 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
     let before =
         if matches!(input.action.as_str(), "add" | "remove") { Some(raw_members(c, id)?) } else { None };
     let batch_summary = if before.is_some() {
-        let mut q=c.prepare("WITH RECURSIVE members(id) AS (SELECT work_id FROM custom_tag_works WHERE tag_id=?1 UNION SELECT w.merged_into FROM works w JOIN members m ON w.id=m.id WHERE w.merged_into IS NOT NULL) SELECT DISTINCT w.id FROM works w JOIN members m ON w.id=m.id WHERE w.merged_into IS NULL")?;
-        let members = q
-            .query_map([id], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+        let members = members(c, id)?;
         let selected = input.work_ids.iter().collect::<std::collections::HashSet<_>>();
         let changed = selected
             .iter()
@@ -359,33 +486,10 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
     };
     match input.action.as_str() {
         "undo" if !deleted && input.work_ids.is_empty() => {
-            let (old, after, identity): (String, String, String) = c.query_row(
-                "SELECT before_ids,after_ids,topology FROM tag_undo WHERE tag_id=?1 AND revision=?2",
-                params![id, revision],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            let decode =
-                |s: &str| serde_json::from_str::<Vec<String>>(s).map_err(|e| ApiError(e.to_string()));
-            let old = decode(&old)?;
-            let after = decode(&after)?;
-            if raw_members(c, id)? != after {
-                return Err(ApiError(crate::say::TAG_UNDO_GONE.into()));
-            }
-            let saved: Vec<(String, Option<String>)> =
-                serde_json::from_str(&identity).map_err(|e| ApiError(e.to_string()))?;
-            if topology(c, &saved.iter().map(|v| v.0.clone()).collect::<Vec<_>>())? != saved {
-                return Err(ApiError(crate::say::TAG_UNDO_WORKS_CHANGED.into()));
-            }
-            c.execute("DELETE FROM custom_tag_works WHERE tag_id=?1", [id])?;
-            for wid in old {
-                c.execute("INSERT INTO custom_tag_works(tag_id,work_id) VALUES(?1,?2)", params![id, wid])?;
-            }
+            undo_members(c, id, revision)?;
         }
         "rename" if !deleted && input.work_ids.is_empty() => {
-            let name = input.name.as_deref().unwrap_or("").trim();
-            if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-                return Err(ApiError(crate::say::TAG_NAME_LENGTH.into()));
-            }
+            let name = valid_name(input.name.as_deref().unwrap_or(""))?;
             let key = name_key(name);
             if c.query_row(
                 "SELECT EXISTS(SELECT 1 FROM custom_tags WHERE name_key=?1 AND id<>?2)",
@@ -409,12 +513,9 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
                     return Err(ApiError(crate::say::SELECTED_WORK_CHANGED.into()));
                 }
                 if input.action == "add" {
-                    c.execute(
-                        "INSERT OR IGNORE INTO custom_tag_works(tag_id,work_id) VALUES(?1,?2)",
-                        params![id, wid],
-                    )?;
+                    assign(c, id, wid)?;
                 } else {
-                    c.execute("WITH RECURSIVE ancestors(id) AS (SELECT ?2 UNION SELECT w.id FROM works w JOIN ancestors a ON w.merged_into=a.id) DELETE FROM custom_tag_works WHERE tag_id=?1 AND work_id IN (SELECT id FROM ancestors)",params![id,wid])?;
+                    unassign(c, id, wid)?;
                 }
             }
         }
@@ -446,33 +547,14 @@ fn change(c: &rusqlite::Connection, id: &str, input: &Edit) -> std::result::Resu
         _ => return Err(ApiError("Tag action unavailable".into())),
     }
     if let Some(before) = before {
-        let after = raw_members(c, id)?;
-        let mut ids = before.clone();
-        ids.extend(after.iter().cloned());
-        ids.extend(input.work_ids.iter().cloned());
-        ids.sort();
-        ids.dedup();
-        let identity = topology(c, &ids)?;
-        c.execute(
-            "INSERT INTO tag_undo(tag_id,revision,before_ids,after_ids,topology) VALUES(?1,?2,?3,?4,?5)",
-            params![
-                id,
-                revision + 1,
-                json!(before).to_string(),
-                json!(after).to_string(),
-                json!(identity).to_string()
-            ],
-        )?;
+        remember_undo(c, id, revision + 1, &before, &input.work_ids)?;
     }
     c.execute("UPDATE custom_tags SET revision=revision+1 WHERE id=?1", [id])?;
     let mut result = json!({"id":id,"revision":revision+1});
     if let Some(summary) = batch_summary {
         result["batch"] = summary;
     }
-    c.execute(
-        "INSERT INTO tag_requests(id,digest,result) VALUES(?1,?2,?3)",
-        params![input.request_id, digest, result.to_string()],
-    )?;
+    keep_receipt(c, &input.request_id, &digest, &result)?;
     Ok(result)
 }
 pub async fn edit(
@@ -491,6 +573,29 @@ pub async fn edit(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_summary_pictures_each_tag_by_four_works_that_are_still_there() {
+        let t = tempfile::tempdir().unwrap();
+        let db = crate::db::open(&t.path().join("library.sqlite")).unwrap();
+        let c = db.lock().unwrap();
+        c.execute_batch("INSERT INTO works(id,title,original_title,cover) VALUES('bare','B','B',''),('a','A','A','x'),('b','B','B','x'),('c','C','C','x'),('d','D','D','x'),('e','E','E','x');
+            INSERT INTO custom_tags(id,name,name_key) VALUES('t','T','t'),('few','Few','few'),('none','None','none');
+            INSERT INTO custom_tag_works(tag_id,work_id) SELECT 't',id FROM works;
+            INSERT INTO custom_tag_works(tag_id,work_id) VALUES('few','bare'),('few','a');").unwrap();
+        let covers = || {
+            let summary = super::list_data(&c, true, true).ok().unwrap();
+            ["t", "few", "none"].map(|id| {
+                summary.as_array().unwrap().iter().find(|tag| tag["id"] == id).unwrap()["cover_keys"].clone()
+            })
+        };
+        let keys =
+            |ids: &[&str]| serde_json::json!(ids.iter().map(|id| format!("local:{id}")).collect::<Vec<_>>());
+        assert_eq!(covers(), [keys(&["e", "d", "c", "b"]), keys(&["a", "bare"]), keys(&[])]);
+        // Merged works stand for the one that took their place, once.
+        c.execute_batch("UPDATE works SET merged_into='d' WHERE id IN ('e','a')").unwrap();
+        assert_eq!(covers(), [keys(&["d", "c", "b", "bare"]), keys(&["d", "bare"]), keys(&[])]);
+        assert!(super::list_data(&c, true, false).ok().unwrap()[0].get("cover_keys").is_none());
+    }
     #[test]
     fn existing_collection_reopen_adds_parent_index_without_changing_membership() {
         let t = tempfile::tempdir().unwrap();

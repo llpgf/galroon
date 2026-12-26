@@ -100,6 +100,7 @@ pub mod split_private;
 pub mod steam;
 pub mod steam_links;
 pub mod suggestions;
+mod tag_batches;
 mod timeline;
 pub mod translation;
 pub mod trial;
@@ -505,8 +506,12 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/works/{id}/related-tags", get(entity_tags::work_reasons))
         .route("/api/entity-tags/{id}", get(entity_tags::read).post(entity_tags::edit))
         .route("/api/custom-tags", get(custom_tags::list).post(custom_tags::create))
+        .route("/api/custom-tags/assignments", post(tag_batches::assignments))
+        .route("/api/custom-tags/batch", post(tag_batches::batch))
+        .route("/api/custom-tags/batch/undo", post(tag_batches::undo))
         .route("/api/custom-tags/{id}", post(custom_tags::edit))
         .route("/api/custom-tags/{id}/membership", get(custom_tags::membership))
+        .route("/api/custom-tags/{id}/entities", get(entity_tags::tagged))
         .route("/api/smart-lists/options", get(smart_relations::options))
         .route("/api/smart-lists/preview", post(smart_snapshots::preview))
         .route("/api/smart-lists/{id}/to-manual", post(smart_snapshots::to_manual))

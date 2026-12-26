@@ -617,7 +617,10 @@ kbd {
   bottom: 24px;
   left: 50%;
   display: grid;
+  justify-items: center;
   gap: 8px;
+  /* Its own width, not the half of the screen that is right of its left edge. */
+  width: max-content;
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -644,6 +647,20 @@ kbd {
 }
 .toast .btn-icon {
   color: inherit;
+}
+.toast .toast-action {
+  flex: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.toast .toast-action:hover {
+  background: color-mix(in srgb, currentColor 24%, transparent);
 }
 @keyframes toast {
   from {

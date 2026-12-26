@@ -33,6 +33,8 @@ type Navigation = {
   go: (view: View) => void;
   /** A list at its own address. */
   openList: (list: ListAddress) => void;
+  /** One of your own tags at its own address. */
+  openTag: (id: string) => void;
   /** A favourite character, person or company at its own address. Passing it paints its name and picture at once. */
   openEntity: (entity: Entity) => void;
   entityOf: (id: string) => Entity | undefined;
@@ -168,11 +170,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     },
     [push],
   );
-  const { view, list, entity } = route;
+  const { view, list, entity, tag } = route;
   const openList = useCallback(
     (next: ListAddress) => push({ view: 'lists', work: null, list: next }),
     [push],
   );
+  const openTag = useCallback((id: string) => push({ view: 'tags', work: null, tag: id }), [push]);
   const openEntity = useCallback(
     (next: Entity) => {
       entities.set(next.id, next);
@@ -183,9 +186,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const openWork = useCallback(
     (work: Work, search?: DiscoveryQuery) => {
       seeds.set(work.id, { work, search });
-      push({ view, work: work.id, list, entity });
+      push({ view, work: work.id, list, entity, tag });
     },
-    [push, seeds, view, list, entity],
+    [push, seeds, view, list, entity, tag],
   );
   const back = useCallback(() => {
     if (profile) {
@@ -200,9 +203,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       depth.current--;
       window.history.back();
     } else {
-      window.location.hash = formatRoute({ view, work: null, ...(route.work && { list, entity }) });
+      window.location.hash = formatRoute({ view, work: null, ...(route.work && { list, entity, tag }) });
     }
-  }, [profile, reference, view, list, entity, route.work]);
+  }, [profile, reference, view, list, entity, tag, route.work]);
   const setLibrary = useCallback(
     (change: Partial<LibraryView>) => setLibraryState(old => ({ ...old, ...change })),
     [],
@@ -211,6 +214,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     route,
     go,
     openList,
+    openTag,
     openEntity,
     entityOf: id => entities.get(id),
     openWork,

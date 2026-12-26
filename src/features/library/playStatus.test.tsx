@@ -77,6 +77,8 @@ it('offers no status as a collection segment and badges only the explicit status
       canWrite
       onAdd={noop}
       onSource={noop}
+      onManageTags={() => {}}
+      onListed={() => {}}
       onSelect={noop}
       titleMode="display"
       setTitleMode={noop}

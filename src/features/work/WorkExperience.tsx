@@ -38,6 +38,7 @@ export function WorkExperience({
   notices,
   files,
   facts,
+  tags,
   actions,
   children,
   onBack,
@@ -58,6 +59,8 @@ export function WorkExperience({
   files: ReactNode;
   /** Below the tags in the same column. */
   facts?: ReactNode;
+  /** Under the title: your own tags. */
+  tags?: ReactNode;
   actions: (view: { spoilers: boolean; toggleSpoilers: () => void }) => ReactNode;
   children: ReactNode;
   onBack: () => void;
@@ -151,6 +154,7 @@ export function WorkExperience({
                 vndbId={work.vndb_id}
                 bangumiId={work.bangumi_page}
                 steamId={work.steam_id}
+                tags={tags}
                 actions={actions({ spoilers, toggleSpoilers: () => setSpoilers(!spoilers) })}
                 onCompany={showCompany}
                 onSearch={showSearch}

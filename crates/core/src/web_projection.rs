@@ -98,6 +98,7 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/entity-tags/{id}", WebAccess::Unchanged),
     ("/api/custom-tags", WebAccess::Unchanged),
     ("/api/custom-tags/{id}/membership", WebAccess::Deny),
+    ("/api/custom-tags/{id}/entities", WebAccess::Unchanged),
     ("/api/smart-lists/options", WebAccess::Unchanged),
     ("/api/smart-lists/{id}/results", WebAccess::Project),
     ("/api/smart-lists", WebAccess::Unchanged),

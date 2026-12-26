@@ -223,6 +223,8 @@ const zhTW: Record<CoreCode, string> = {
   tag_exists: '已經有同名的標籤。',
   tag_merge_same: '請選擇另一個標籤來合併。',
   tag_name_length: '標籤名稱要有 1 到 80 個字元。',
+  tag_name_deleted: '已刪除的標籤仍使用這個名稱。請在「自訂標籤」還原它，或換一個名稱。',
+  tag_undo_in_use: '已有智慧清單用到這次新建的標籤，無法復原。',
   tag_target_gone: '目標標籤已不存在，請重新載入。',
   tag_undo_gone: '標籤之後又有變動，無法復原。',
   tasks_running: '有其他任務正在執行。請等它完成，或先到「活動」暫停。',

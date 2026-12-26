@@ -9,6 +9,7 @@
 @import "./library.css" layer(features);
 @import "./work.css" layer(features);
 @import "./lists.css" layer(features);
+@import "./tags.css" layer(features);
 @import "./stats.css" layer(features);
 @import "./settings.css" layer(features);
 @import "./entry.css" layer(features);
