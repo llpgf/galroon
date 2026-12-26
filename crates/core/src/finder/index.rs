@@ -177,6 +177,8 @@ pub struct Finder {
     /// The latest finished list, for searches while a newer one is made.
     entities: Mutex<Option<Arc<Vec<Entity>>>>,
     told: AtomicU64,
+    /// What was found beyond the collection lately.
+    pub(super) online: super::online::Cache,
 }
 #[derive(Clone, PartialEq)]
 struct Row {
@@ -198,6 +200,14 @@ impl Finder {
     /// Something the catalog revision does not cover has changed.
     pub(crate) fn tell(&self) {
         self.told.fetch_add(1, Ordering::SeqCst);
+    }
+    /// Whether a picture belongs to something a search beyond the collection has just found.
+    pub(crate) fn shows(&self, url: &str) -> bool {
+        self.online.shows(url)
+    }
+    #[cfg(test)]
+    pub(super) fn online_forget(&self) {
+        self.online.forget();
     }
     fn now(&self, c: &Connection) -> R<Moment> {
         let told = self.told.load(Ordering::SeqCst);

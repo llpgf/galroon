@@ -158,6 +158,12 @@ pub(crate) fn url(a: &App, route: &str) -> String {
             crate::release_calendar::seed(&a.state_dir, month);
             format!("{path}?month={}", crate::release_calendar::label(month))
         }
+        // Remembered already, like the next one.
+        "/api/vns/{id}/steam" => {
+            let pages = json!({"checked":crate::db::now(),"apps":[10]});
+            crate::exploration::save(a, &format!("vndb.steam.{id}"), &pages).unwrap();
+            path
+        }
         // Remembered already, so the read never asks VNDB: tests must not depend on the network.
         "/api/relationship-candidates/{id}" => {
             let candidate = json!({"id":id,"kind":"person","name":"Name","fetched_at":crate::db::now()});
@@ -272,6 +278,14 @@ async fn every_route_is_path_safe_for_web_on_both_transports() {
     }
     let (_, web) = request(&a, Transport::Loopback, "web", &cookie, "GET", "/api/resources/page").await;
     assert_eq!(serde_json::from_slice::<Value>(&web).unwrap(), owner);
+}
+#[tokio::test]
+async fn bangumi_is_not_asked_with_the_owners_account_for_a_reader() {
+    let (_t, a, _, cookie) = fixture();
+    let path = "/api/search/online?source=bangumi&q=%E5%A4%8F";
+    let (status, body) = request(&a, Transport::Loopback, "web", &cookie, "GET", path).await;
+    assert_eq!(status, 403);
+    assert!(String::from_utf8_lossy(&body).contains("desktop_only"));
 }
 #[tokio::test]
 async fn api_errors_and_nested_text_redact_unknown_unix_drive_and_unc_paths() {

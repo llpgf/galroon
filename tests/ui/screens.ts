@@ -126,6 +126,14 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     },
   ],
   ['palette', press('Control+k', async page => page.keyboard.type('夏'))],
+  [
+    'palette-online',
+    press('Control+k', async page => {
+      await page.keyboard.type('聖夜');
+      await page.keyboard.press('Shift+Enter');
+      await page.locator('.palette-source').first().waitFor();
+    }),
+  ],
   ['work', work('夏空のアステリズム'), true],
   ['work-bare', work('路地裏ねこ喫茶')],
   ['lists', visit('#/lists')],

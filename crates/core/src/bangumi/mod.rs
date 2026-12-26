@@ -50,6 +50,30 @@ fn connected(a: &App) -> Result<Account> {
 fn client(a: &App, account: &Account) -> Result<remote::Client> {
     remote::Client::new(credentials::read(&a.device_dir, &account.credential)?)
 }
+pub(crate) use remote::{picture, Client, Subject};
+pub(crate) use vndb::{decide, Decision};
+/// Who asks when someone searches Bangumi: the connected account, or a stranger. The name tells their answers apart.
+pub(crate) fn client_for_search(a: &App) -> Result<(Client, Option<String>)> {
+    let account = store::account(&a.db.read())?;
+    Ok(match account {
+        Some(account) => (client(a, &account)?, Some(account.user.username)),
+        None => (Client::public()?, None),
+    })
+}
+/// The page on VNDB that an entry of Bangumi names as its own, when it names exactly one of that kind.
+pub(crate) fn vndb_page(entry: &Value, prefix: char) -> Option<String> {
+    let address = crate::re!(r"^https?://(?:www\.)?vndb\.org/([a-z][0-9]{1,12})/?$");
+    let values = entry["infobox"].as_array().into_iter().flatten().map(|entry| &entry["value"]);
+    let texts = values.flat_map(|value| match value {
+        Value::Array(list) => list.iter().filter_map(|item| item["v"].as_str()).collect(),
+        one => one.as_str().into_iter().collect::<Vec<_>>(),
+    });
+    let mut found = texts.filter_map(|text| Some(address.captures(text.trim())?[1].to_owned()));
+    let mut found = found.by_ref().filter(|id| id.starts_with(prefix)).collect::<Vec<_>>();
+    found.sort();
+    found.dedup();
+    found.pop().filter(|_| found.is_empty())
+}
 fn state(a: &App) -> Result<Value> {
     let c = a.db.read();
     let account = store::account(&c)?;

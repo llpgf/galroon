@@ -22,7 +22,7 @@ The first time you file something you choose the folder everything is filed into
 
 ## Finding a title
 
-- **Search:** `Ctrl K` on any page. Part of a title, the original, romanized or translated one, a studio or a tag all work, and so do voices, staff and characters, by any name they use. A typo or two still finds the closest.
+- **Search:** `Ctrl K` on any page. Part of a title, the original, romanized or translated one, a studio or a tag all work, and so do voices, staff and characters, by any name they use. A typo or two still finds the closest. To look beyond your collection, press `Shift Enter` to search VNDB, Bangumi and Steam for the same words. The page of a work links to its pages there.
 - **Collection:** filter by status, tag, studio, year, language and whether the files are there, and switch between layouts.
 - **Lists:** order a manual list yourself, or let a smart list follow its rules.
 - **Home:** what arrived last, your play board, and each month's releases.

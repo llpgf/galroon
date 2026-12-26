@@ -73,7 +73,7 @@ export async function search(words: string, order: Order, signal: AbortSignal): 
 }
 
 /** Zhuyin on its way to becoming a character: not yet something to look for. */
-const unfinished = (words: string) => /[\u3105-\u312f\u31a0-\u31bfˊˇˋ˙]/.test(words);
+export const unfinished = (words: string) => /[\u3105-\u312f\u31a0-\u31bfˊˇˋ˙]/.test(words);
 /** Whether Core was not reached at all, rather than refusing. */
 const unreached = (error: unknown) => !(error instanceof ApiRequestError);
 

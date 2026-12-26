@@ -149,6 +149,8 @@ export function WorkExperience({
                 studio={work.developer}
                 released={work.released}
                 vndbId={work.vndb_id}
+                bangumiId={work.bangumi_page}
+                steamId={work.steam_id}
                 actions={actions({ spoilers, toggleSpoilers: () => setSpoilers(!spoilers) })}
                 onCompany={showCompany}
                 onSearch={showSearch}

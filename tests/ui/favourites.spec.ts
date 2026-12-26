@@ -54,6 +54,9 @@ test('marks a character on its page and finds it among the favourites', async ()
 
 test('someone found by search opens over a favourite and closes back onto it', async () => {
   await favour(stage.core);
+  // Studios are known from the works Core has read. By itself it reads them in no particular order.
+  const made = (await stage.core.api<Work[]>('/works')).find(work => work.developer === 'Clover Garden')!;
+  await stage.core.api(`/works/${made.id}/exploration`);
   const [id] = FAVOURITES.characters;
   await page.goto(`${ORIGIN}/#/favourites/${id}`);
   await expect(heart()).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });

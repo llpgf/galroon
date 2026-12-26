@@ -138,6 +138,18 @@
   display: inline-flex;
   align-items: center;
 }
+.site-links {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.work-facts > .site-links::before {
+  /* The gap between the links comes after the dot as well. */
+  margin-right: -5px;
+}
+.site-links a {
+  display: inline-flex;
+  align-items: center;
+}
 .work-facts :is(button, a) {
   color: var(--text-2);
   text-decoration: none;
@@ -148,6 +160,9 @@
 }
 .work-facts a svg {
   margin-left: 5px;
+}
+.work-facts a .site-icon {
+  margin: 0 5px 0 0;
 }
 .work-facts :is(button, a):hover {
   color: var(--text);

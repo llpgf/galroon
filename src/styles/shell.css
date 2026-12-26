@@ -438,9 +438,17 @@
   color: var(--text-2);
   font-size: 12.5px;
 }
+.palette-source {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 .palette-empty {
   margin: 0;
-  padding: 18px 18px 30px;
+  padding: 18px 18px 8px;
   text-align: center;
 }
 .palette footer {

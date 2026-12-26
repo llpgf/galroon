@@ -1,6 +1,7 @@
 //! Finding anything in the collection by a name one half remembers: works by title, alias, Bangumi's Chinese
 //! title, studio or tag, and the people, characters and studios behind them by any name they ever used.
 mod index;
+pub mod online;
 #[cfg(test)]
 mod tests;
 mod text;

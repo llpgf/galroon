@@ -713,6 +713,10 @@ export interface Work {
   vndb_sync_id?: number | null;
   vndb_sync_hidden?: boolean;
   bangumi_id?: number | null;
+  /** Its page on Bangumi, also when nothing is synced with it. */
+  bangumi_page?: number | null;
+  /** Its page on Steam, which was chosen or belongs to one of its releases. */
+  steam_id?: number | null;
   bangumi_hidden?: boolean;
   added_order?: number;
   preferred_release_id?: string | null;

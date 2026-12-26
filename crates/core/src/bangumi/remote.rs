@@ -143,7 +143,7 @@ impl Client {
         let base = std::env::var("GALROON_BANGUMI_API").ok().filter(|v| !v.is_empty());
         Self::at(String::new(), base.unwrap_or_else(|| "https://api.bgm.tv".into()))
     }
-    pub(super) fn at(token: String, base: String) -> Result<Self> {
+    pub(crate) fn at(token: String, base: String) -> Result<Self> {
         let http = reqwest::Client::builder()
             .user_agent(concat!(
                 "llpgf/Galroon/",
@@ -214,6 +214,28 @@ impl Client {
             Self::json(self.send(reqwest::Method::POST, "/v0/search/subjects?limit=10", Some(body)).await?)
                 .await?;
         Ok(found.data.unwrap_or_default())
+    }
+    /// What a person's search finds among `subjects` (games only), `characters` or `persons`, as Bangumi sends it.
+    pub async fn find(&self, what: &str, words: &str, most: usize) -> Result<Value> {
+        let mut body = json!({"keyword":words});
+        if what == "subjects" {
+            body["sort"] = json!("match");
+            body["filter"] = json!({"type":[4]});
+        }
+        let path = format!("/v0/search/{what}?limit={most}");
+        let sent = self.send(reqwest::Method::POST, &path, Some(body)).await;
+        let sent = sent.map_err(|error| match error {
+            // The others speak of a sync that is retried by itself.
+            Error(text) if text != crate::say::BANGUMI_REJECTED.text => {
+                Error(crate::say::BANGUMI_SEARCH_FAILED.into())
+            }
+            rejected => rejected,
+        })?;
+        let mut found: Value = Self::json(sent).await?;
+        Ok(match found["data"].take() {
+            Value::Array(data) => data.into(),
+            _ => json!([]),
+        })
     }
     pub async fn subject(&self, id: i64) -> Result<Subject> {
         let subject: Subject =
