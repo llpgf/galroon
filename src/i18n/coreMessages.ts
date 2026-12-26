@@ -12,6 +12,13 @@ const en: Partial<Record<CoreCode, string>> = {
 };
 
 const zhTW: Record<CoreCode, string> = {
+  care_source_fixed: 'Galroon 把整理好或隔離的檔案放在這個資料夾，所以不能移除。',
+  care_source_quarantine: '這個來源還有檔案在隔離區。請先還原，再移除來源。',
+  care_plan_partial: '這些檔案有一個只執行了一半的計畫，請先完成它。',
+  care_missing_changed: '遺失的檔案有變動，請重新查看清單。',
+  care_all_missing: '這個來源的檔案全都不見了。請更改它的位置，或直接移除來源。',
+  care_source_offline: '這個來源離線或是空的，無法判斷哪些檔案真的不見了。請先重新連接。',
+  job_source_removed: '這個來源已從收藏移除。',
   account_not_connected: '請先連結帳號。',
   already_exists: '這個項目已經存在。',
   another_change_running: '另一項變更正在進行，請稍後再試。',
@@ -131,6 +138,7 @@ const zhTW: Record<CoreCode, string> = {
   match_partial_title: '只有部分標題相符，副標題或版本需要確認。',
   match_release_conflict: '資料夾標示的品牌與發售日屬於另一部同名作品，需要確認。',
   match_search_incomplete: '搜尋未完成。VNDB 恢復連線後請重新整理。',
+  match_turned_off: '自動配對已關閉。',
   match_superseded: '已由較新的自動配對取代。',
   match_too_many: 'VNDB 上同名的作品太多，無法確定是哪一部。請手動選擇作品。',
   match_unreadable_title: '無法解讀來源標題。',

@@ -9,6 +9,7 @@ import {
   Radio,
   ScanLine,
   SlidersHorizontal,
+  Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, isLocalDesktop, revealInFolder, type Job, type Root } from '../../core/api';
@@ -34,6 +35,7 @@ export function SourceCard({
   onChanged,
   onScanOptions,
   onRelocate,
+  onRemove,
   onUnmatched,
   onActivity,
 }: {
@@ -46,6 +48,7 @@ export function SourceCard({
   onChanged: () => Promise<void>;
   onScanOptions: (exclude: string[]) => void;
   onRelocate: () => void;
+  onRemove: () => void;
   onUnmatched: () => void;
   onActivity: () => void;
 }) {
@@ -164,6 +167,21 @@ export function SourceCard({
                         )}
                       </>
                     )}
+                    {root.role !== 'managed' && (
+                      <>
+                        <hr />
+                        <MenuItem
+                          danger
+                          icon={<Trash2 size={16} />}
+                          onSelect={() => {
+                            close();
+                            onRemove();
+                          }}
+                        >
+                          {t('removeSourceMenu')}
+                        </MenuItem>
+                      </>
+                    )}
                   </>
                 );
               }}
@@ -181,6 +199,10 @@ export function SourceCard({
               <Button size="s" onClick={onRelocate}>
                 {t('remapTitle')}
               </Button>
+            ) : canWrite && advice === 'missing' ? (
+              <a className="btn btn-secondary btn-s" href="#/settings/care">
+                {t('sourceSeeMissing')}
+              </a>
             ) : undefined
           }
         >

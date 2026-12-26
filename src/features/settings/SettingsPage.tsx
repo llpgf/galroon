@@ -8,6 +8,7 @@ import { PageBar } from '../../ui/PageBar';
 import { AboutPanel } from './AboutPanel';
 import { AppearancePanel } from './AppearancePanel';
 import { BANGUMI_SYNC, type BangumiRow } from './bangumi';
+import { AutoMatchRow } from './AutoMatchRow';
 import { ClientCachePanel } from './ClientCachePanel';
 import { CollectionPanel } from './CollectionPanel';
 import { SettingsGroup, SettingsRow } from './parts';
@@ -19,10 +20,14 @@ const ArtworkCachePanel = lazyPanel(() => import('./ArtworkCachePanel').then(m =
 const BackupPanel = lazyPanel(() => import('./BackupPanel').then(m => m.BackupPanel));
 const CorePanel = lazyPanel(() => import('./CorePanel').then(m => m.CorePanel));
 const DiagnosticsPanel = lazyPanel(() => import('./DiagnosticsPanel').then(m => m.DiagnosticsPanel));
+const MetadataDefaults = lazyPanel(() => import('./MetadataDefaults').then(m => m.MetadataDefaults));
+const MissingFiles = lazyPanel(() => import('./MissingFiles').then(m => m.MissingFiles));
+const SkippedFiles = lazyPanel(() => import('./SkippedFiles').then(m => m.SkippedFiles));
 const OfflineArtworkPanel = lazyPanel(() => import('./OfflineArtworkPanel').then(m => m.OfflineArtworkPanel));
 const VndbSync = lazyPanel(() => import('./SyncAccount').then(m => m.SyncAccount<VndbRow>));
 const BangumiSync = lazyPanel(() => import('./SyncAccount').then(m => m.SyncAccount<BangumiRow>));
 const FavouriteSync = lazyPanel(() => import('./FavouriteSync').then(m => m.FavouriteSync));
+const ShortcutsPanel = lazyPanel(() => import('./ShortcutsPanel').then(m => m.ShortcutsPanel));
 const TranslationPanel = lazyPanel(() => import('./TranslationPanel').then(m => m.TranslationPanel));
 
 /** What each role may change decides which sections and rows exist at all. */
@@ -36,6 +41,7 @@ export function SettingsPage() {
       id: 'appearance',
       entries: [
         { row: 'theme', keys: ['themeSetting', 'themeDark', 'themeLight'] },
+        ...(isDesktop ? [{ row: 'text-size', keys: ['textSize', 'textSizeHint'] }] : []),
         { row: 'language', keys: ['language'] },
         { row: 'safe', keys: ['safeMode', 'safeHint'] },
         { row: 'titles', keys: ['titleDisplay', 'titleDisplayHint'] },
@@ -67,6 +73,25 @@ export function SettingsPage() {
             {owner && <ArtworkCachePanel />}
             <ClientCachePanel />
           </SettingsGroup>
+        </>
+      ),
+    },
+    canWrite && {
+      id: 'care',
+      entries: [
+        { row: 'auto-match', keys: ['autoMatch', 'autoMatchHint'] },
+        { row: 'missing', keys: ['missingTitle', 'missingHint'] },
+        { row: 'skipped', keys: ['skippedTitle', 'skippedHint'] },
+        { row: 'metadata-defaults', keys: ['metadataDefaults', 'metadataDefaultsHint'] },
+      ],
+      content: (
+        <>
+          <SettingsGroup title={t('careMatching')}>
+            <AutoMatchRow />
+          </SettingsGroup>
+          <MissingFiles />
+          <SkippedFiles />
+          <MetadataDefaults />
         </>
       ),
     },
@@ -124,6 +149,7 @@ export function SettingsPage() {
       id: 'core',
       entries: [
         { row: 'core', keys: ['coreComputer', 'connectionDetails', 'savedCores'] },
+        ...(canWrite ? [{ row: 'device-name', keys: ['coreName', 'coreNameHint'] }] : []),
         ...(isDesktop && owner ? [{ row: 'stop', keys: ['backgroundCore', 'stopCore'] }] : []),
       ],
       content: <CorePanel />,
@@ -139,6 +165,11 @@ export function SettingsPage() {
       content: <BackupPanel allowRestore={owner} onRestored={async () => window.location.reload()} />,
     },
     {
+      id: 'shortcuts',
+      entries: [],
+      content: <ShortcutsPanel />,
+    },
+    {
       id: 'about',
       entries: [
         { row: 'updates', keys: ['updates', 'updateClientVersion'] },
@@ -147,7 +178,7 @@ export function SettingsPage() {
       ],
       content: (
         <>
-          <AboutPanel updates={updates} coreVersion={context?.core.version} canWrite={canWrite} />
+          <AboutPanel updates={updates} core={context?.core} canWrite={canWrite} />
           {(!isDesktop || owner) && (
             <SettingsGroup title={t('settingsHelp')}>
               <DiagnosticsPanel core={isDesktop} />

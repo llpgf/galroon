@@ -3,7 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../core/api', () => ({ api: vi.fn(() => new Promise(() => {})), artworkBlob: vi.fn() }));
 import i18n from 'i18next';
 import { MetadataEditor } from './MetadataEditor';
-import { draftChanged, draftFromSnapshot, saveBody, type MetadataSnapshot } from './metadataDraft';
+import { autoField, draftChanged, draftFromSnapshot, saveBody, type MetadataSnapshot } from './metadataDraft';
 import type { Work } from '../../core/api';
 const work: Work = {
   id: 'w1',
@@ -60,6 +60,18 @@ describe('MetadataEditor', () => {
       preferences: { title: 'vndb', tags: 'manual', developer: 'manual', cover: 'auto' },
     });
     expect(saveBody(edited, 3).patch).not.toHaveProperty('title');
+  });
+  it('follows the source the collection prefers, and the usual order when that one has nothing', () => {
+    const snapshot: MetadataSnapshot = {
+      source: { title: 'V', developer: 'Studio V' },
+      overrides: {},
+      revision: 1,
+      providers: { vndb: { title: 'V', developer: 'Studio V' }, bangumi: { title: 'B', developer: '' } },
+      defaults: { title: 'bangumi', developer: 'bangumi' },
+    };
+    expect(autoField(snapshot, 'title')).toEqual({ value: 'B', from: 'bangumi' });
+    expect(autoField(snapshot, 'developer')).toEqual({ value: 'Studio V', from: 'vndb' });
+    expect(autoField({ ...snapshot, defaults: {} }, 'title').value).toBe('V');
   });
   it('keeps unsaved edits and an uploaded cover when a source fetch refreshes the snapshot', () => {
     const before: MetadataSnapshot = {

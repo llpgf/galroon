@@ -18,7 +18,7 @@ The user explicitly requested a continuous Roon-like workflow: watch sources, no
 - Schema 11 adds `match_items` and lookup indexes. Existing migration machinery makes a credential-sanitized SQLite backup before upgrading schema 10.
 - Membership/revision/fingerprint are rechecked in the same transaction that creates/reuses the work, follows merge history, binds the resource, records resource history and marks the queue item complete. A concurrent manual edit wins.
 - Original titles/notes/overrides on existing works remain intact. Matched resources receive an unclassified edition and a role from the resource-type rules below (unknown when unclear); work identification does not establish exact edition, completeness or file equivalence.
-- `matching::search` remains a read-only candidate API. `automatch` performs catalog admission; `/api/matching/start` bootstraps once and `/api/matching/refresh` retries. Browser read-only sessions can see progress/updates but cannot start or control matching.
+- `matching::search` remains a read-only candidate API. `automatch` performs catalog admission; `/api/matching/start` starts the first run or one for a newer algorithm, and never turns matching on again after someone turned it off ([library care](LIBRARY_CARE.md)). `/api/matching/refresh` retries, also while it is off. Browser read-only sessions can see progress/updates but cannot start or control matching.
 - No automatic rename, move, extraction, hashing, quarantine or file-plan approval. Original game files remain in place. SQLite stays local to one Core.
 - Source watcher and matcher run independently of the frontend. Core shutdown stops scheduling and retains existing busy-job protection.
 

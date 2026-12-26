@@ -67,6 +67,7 @@ export function SourcesPage() {
               onChanged={refresh}
               onScanOptions={exclude => open({ kind: 'scan', root, exclude })}
               onRelocate={() => open({ kind: 'remap', root })}
+              onRemove={() => open({ kind: 'removeSource', root })}
               onUnmatched={() => {
                 setOrganizeStatus('unmatched');
                 go('organize');

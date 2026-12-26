@@ -8,6 +8,7 @@ vi.mock('../core/api', () => ({
   isDesktop: false,
 }));
 import i18n from 'i18next';
+import type { CollectionContext } from '../core/api';
 import { APP_VERSION } from '../core/version';
 import { UpdateBanner } from './UpdateBanner';
 import { AboutPanel } from '../features/settings/AboutPanel';
@@ -80,12 +81,48 @@ describe('release notice UI', () => {
       renderToStaticMarkup(<UpdateBanner updates={makeUpdates({ state: null })} coreVersion={APP_VERSION} />),
     ).toBe('');
   });
+  const core = (version: string): CollectionContext['core'] => ({
+    device: { id: 'device', name: 'Living room NAS', platform: 'linux' },
+    instance_id: 'instance',
+    version,
+    location: 'local',
+    transport: 'lan',
+  });
+  it('gives the app and Core a card each, with their own version, state and release', async () => {
+    await i18n.changeLanguage('en');
+    const about = (version: string, latest: string | null) =>
+      renderToStaticMarkup(
+        <AboutPanel
+          updates={makeUpdates({
+            state: {
+              ...state,
+              last_checked: 1,
+              last_error: null,
+              update_available: !!latest,
+              latest: latest ? { ...state.latest!, version: latest } : null,
+            },
+          })}
+          core={core(version)}
+          canWrite
+        />,
+      );
+    const same = about(APP_VERSION, null);
+    expect(same).toContain('Core on Living room NAS');
+    expect(same.match(/Up to date/g)).toHaveLength(2);
+    expect(same).toContain(`/releases/tag/v${APP_VERSION}"`);
+    // Only the half that is behind is told so, and it wins over a newer release.
+    const older = about('0.0.1', null);
+    expect(older).toContain('/releases/tag/v0.0.1"');
+    expect(older.match(/Older than the other part/g)).toHaveLength(1);
+    expect(older).toContain(`Older than the other part (${APP_VERSION})`);
+    expect(about(APP_VERSION, '99.0.0').match(/99\.0\.0 is available/g)!.length).toBeGreaterThanOrEqual(2);
+  });
   it('offers update controls only to writable roles and always includes About', () => {
     const updates = makeUpdates();
     const web = renderToStaticMarkup(
-      <AboutPanel updates={updates} coreVersion={APP_VERSION} canWrite={false} />,
+      <AboutPanel updates={updates} core={core(APP_VERSION)} canWrite={false} />,
     );
-    expect(web).toContain(`App ${APP_VERSION} · Core ${APP_VERSION}`);
+    expect(web).toContain('This page');
     expect(web).toContain('Release page');
     expect(web).not.toContain('role="switch"');
     expect(web).not.toContain('Check now');
@@ -128,7 +165,7 @@ describe('release notice UI', () => {
       needsForceConfirm: true,
     });
     const blockedHtml = renderToStaticMarkup(
-      <AboutPanel updates={blocked} coreVersion={APP_VERSION} canWrite />,
+      <AboutPanel updates={blocked} core={core(APP_VERSION)} canWrite />,
     );
     expect(blockedHtml).toContain('Pause tasks and update');
     expect(blockedHtml).toContain('notice-warn');
