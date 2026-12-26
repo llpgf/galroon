@@ -10,7 +10,7 @@ import { SourceCard } from './SourceCard';
 
 export function SourcesPage() {
   const { t } = useTranslation();
-  const { canWrite, generation, jobPage, refresh, roots } = useCatalog(),
+  const { canFile, canWrite, generation, jobPage, refresh, roots } = useCatalog(),
     { open } = useDialogs(),
     { go, setOrganizeStatus } = useNavigation();
   const offline = roots.filter(root => !root.online).length;
@@ -32,7 +32,7 @@ export function SourcesPage() {
             : undefined
         }
         actions={
-          canWrite &&
+          canFile &&
           roots.length > 0 && (
             <Button icon={<Plus size={16} />} aria-label={t('addSource')} onClick={add}>
               {t('addSource')}
@@ -46,7 +46,7 @@ export function SourcesPage() {
             icon={<HardDrive size={28} />}
             title={t('emptyTitle')}
             action={
-              canWrite && (
+              canFile && (
                 <Button variant="primary" size="l" icon={<Plus size={18} />} onClick={add}>
                   {t('addSource')}
                 </Button>
@@ -63,6 +63,7 @@ export function SourcesPage() {
               jobs={jobPage.items}
               generation={generation}
               canWrite={canWrite}
+              canFile={canFile}
               lead={roots.length === 1}
               onChanged={refresh}
               onScanOptions={exclude => open({ kind: 'scan', root, exclude })}

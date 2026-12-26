@@ -5,11 +5,19 @@ import { readStored, writeStored } from '../core/storage';
 import { Button } from '../ui/Button';
 import { Notice } from '../ui/Feedback';
 import { Segmented } from '../ui/Segmented';
+import { OutsideLogin } from './OutsideLogin';
 
 /** Which of the two ways in this browser used last, so a returning owner lands on the right one. */
 const WAY = 'galroon.signIn';
 type Way = 'code' | 'password';
-export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) {
+export function WebLogin({
+  onConnected,
+  onTransport,
+}: {
+  onConnected: () => Promise<void>;
+  /** Told how this browser reaches Core once that is known, as the page around the form says how to sign in. */
+  onTransport?: (transport: string) => void;
+}) {
   const { t } = useTranslation();
   const [url, setUrl] = useState(browserCoreUrl()),
     [password, setPassword] = useState(''),
@@ -18,18 +26,19 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [code, setCode] = useState(''),
-    [lan, setLan] = useState(false),
+    /** How this browser reaches Core; empty when Core does not say, unknown until it answered. */
+    [transport, setTransport] = useState<string>(),
     [way, setWay] = useState<Way>(() => (readStored(WAY) === 'password' ? 'password' : 'code'));
   useEffect(() => {
     const controller = new AbortController();
-    setLan(false);
-    void webAccessTransport(url, controller.signal)
-      .then(transport => {
-        if (!controller.signal.aborted && transport === 'lan') setLan(true);
-      })
-      .catch(() => {});
+    const answered = (value = '') => {
+      if (controller.signal.aborted) return;
+      setTransport(value);
+      onTransport?.(value);
+    };
+    void webAccessTransport(url, controller.signal).then(answered, () => answered());
     return () => controller.abort();
-  }, [url]);
+  }, [url, onTransport]);
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -48,6 +57,9 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
     await webLogin(url, password, name || t('ownerBrowser'));
     writeStored(WAY, 'password');
   };
+  // Outside the home there is another form, so none is shown before it is known which.
+  if (transport === undefined) return <div className="entry-form" aria-busy="true" />;
+  if (transport === 'remote') return <OutsideLogin url={url} onConnected={onConnected} />;
   return (
     <div className="entry-form">
       {import.meta.env.DEV && (
@@ -127,7 +139,7 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
           {t('signInOwnerBrowser')}
         </Button>
       </form>
-      {import.meta.env.DEV && !lan && (
+      {import.meta.env.DEV && transport !== 'lan' && (
         <details>
           <summary>{t('developmentConnection')}</summary>
           <form

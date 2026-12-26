@@ -114,7 +114,7 @@ export function LibraryBrowser({
   /** Core can look for works with every one of several tags. */
   canMatchAll?: boolean;
   onAdd: () => void;
-  onSource: () => void;
+  onSource?: () => void;
   onManageTags: () => void;
   /** A smart list was made from the filters. */
   onListed: (id: string) => void;
@@ -576,7 +576,7 @@ export function LibraryBrowser({
             icon={<HardDrive size={28} />}
             title={t('emptyTitle')}
             action={
-              canWrite && (
+              onSource && (
                 <Button variant="primary" size="l" onClick={onSource}>
                   {t('addSource')}
                 </Button>

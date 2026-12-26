@@ -18,6 +18,10 @@ The Core currently binds only loopback and rejects non-loopback Host headers. Br
 
 Schema v5 adds device session fields, hashed pairing codes and attempt counters. Export and migration snapshots purge session verifiers, owner password settings, pairing codes and attempt counters, with secure-delete/VACUUM. Restoring a backup requires setting up browser access again through the local owner. Existing game files are unaffected.
 
+## Outside the home
+
+Browsers outside use an entrance of their own with stricter rules, a second factor and no file operations: [REMOTE.md](REMOTE.md).
+
 ## API contract
 
 | Route | Access | Result |
@@ -32,6 +36,8 @@ Schema v5 adds device session fields, hashed pairing codes and attempt counters.
 | `POST /api/access/pair` | Allowed Origin | Desktop credential from code |
 | `GET /api/access/devices` | Local owner | Session inventory without verifiers, with each desktop's permission mode |
 | `POST /api/access/devices/{id}/revoke` | Local owner | Immediate revocation |
+| `GET /api/access/browsers` | Local owner or password browser | Signed-in browsers, without paired programs |
+| `POST /api/access/browsers/{id}/revoke` | Local owner or password browser; Origin for cookies | Signs that browser out |
 | `POST /api/access/devices/{id}/permission` | Local owner | Set an active desktop credential's permission mode |
 
 ## Evidence and references

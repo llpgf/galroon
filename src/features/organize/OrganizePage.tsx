@@ -17,17 +17,18 @@ import { useBatch } from './useBatch';
 /** The inbox of the collection: what arrived is matched to a work, then filed under it. */
 export function OrganizePage() {
   const { t } = useTranslation();
-  const { busy, canWrite, context, generation, jobPage, refresh, roots, summary } = useCatalog(),
+  const { busy, canFile, canWrite, context, generation, jobPage, refresh, roots, summary } = useCatalog(),
     { open, previewMove } = useDialogs(),
     { openWork, organizeStatus, setOrganizeStatus } = useNavigation(),
     { safe } = usePreferences();
   const { run } = useBatchRun();
-  const batch = useBatch(canWrite, generation, !!run);
+  const batch = useBatch(canFile, generation, !!run);
   const [kinds, setKinds] = useState(false);
   // Opened from the sidebar it starts where there is something to do, and then stays where it was left.
-  const stage: OrganizeStage = !canWrite
+  const wanted: OrganizeStage = !canWrite
     ? 'all'
     : organizeStatus || (summary.unassigned ? 'unmatched' : 'to_file');
+  const stage = wanted === 'to_file' && !canFile ? 'all' : wanted;
   useEffect(() => {
     if (canWrite && !organizeStatus) setOrganizeStatus(stage);
   }, []);
@@ -46,8 +47,8 @@ export function OrganizePage() {
     onReferences: (resource: Resource) => open({ kind: 'references', resource }),
     onGroup: (resource: Resource) => open({ kind: 'regroup', resource }),
     onMatch: (resource: Resource) => open({ kind: 'match', resource }),
-    onPreview: (resource: Resource) => previewMove(resource, batch.found?.managed_root),
   };
+  const onPreview = (resource: Resource) => previewMove(resource, batch.found?.managed_root);
   return (
     <>
       <PageBar title={t('organizeTitle')} />
@@ -62,12 +63,16 @@ export function OrganizePage() {
               count: summary.unassigned,
               waiting: summary.unassigned > 0,
             },
-            {
-              value: 'to_file',
-              label: t('stageFile'),
-              count: batch.found ? (batch.found.more ? `${toFile}+` : toFile) : undefined,
-              waiting: toFile > 0,
-            },
+            ...(canFile
+              ? [
+                  {
+                    value: 'to_file' as const,
+                    label: t('stageFile'),
+                    count: batch.found ? (batch.found.more ? `${toFile}+` : toFile) : undefined,
+                    waiting: toFile > 0,
+                  },
+                ]
+              : []),
             { value: 'all', label: t('stageAll'), count: summary.resources },
           ]}
         />
@@ -86,7 +91,7 @@ export function OrganizePage() {
             roots={roots}
             toFile={toFile}
             onChanged={refresh}
-            onNext={() => go('to_file')}
+            onNext={() => go(canFile ? 'to_file' : 'all')}
             {...dialogs}
           />
         ) : stage === 'to_file' ? (
@@ -100,6 +105,7 @@ export function OrganizePage() {
             onWork={openWork}
             onKinds={() => setKinds(true)}
             onUnmatched={() => go('unmatched')}
+            onPreview={onPreview}
             {...dialogs}
           />
         ) : (
@@ -111,6 +117,7 @@ export function OrganizePage() {
             filed={filed}
             byRole={context?.capabilities.resource_role_filter === true}
             onKinds={() => setKinds(true)}
+            onPreview={canFile ? onPreview : undefined}
             {...dialogs}
           />
         )}

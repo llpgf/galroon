@@ -201,7 +201,7 @@ async fn only_socket_peer_controls_rate_limit_and_loopback_is_one_source() {
         for i in 0..12 {
             let peer: SocketAddr =
                 if i == 11 { "192.168.1.2:1000" } else { "192.168.1.1:1000" }.parse().unwrap();
-            let request = Request::builder()
+            let mut request = Request::builder()
                 .method("POST")
                 .uri("/api/access/pair")
                 .header(header::HOST, host)
@@ -210,11 +210,14 @@ async fn only_socket_peer_controls_rate_limit_and_loopback_is_one_source() {
                     format!("{}://{host}", if transport == Transport::Lan { "https" } else { "http" }),
                 )
                 .header(header::CONTENT_TYPE, "application/json")
-                .header("x-forwarded-for", format!("10.0.0.{i}"))
-                .header("x-forwarded-proto", "http")
-                .extension(ConnectInfo(PeerAddr(peer)))
-                .body(Body::from(r#"{"code":"invalid"}"#))
-                .unwrap();
+                .extension(ConnectInfo(PeerAddr(peer)));
+            // On loopback these mean a tunnel in front of it, which is refused (remote_tests.rs).
+            if transport == Transport::Lan {
+                request = request
+                    .header("x-forwarded-for", format!("10.0.0.{i}"))
+                    .header("x-forwarded-proto", "http");
+            }
+            let request = request.body(Body::from(r#"{"code":"invalid"}"#)).unwrap();
             let response = router.clone().oneshot(request).await.unwrap();
             let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
             let error: Value = serde_json::from_slice(&bytes).unwrap();

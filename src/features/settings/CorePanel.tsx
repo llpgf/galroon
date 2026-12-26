@@ -57,7 +57,7 @@ function DeviceName({ name, onChanged }: { name: string; onChanged: () => Promis
 /** The computer that keeps the collection, and which Core this app is connected to. */
 export function CorePanel() {
   const { t } = useTranslation();
-  const { act, busy, canWrite, context, identity, refresh } = useCatalog();
+  const { act, busy, canFile, context, identity, outside, refresh } = useCatalog();
   const [stopping, setStopping] = useState(false);
   return (
     <>
@@ -68,7 +68,7 @@ export function CorePanel() {
             title={context.core.device.name}
             hint={`Core ${context.core.version} · ${context.core.device.platform}`}
           />
-          {canWrite && (
+          {canFile && (
             <DeviceName key={context.core.device.name} name={context.core.device.name} onChanged={refresh} />
           )}
           {isDesktop && identity?.can_manage_access && (
@@ -104,7 +104,7 @@ export function CorePanel() {
               items={[
                 [t('collectionId'), <code key="collection">{context.library.id}</code>],
                 [t('deviceId'), <code key="device">{context.core.device.id}</code>],
-                [t('coreConnection'), t('localComputerConnection')],
+                [t('coreConnection'), t(outside ? 'outsideConnection' : 'localComputerConnection')],
                 [t('supportedApi'), `${context.api.min}–${context.api.max}`],
               ]}
             />

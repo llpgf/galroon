@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { connect, isDesktop } from '../core/api';
 import { coreText } from '../core/coreText';
@@ -15,11 +16,15 @@ export function Connect() {
   const { busy, connection, enter, error, reportError } = useCatalog();
   const trial = useTrial();
   const { phase, error: reason, retrying } = useConnectionView(connection);
+  const [transport, setTransport] = useState<string>();
   if (!isDesktop)
     return (
-      <EntryFrame title={t('webSignIn')} hint={t('webSignInHint')}>
+      <EntryFrame
+        title={t('webSignIn')}
+        hint={transport !== undefined && t(transport === 'remote' ? 'outsideSignInHint' : 'webSignInHint')}
+      >
         {error && <Notice tone="danger">{error}</Notice>}
-        <WebLogin onConnected={enter} />
+        <WebLogin onConnected={enter} onTransport={setTransport} />
       </EntryFrame>
     );
   // Core answered but the collection could not be read: that is a failure to show, not more waiting.

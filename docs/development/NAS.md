@@ -87,10 +87,11 @@ scripts/nas/owner.sh change-password                # 變更密碼並撤銷所�
 scripts/nas/owner.sh pair --name 'N1 desktop' --role desktop
 scripts/nas/owner.sh devices
 scripts/nas/owner.sh revoke <device-id>
+scripts/nas/owner.sh remote show                    # 外網入口，見 docs/user/OUTSIDE.zh-TW.md
 scripts/nas/tunnel.sh                              # 獨立終端持續執行，Ctrl-C 關閉
 ```
 
-`setup` 與 `change-password` 使用 `ssh -T` 與 `docker exec -i`，不把密碼放入 argv、環境或檔案；也可由可信的密碼工具直接 pipe 一行到 `owner.sh setup` 或 `owner.sh change-password`。勿啟用 shell trace。其他 owner 命令的 stdout 保留原始 JSON。包裝器固定 `--data-dir /data`，不支援另指資料庫；支援 `pair --role desktop|web`、`pairing-codes` 與 `network show/set`；不提供瀏覽器還原。
+`setup` 與 `change-password` 使用 `ssh -T` 與 `docker exec -i`，不把密碼放入 argv、環境或檔案；也可由可信的密碼工具直接 pipe 一行到 `owner.sh setup` 或 `owner.sh change-password`。勿啟用 shell trace。其他 owner 命令的 stdout 保留原始 JSON。包裝器固定 `--data-dir /data`，不支援另指資料庫；支援 `pair --role desktop|web`、`pairing-codes`、`network show/set`、`remote show/set/off` 與 `second-factor start/confirm`；不提供瀏覽器還原。包裝器經由 container 的 entrypoint 執行，因此在介面內更新過之後，用的也是目前執行中的版本。
 
 通道只綁 Mac 的 `127.0.0.1:14800`，轉送到 NAS 的 `127.0.0.1:14800`；若本機埠被佔用會失敗。通道開啟後可執行：
 
@@ -109,6 +110,8 @@ scripts/nas/owner.sh network show
 ```
 
 套用設定後重新啟動 Core，再在 Mac 開啟 `https://192.168.50.154:14830`（或已設定的主機名稱）。先透過可信 SSH 執行 `network show`，記下 `certificate_sha256`，並與瀏覽器顯示的整張憑證 SHA-256 比對，勿誤用 SPKI 指紋。確認相符後，匯出該憑證並匯入 Mac「鑰匙圈存取」，開啟憑證的「信任」設定，將 SSL 設為信任；這個動作只需一次，憑證更換後須重新比對。重新開啟網址，以擁有者密碼登入。登入與寫入都需要相同 HTTPS Origin；LAN cookie 帶 Secure，owner bearer 仍禁止經 LAN 使用。
+
+在外面使用（Tailscale、Cloudflare Tunnel 或反向代理）走另一個專用入口，預設關閉。步驟見[在外面使用 Galroon](../user/OUTSIDE.zh-TW.md)，設計與威脅檢視見 [REMOTE.md](../features/REMOTE.md)。不要把任何通道或代理接到 `127.0.0.1:14800`。
 
 需要本機 owner 管理權限的開發 UI 使用：
 

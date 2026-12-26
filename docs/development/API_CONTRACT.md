@@ -1,3 +1,17 @@
+## The entrance outside the home (2026-12-26)
+
+A second listener on `127.0.0.1:<port>` (default 14840), present only when the owner opened it, serves the same routes with transport `remote`. `GET /access/status` and `GET /context` report it as `transport` and `core.transport`; `capabilities.file_operations` and `acquire_on_core` are then false. Clients hide file operations by `file_operations`, not by role.
+
+- `POST /access/login` there needs `{password, code, name?}` and issues a `web_owner` cookie for 14 days. A wrong password, a missing code and a wrong or used code all answer 400 `remote_sign_in_failed`; 429 is `too_many_attempts` or `too_many_codes`; 400 `second_factor_needed` when no phone is set up. At home `code` is ignored.
+- `POST /access/pair` and `/access/pair-web` answer 403 `at_home_only`. Any request with a bearer credential answers 403.
+- Routes that change files, folders, backups, updates, accounts, keys or access answer 403 `at_home_only`, as do `GET /backups`, `/backups/schedule`, `/setup/restore/candidates` and `/resources/{id}/acquire-preview`. A route added later is refused until it is listed in `remote.rs`.
+- A session works only on the side it was made on; on the other it answers 401 `credential_invalid`.
+- `GET /health` leaves out `version`.
+
+`GET /access/browsers` (owner or `web_owner`, on every transport) returns `[{id, name, current, read_only, remote, created, expires, last_used}]` for signed-in browsers, the asking one first. `POST /access/browsers/{id}/revoke` signs one out. Paired desktops are neither listed nor affected. `GET /access/devices` shows browsers from outside with role `remote_owner`.
+
+The loopback listener answers 403 to requests that carry `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP` or `CF-Ray`. See [REMOTE.md](../features/REMOTE.md).
+
 ## Search everywhere (2026-12-26)
 
 `GET /api/search?q=` (any authenticated role, `WebAccess::Unchanged`, at most 200 UTF-16 units) returns `{groups, guess, pending}`. `groups` holds up to four `{kind, total, items}`, most likely meant first and without empty ones. `work` items are `{work, why}`: `work` as in `/works/{id}`, `why` null when the title matched, else `{kind, name, by?, characters?}` with kind `alias|translation|studio|tag|voice|staff|character|company`; `by` is the name that was looked for when the work credits another one of the same person. `person`, `character` and `company` items are `{id, name, original, image, matched, roles, works, title}`; `matched` is the alias that fit, null when a shown name did. `guess` says that nothing fits and these are only alike. `pending` says that names are still being read after a start; ask again shortly. An empty query returns no groups. It reads local data only.

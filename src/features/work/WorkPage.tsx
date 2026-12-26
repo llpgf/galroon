@@ -47,7 +47,16 @@ export function WorkPage({
 }) {
   const { t, i18n } = useTranslation(),
     toast = useToast();
-  const { act: change, busy, canWrite, context, refresh: refreshCatalog, roots, reportError } = useCatalog(),
+  const {
+      act: change,
+      busy,
+      canFile,
+      canWrite,
+      context,
+      refresh: refreshCatalog,
+      roots,
+      reportError,
+    } = useCatalog(),
     { open, previewMove } = useDialogs(),
     { safe, titleMode } = usePreferences();
   const assets = useWorkAssets(work);
@@ -246,8 +255,8 @@ export function WorkPage({
         onCopy={isDesktop ? () => setCopying(true) : undefined}
         onMap={setMapping}
         onReferences={resource => open({ kind: 'references', resource })}
-        onAcquire={resource => open({ kind: 'acquire', resource })}
-        onOrganize={previewMove}
+        onAcquire={canFile ? resource => open({ kind: 'acquire', resource }) : undefined}
+        onOrganize={canFile ? previewMove : undefined}
       />
       <NotesSection key={'notes:' + work.id} work={work} canWrite={canWrite} busy={busy} act={act} />
       {copying && (
