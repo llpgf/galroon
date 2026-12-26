@@ -92,7 +92,7 @@ const watch = async (change: () => Promise<void>) => {
     const look = () => {
       const box = section.getBoundingClientRect();
       const arrow = next.getBoundingClientRect();
-      seen.push([box.height, box.top, scrollY, arrow.left, arrow.top].map(Math.round));
+      seen.push([box.height, box.top, scrollY, arrow.left, arrow.top]);
       (window as any).__watch = requestAnimationFrame(look);
     };
     look();
@@ -104,7 +104,11 @@ const watch = async (change: () => Promise<void>) => {
     return (window as any).__seen;
   });
   const names = ['height', 'top', 'scrollY', 'arrow left', 'arrow top'];
-  return Object.fromEntries(names.map((name, i) => [name, [...new Set(seen.map(s => s[i]))]]));
+  // How far each of them ever moved. Positions fall between pixels, so rounding them first would see steps of its own.
+  return names.map((name, i) => {
+    const values = seen.map(s => s[i]);
+    return { name, moved: Math.max(...values) - Math.min(...values) };
+  });
 };
 const step = async (name: string, text: RegExp | string) => {
   await calendar().getByRole('button', { name }).click();
@@ -131,7 +135,7 @@ for (const width of [1440, 390])
       await step('Previous month', /VNDB is away/);
       await step('This month', LONG + '0');
     });
-    for (const [what, values] of Object.entries(seen)) expect(values, what).toHaveLength(1);
+    for (const { name, moved } of seen) expect(moved, name).toBeLessThan(1);
   });
 
 const expand = () => calendar().getByRole('button', { name: 'Show whole month' }).click();
@@ -159,7 +163,7 @@ for (const width of [1440, 1000, 390])
       await calendar().getByRole('button', { name: 'This month' }).click();
       await expect(agenda()).toContainText('Studio');
     });
-    for (const [what, values] of Object.entries(seen)) expect(values, what).toHaveLength(1);
+    for (const { name, moved } of seen) expect(moved, name).toBeLessThan(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 

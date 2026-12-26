@@ -768,6 +768,7 @@ button.release-cell[aria-selected="true"] {
     font-size: 13px;
   }
   .home-hero-actions {
+    flex-wrap: wrap;
     margin-top: 14px;
   }
   .home-hero-actions .btn {
