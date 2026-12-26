@@ -49,6 +49,7 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/works/lookup", WebAccess::Unchanged),
     ("/api/works/{id}/assets", WebAccess::Project),
     ("/api/collection", WebAccess::Unchanged),
+    ("/api/search", WebAccess::Unchanged),
     ("/api/issues", WebAccess::Deny),
     ("/api/diagnostics", WebAccess::Deny),
     ("/api/vns/{id}/relationship-decisions", WebAccess::Deny),

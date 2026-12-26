@@ -115,6 +115,18 @@ impl Client {
     pub async fn me(&self) -> Result<User> {
         Self::json(self.send(reqwest::Method::GET, "/v0/me", None).await?).await
     }
+    /// Games this search finds, most alike first. Bangumi leaves adult ones out unless the account may see them.
+    pub async fn search(&self, title: &str) -> Result<Vec<Subject>> {
+        #[derive(Deserialize)]
+        struct Found {
+            data: Option<Vec<Subject>>,
+        }
+        let body = json!({"keyword":title,"sort":"match","filter":{"type":[4]}});
+        let found: Found =
+            Self::json(self.send(reqwest::Method::POST, "/v0/search/subjects?limit=10", Some(body)).await?)
+                .await?;
+        Ok(found.data.unwrap_or_default())
+    }
     pub async fn subject(&self, id: i64) -> Result<Subject> {
         let subject: Subject =
             Self::json(self.send(reqwest::Method::GET, &format!("/v0/subjects/{id}"), None).await?).await?;

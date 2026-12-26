@@ -1,9 +1,10 @@
 // Settings and the way in, driven through the real page against a real Core.
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+import { ORIGIN, connect, setStage, type Stage, ROOT } from './stage.ts';
 
-const BACKUPS = '/tmp/galroon-ui/settings-backups';
+const BACKUPS = join(ROOT, 'settings-backups');
 let stage: Stage, page: Page, errors: string[];
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);

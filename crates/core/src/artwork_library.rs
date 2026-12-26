@@ -4,6 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 type R<T> = Result<T, String>;
 pub const FILE: &str = "artwork-library.sqlite";
 pub struct Library {
@@ -42,6 +43,11 @@ pub struct Stats {
     pub images: i64,
     pub bytes: i64,
     pub profiles: i64,
+}
+/// Counts saved profiles. The library is a file of its own, so the catalog's revision does not cover it.
+static SAVED: AtomicU64 = AtomicU64::new(0);
+pub(crate) fn saved() -> u64 {
+    SAVED.load(Ordering::SeqCst)
 }
 impl Library {
     pub fn open(base: &Path) -> R<Self> {
@@ -94,7 +100,14 @@ impl Library {
     }
     pub fn save_profile(&self, key: &str, value: &Value) -> R<()> {
         profile_key(key)?;
-        self.connection.execute("INSERT INTO profiles(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value.to_string()]).map_err(|e|e.to_string())?;
+        // A replaced row gets a new number, so that search can read only what is newer than it knows.
+        self.connection
+            .execute(
+                "INSERT OR REPLACE INTO profiles(key,value) VALUES(?1,?2)",
+                params![key, value.to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        SAVED.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
     pub fn profiles(&self) -> R<Vec<(String, String)>> {

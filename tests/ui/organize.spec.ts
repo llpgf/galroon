@@ -2,10 +2,10 @@
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+import { ORIGIN, connect, setStage, type Stage, ROOT } from './stage.ts';
 
 const OUT = process.env.GALROON_UI_OUT || 'test-output/ui';
-const HOME = '/tmp/galroon-ui/organize';
+const HOME = join(ROOT, 'organize');
 const FILED = join(HOME, 'Filed'),
   ASIDE = join(HOME, 'Aside');
 let stage: Stage, page: Page, errors: string[];

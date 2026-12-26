@@ -8,15 +8,14 @@ import { ReferenceWork } from '../work/ReferenceWork';
 import { EntityProfile } from '../work/EntityProfile';
 import { DiscoverySearch } from '../work/DiscoverySearch';
 import type { Work } from '../../core/api';
-import type { Person, Character, Company } from '../work/exploration';
+import type { Person, Character } from '../work/exploration';
+import type { Profile } from '../../app/navigation';
 import type { DiscoveryWork, DiscoveryQuery } from '../work/discovery';
 type Frame =
   | { kind: 'local'; work: Work }
   | { kind: 'reference'; work: DiscoveryWork }
   | { kind: 'search'; query: DiscoveryQuery }
-  | { kind: 'person'; entity: Person }
-  | { kind: 'character'; entity: Character }
-  | { kind: 'company'; entity: Company };
+  | Profile;
 type ExplorerProps = {
   workKey: string;
   title: string;
@@ -59,7 +58,15 @@ export function ListExplorer(props: ExplorerProps) {
     </>
   );
 }
+const NO_WORKS: Work[] = [];
+/** Starts at a person, a character or a studio instead of a work. */
+export function ProfileExplorer(
+  props: Omit<ExplorerProps, 'workKey' | 'title' | 'reference'> & { start: Profile },
+) {
+  return <ResolvedListExplorer workKey="" title={props.start.entity.name} works={NO_WORKS} {...props} />;
+}
 function ResolvedListExplorer({
+  start,
   workKey,
   title,
   reference,
@@ -68,23 +75,25 @@ function ResolvedListExplorer({
   canWrite,
   onBack,
   renderLocalWork,
-}: ExplorerProps & { works: Work[] }) {
+}: ExplorerProps & { works: Work[]; start?: Profile }) {
   const { t } = useTranslation();
   const [spoilers, setSpoilers] = useState(false);
   const container = useRef<HTMLDivElement>(null);
   const local = works.find(w => workKey === 'local:' + w.id || workKey === 'vndb:' + w.vndb_id);
   const [frames, setFrames] = useState<{ view: Frame; y: number; origin: HTMLElement | null }[]>(() =>
-    local
-      ? [{ view: { kind: 'local', work: local }, y: 0, origin: null }]
-      : /^vndb:v[1-9][0-9]{0,11}$/.test(workKey)
-        ? [
-            {
-              view: { kind: 'reference', work: { ...reference, id: workKey.slice(5), title } },
-              y: 0,
-              origin: null,
-            },
-          ]
-        : [],
+    start
+      ? [{ view: start, y: 0, origin: null }]
+      : local
+        ? [{ view: { kind: 'local', work: local }, y: 0, origin: null }]
+        : /^vndb:v[1-9][0-9]{0,11}$/.test(workKey)
+          ? [
+              {
+                view: { kind: 'reference', work: { ...reference, id: workKey.slice(5), title } },
+                y: 0,
+                origin: null,
+              },
+            ]
+          : [],
   );
   const refreshed = useOwnedWorks(
     frames.flatMap(frame => (frame.view.kind === 'local' ? [frame.view.work.id] : [])),

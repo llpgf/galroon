@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityPage } from '../features/activity/ActivityPage';
 import { HomePage } from '../features/home/HomePage';
 import { LibraryPage } from '../features/library/LibraryPage';
-import { ListExplorer } from '../features/lists/ListExplorer';
+import { ListExplorer, ProfileExplorer } from '../features/lists/ListExplorer';
 import { OrganizePage } from '../features/organize/OrganizePage';
 import { QuarantinePage } from '../features/organize/QuarantinePage';
 import { SettingsPage } from '../features/settings/SettingsPage';
@@ -22,7 +22,7 @@ const ListsPage = lazyPanel(() => import('../features/lists/ListsPage').then(m =
  * opened from them, so returning is instant.
  */
 export function Pages() {
-  const { route, reference, back } = useNavigation(),
+  const { route, reference, profile, back } = useNavigation(),
     { canWrite } = useCatalog(),
     { safe } = usePreferences();
   const renderLocalWork = useLocalWork();
@@ -31,7 +31,7 @@ export function Pages() {
     if (route.view === 'home' || route.view === 'library')
       setSeen(old => (old[route.view as 'home' | 'library'] ? old : { ...old, [route.view]: true }));
   }, [route.view]);
-  const covered = !!route.work || !!reference;
+  const covered = !!route.work || !!reference || !!profile;
   const at = (view: string) => route.view === view && !covered;
   return (
     <>
@@ -45,9 +45,25 @@ export function Pages() {
           <LibraryPage active={at('library')} />
         </div>
       )}
-      {route.work && <WorkRoute key={route.work} id={route.work} />}
-      {reference && (
+      {route.work && (
+        <div hidden={!!profile}>
+          <WorkRoute key={route.work} id={route.work} />
+        </div>
+      )}
+      {profile && (
         <div className="page">
+          <ProfileExplorer
+            key={profile.entity.id}
+            start={profile}
+            safe={safe}
+            canWrite={canWrite}
+            renderLocalWork={renderLocalWork}
+            onBack={back}
+          />
+        </div>
+      )}
+      {reference && (
+        <div className="page" hidden={!!profile}>
           <ListExplorer
             key={reference.id}
             workKey={'vndb:' + reference.id}

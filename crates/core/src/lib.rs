@@ -45,6 +45,7 @@ pub mod entity_overrides;
 pub mod entity_tags;
 pub mod exploration;
 pub mod file_audit;
+pub mod finder;
 pub mod grouping;
 pub mod hashing;
 pub mod issue_scan;
@@ -134,6 +135,7 @@ pub struct App {
     pub vndb_sync_task: std::sync::Arc<std::sync::Mutex<Option<tokio::task::AbortHandle>>>,
     pub vndb_sync_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub bangumi_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
+    pub finder: std::sync::Arc<finder::Finder>,
     pub updates: std::sync::Arc<updates::Updates>,
     pub backup_schedule: std::sync::Arc<backup_schedule::Schedule>,
     pub translation_batch: std::sync::Arc<translation::BatchRunner>,
@@ -288,6 +290,7 @@ pub fn initialize_with_device(
         vndb_sync_task: Default::default(),
         vndb_sync_gate: Default::default(),
         bangumi_gate: Default::default(),
+        finder: Default::default(),
         updates: updates::Updates::load(device_dir),
         backup_schedule: backup_schedule::Schedule::load(device_dir),
         translation_batch: Default::default(),
@@ -414,6 +417,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/works/lookup", get(work_catalog::lookup))
         .route("/api/works/{id}/assets", get(work_catalog::assets))
         .route("/api/collection", get(collection_catalog::get))
+        .route("/api/search", get(finder::get))
         .route("/api/collection/selection", post(collection_catalog::selection))
         .route("/api/issues", get(issues::list))
         .route("/api/issues/{id}", post(issues::edit))

@@ -519,6 +519,7 @@ struct Wanted {
     /// The availability bit a work must have, or None for any.
     state: Option<u8>,
     search: Search,
+    also: std::collections::BTreeSet<String>,
 }
 /// What one filter accepts among the values a work has.
 #[derive(Clone, Copy)]
@@ -585,6 +586,7 @@ impl Wanted {
             state: (!f.availability.is_empty())
                 .then(|| STATES.iter().position(|s| *s == f.availability).map_or(0, |bit| 1 << bit)),
             search: Search::new(terms, &filter::fold(&q.query)),
+            also: q.also.clone(),
         }
     }
     fn matches(&self, work: &Work) -> bool {
@@ -601,7 +603,7 @@ impl Wanted {
             && self.year.accepts(work.keys.year.into_iter())
             && self.language.accepts(work.keys.languages.iter().copied())
             && self.tag.accepts_tags(work)
-            && self.search.matches(work)
+            && (self.search.matches(work) || self.also.contains(&*work.id))
     }
 }
 /// Search as `collection_query::fuzzy_folded` defines it. A word can only be found inside, or close to, a
