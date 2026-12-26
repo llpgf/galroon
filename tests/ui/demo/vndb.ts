@@ -396,6 +396,11 @@ export class DemoVndb {
         return void res
           .writeHead(200, { 'Content-Type': 'application/json' })
           .end(JSON.stringify({ data: persons }));
+      const subject = subjects.find(s => req.url === `/v0/subjects/${s.id}`);
+      if (subject)
+        return void res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ ...subject, summary: '圣诞节的故事。' }));
       if (req.url!.startsWith('/v0/search/')) {
         const data = req.url!.startsWith('/v0/search/subjects')
           ? subjects.filter(s => called(body.keyword, s.name, s.name_cn))

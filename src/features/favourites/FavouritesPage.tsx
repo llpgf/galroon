@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Building2, ExternalLink, Heart } from 'lucide-react';
+import { ExternalLink, Heart } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { useNavigation } from '../../app/navigation';
@@ -8,7 +8,6 @@ import { formatRoute, type Route } from '../../app/route';
 import { readApi } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { titleLang } from '../../ui/Cover';
-import { useNames } from '../../ui/display';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
 import { PageBar } from '../../ui/PageBar';
 import { Segmented } from '../../ui/Segmented';
@@ -16,12 +15,10 @@ import { useHomeWorks } from '../home/useHomeWorks';
 import { emptyFilters } from '../library/library';
 import { WorkCard } from '../library/WorkCard';
 import { useFavouriteSync, type BangumiOnly } from '../settings/FavouriteSync';
-import type { Artwork } from '../work/exploration';
 import { useOpenFiles } from '../work/useOpenFiles';
 import { useQuickEdit } from '../work/useQuickEdit';
-import { Avatar, Portrait } from '../work/ProfileVisuals';
 import { Trail, useTrail, type Stop } from '../work/Trail';
-import { usePortrait } from '../work/usePortrait';
+import { EntityTile, Face } from './EntityTile';
 import { KINDS, type Favourite, type FavouriteKind } from './favourites';
 
 /** What you gave a heart: games, characters, people and companies. All but the games open at an address of their own. */
@@ -69,7 +66,7 @@ function FavouritesIndex({ active }: { active: boolean }) {
   const { t } = useTranslation();
   const { canWrite, generation } = useCatalog(),
     { safe, titleMode } = usePreferences(),
-    { openLibrary, openWork } = useNavigation();
+    { openEntity, openLibrary, openWork } = useNavigation();
   const { items, error, retry } = useFavourites(active);
   const works = useHomeWorks({ filters: FAVOURITE_WORKS, sort: 'added', titleMode, generation });
   const sync = useFavouriteSync(active && canWrite);
@@ -181,7 +178,7 @@ function FavouritesIndex({ active }: { active: boolean }) {
               <ul className={'favourite-grid favourite-' + kind}>
                 {of(kind).map(item => (
                   <li key={item.id}>
-                    <FavouriteTile item={item} active={active} />
+                    <EntityTile item={item} active={active} onOpen={openEntity} />
                   </li>
                 ))}
               </ul>
@@ -302,47 +299,6 @@ function NoFavourites({ sync }: { sync: Sync }) {
 }
 const SYNC_SETTINGS: Route = { view: 'settings', work: null, section: 'sync' };
 
-function Face({
-  kind,
-  name,
-  image,
-  hidden,
-}: {
-  kind: FavouriteKind;
-  name: string;
-  image?: Artwork;
-  hidden: boolean;
-}) {
-  if (kind === 'character') return <Portrait image={image} hidden={hidden} />;
-  if (kind === 'person' || (image && !hidden)) return <Avatar name={name} image={image} hidden={hidden} />;
-  return (
-    <span className="person-avatar" aria-hidden="true">
-      <Building2 strokeWidth={1.5} />
-    </span>
-  );
-}
-function FavouriteTile({ item, active }: { item: Favourite; active: boolean }) {
-  const names = useNames(),
-    { openEntity } = useNavigation(),
-    { safe } = usePreferences();
-  const portrait = usePortrait(item.id, active && item.kind === 'person' && !item.image);
-  const image = item.image || portrait?.image || undefined,
-    name = names.name(item),
-    other = names.altName(item);
-  return (
-    <button
-      type="button"
-      className="favourite-tile"
-      onClick={() =>
-        openEntity({ id: item.id, name: item.name, original: item.original || undefined, image })
-      }
-    >
-      <Face kind={item.kind} name={name} image={image} hidden={safe} />
-      <strong lang={titleLang(name)}>{name}</strong>
-      {other && <small lang={titleLang(other)}>{other}</small>}
-    </button>
-  );
-}
 /** There is no page for it here, so it leads to the one on Bangumi. */
 function BangumiTile({ entry }: { entry: BangumiOnly }) {
   const { safe } = usePreferences();

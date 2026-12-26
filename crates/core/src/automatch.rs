@@ -52,22 +52,51 @@ pub fn enabled(c: &Connection) -> R<bool> {
     .as_deref()
         != Some("0"))
 }
+fn waiting(c: &Connection) -> R<String> {
+    Ok(sql(c
+        .query_row("SELECT value FROM settings WHERE key='auto_match_requested'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional())?
+    .unwrap_or_default())
+}
+/// Turns matching of new files on or off. Off also ends the automatic run that is going on; a run someone asked for
+/// themself goes on. On takes up everything that is still unmatched.
+pub fn configure(db: &Db, on: bool) -> R<()> {
+    let mut c = db.lock().map_err(|e| e.to_string())?;
+    let tx = sql(c.transaction())?;
+    if on == enabled(&tx)? {
+        return Ok(());
+    }
+    set(&tx, "auto_match_enabled", if on { "1" } else { "0" })?;
+    if on {
+        set(&tx, "auto_match_requested", "1")?;
+    } else {
+        if waiting(&tx)? == "1" {
+            set(&tx, "auto_match_requested", "0")?;
+        }
+        sql(tx.execute("UPDATE jobs SET state='cancelled',current_path='',message='Automatic matching was turned off',updated=?1 WHERE kind='match' AND coalesce(json_extract(spec,'$.automatic'),1)=1 AND json_extract(spec,'$.issue_id') IS NULL AND state IN ('queued','running','pausing','paused','cancelling','interrupted')",[db::now()]))?;
+    }
+    sql(tx.commit())
+}
 fn active(c: &Connection) -> R<Option<String>> {
     sql(c.query_row("SELECT id FROM jobs WHERE kind='match' AND state IN ('queued','running','pausing','cancelling') ORDER BY rowid DESC LIMIT 1",[],|r|r.get(0)).optional())
 }
-/// Idempotent bootstrap; explicit refresh retries all remaining unmatched resources.
+/// Idempotent bootstrap, which leaves the choice in [`configure`] alone. An explicit refresh retries all remaining
+/// unmatched resources, also while matching new files is off.
 pub fn kick(db: &Db, refresh: bool) -> R<Option<String>> {
     let mut c = db.lock().map_err(|e| e.to_string())?;
     let tx = sql(c.transaction())?;
     if let Some(id) = active(&tx)? {
         return Ok(Some(id));
     }
-    let first = !enabled(&tx)?;
-    set(&tx, "auto_match_enabled", "1")?;
+    if !refresh && !enabled(&tx)? {
+        return Ok(None);
+    }
     let version = sql(tx
         .query_row("SELECT value FROM settings WHERE key='auto_match_version'", [], |r| r.get::<_, String>(0))
         .optional())?;
-    if !refresh && !first && version.as_deref() == Some(&matching::ALGORITHM_VERSION.to_string()) {
+    if !refresh && version.as_deref() == Some(&matching::ALGORITHM_VERSION.to_string()) {
         sql(tx.commit())?;
         return Ok(None);
     }
@@ -89,10 +118,12 @@ pub fn kick(db: &Db, refresh: bool) -> R<Option<String>> {
     sql(tx.commit())?;
     Ok(id)
 }
+/// `auto_match_requested` for a run someone asked for while matching new files is off.
+const ASKED: &str = "asked";
 fn queue(c: &Connection, refresh: bool) -> R<Option<String>> {
     let busy:bool=sql(c.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE kind NOT IN ('match','artwork') AND state IN ('queued','running','pausing','cancelling')) OR EXISTS(SELECT 1 FROM plans WHERE state='executing')",[],|r|r.get(0)))?;
     if busy {
-        set(c, "auto_match_requested", "1")?;
+        set(c, "auto_match_requested", if refresh && !enabled(c)? { ASKED } else { "1" })?;
         return Ok(None);
     }
     let filter=format!("r.work_id IS NULL AND NOT EXISTS(SELECT 1 FROM resource_bindings b WHERE b.resource_id=r.id) AND EXISTS(SELECT 1 FROM resource_files f WHERE f.resource_id=r.id) AND (?1 OR NOT EXISTS(SELECT 1 FROM match_items m WHERE m.resource_id=r.id AND m.revision=r.revision AND m.state='review' AND json_extract(m.evidence,'$.algorithm_version')={}))",matching::ALGORITHM_VERSION);
@@ -115,7 +146,7 @@ fn queue(c: &Connection, refresh: bool) -> R<Option<String>> {
 pub(crate) fn step_aside(c: &Connection) -> R<()> {
     let stopped = sql(c.execute("UPDATE jobs SET state='cancelled',current_path='',message='Superseded by newer automatic matching run',updated=?1 WHERE kind='match' AND state IN ('queued','running')",[db::now()]))?;
     if stopped > 0 {
-        set(c, "auto_match_requested", "1")?;
+        set(c, "auto_match_requested", if enabled(c)? { "1" } else { ASKED })?;
     }
     Ok(())
 }
@@ -129,13 +160,7 @@ pub fn status(db: &Db) -> R<Value> {
         Value::Null
     };
     crate::say::label(&mut job, "message");
-    let waiting = sql(c
-        .query_row("SELECT value FROM settings WHERE key='auto_match_requested'", [], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional())?
-    .as_deref()
-        == Some("1");
+    let waiting = ["1", ASKED].contains(&waiting(&c)?.as_str());
     let watch:Value=sql(c.query_row("SELECT count(*),coalesce(sum(enabled=1 AND status='watching'),0),coalesce(sum(enabled=1 AND status IN ('offline','error')),0),coalesce(sum(enabled=1 AND needs_scan=1),0),coalesce(sum(json_array_length(pending)),0) FROM source_watch",[],|r|Ok(json!({"total":r.get::<_,i64>(0)?,"watching":r.get::<_,i64>(1)?,"unavailable":r.get::<_,i64>(2)?,"reconciling":r.get::<_,i64>(3)?,"pending":r.get::<_,i64>(4)?}))))?;
     let mut s=sql(c.prepare("SELECT max(e.seq),e.job_id,e.code,count(*),max(e.created),coalesce(r.label,''),max(e.payload) FROM events e LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN roots r ON r.id=json_extract(j.spec,'$.root_id') WHERE e.code IN ('resource.discovered','match.completed') GROUP BY e.job_id,e.code ORDER BY max(e.seq) DESC LIMIT 20"))?;
     let updates=sql(sql(s.query_map([],|r|Ok(json!({"seq":r.get::<_,i64>(0)?,"job_id":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"count":r.get::<_,i64>(3)?,"created":r.get::<_,i64>(4)?,"source":r.get::<_,String>(5)?,"data":serde_json::from_str::<Value>(&r.get::<_,String>(6)?).unwrap_or_default()}))))?.collect::<rusqlite::Result<Vec<_>>>())?;
@@ -162,7 +187,13 @@ fn schedule_step(db: &Db, stopped: &std::sync::atomic::AtomicBool, now_ts: i64) 
         return Ok(None);
     }
     if !enabled(&tx)? {
-        return explicit_retry(&tx);
+        // Only what someone asked for runs: nothing automatic is queued while this is off.
+        let mut next = active(&tx)?;
+        if next.is_none() && waiting(&tx)? == ASKED {
+            next = queue(&tx, true)?;
+            sql(tx.commit())?;
+        }
+        return Ok(next);
     }
     if let Some(id) = active(&tx)? {
         return Ok(Some(id));
@@ -175,13 +206,7 @@ fn schedule_step(db: &Db, stopped: &std::sync::atomic::AtomicBool, now_ts: i64) 
         .query_row("SELECT value FROM settings WHERE key='auto_match_scan'", [], |r| r.get::<_, String>(0))
         .optional())?
     .unwrap_or_default();
-    let requested = sql(tx
-        .query_row("SELECT value FROM settings WHERE key='auto_match_requested'", [], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional())?
-    .as_deref()
-        == Some("1");
+    let requested = ["1", ASKED].contains(&waiting(&tx)?.as_str());
     let version = sql(tx
         .query_row("SELECT value FROM settings WHERE key='auto_match_version'", [], |r| r.get::<_, String>(0))
         .optional())?;
@@ -245,9 +270,6 @@ pub fn start(db: Db) -> Worker {
         }),
         stop,
     )
-}
-fn explicit_retry(c: &Connection) -> R<Option<String>> {
-    sql(c.query_row("SELECT id FROM jobs WHERE kind='match' AND state IN ('queued','running','pausing','cancelling') AND json_extract(spec,'$.issue_id') IS NOT NULL ORDER BY rowid LIMIT 1",[],|r|r.get(0)).optional())
 }
 struct Snapshot {
     revision: i64,
@@ -1063,6 +1085,35 @@ mod tests {
         c.execute("INSERT INTO settings(key,value) VALUES('auto_match_enabled','0')", []).unwrap();
         assert!(!enabled(&c).unwrap());
     }
+    #[test]
+    fn turned_off_matching_stays_off_and_still_does_what_is_asked() {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (_t, db) = fixture(&["Clannad"]);
+        let state = |job: &str| -> String {
+            db.lock().unwrap().query_row("SELECT state FROM jobs WHERE id=?1", [job], |r| r.get(0)).unwrap()
+        };
+        let running = kick(&db, false).unwrap().unwrap();
+        configure(&db, false).unwrap();
+        assert_eq!(state(&running), "cancelled");
+        // Opening the app and the scheduler leave it off.
+        assert!(kick(&db, false).unwrap().is_none());
+        assert!(schedule_step(&db, &stop, db::now()).unwrap().is_none());
+        assert_eq!(status(&db).unwrap()["enabled"], false);
+        // A run someone asks for goes on, also when a scan made it step aside.
+        let asked = kick(&db, true).unwrap().unwrap();
+        assert_eq!(schedule_step(&db, &stop, db::now()).unwrap(), Some(asked.clone()));
+        step_aside(&db.lock().unwrap()).unwrap();
+        assert_eq!(state(&asked), "cancelled");
+        assert_eq!(status(&db).unwrap()["waiting"], true);
+        let again = schedule_step(&db, &stop, db::now()).unwrap().unwrap();
+        assert_eq!(status(&db).unwrap()["waiting"], false);
+        assert_eq!(status(&db).unwrap()["enabled"], false);
+        db.lock().unwrap().execute("UPDATE jobs SET state='completed' WHERE id=?1", [&again]).unwrap();
+        assert!(schedule_step(&db, &stop, db::now()).unwrap().is_none());
+        // Turned on again, it takes up what is still unmatched.
+        configure(&db, true).unwrap();
+        assert!(schedule_step(&db, &stop, db::now()).unwrap().is_some());
+    }
     #[tokio::test]
     async fn scoped_issue_retry_runs_without_enabling_global_matching() {
         let (_t, db) = fixture(&["Clannad", "Kanon"]);
@@ -1079,7 +1130,7 @@ mod tests {
             let job = crate::issues::queue_retry(&tx, id, 1).unwrap();
             assert_eq!(crate::issues::queue_retry(&tx, id, 1).unwrap(), job);
             assert!(!enabled(&tx).unwrap());
-            assert_eq!(explicit_retry(&tx).unwrap(), Some(job.clone()));
+            assert_eq!(active(&tx).unwrap(), Some(job.clone()));
             tx.commit().unwrap();
             job
         };
@@ -1087,7 +1138,7 @@ mod tests {
         run_with(&db, &job, |i| async { Ok(exact(i)) }).await.unwrap();
         let c = db.lock().unwrap();
         assert!(!enabled(&c).unwrap());
-        assert_eq!(explicit_retry(&c).unwrap(), None);
+        assert_eq!(active(&c).unwrap(), None);
         assert_eq!(
             c.query_row("SELECT work_id IS NULL FROM resources WHERE id='r1'", [], |r| r.get::<_, bool>(0))
                 .unwrap(),

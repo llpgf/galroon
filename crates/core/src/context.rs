@@ -1,5 +1,5 @@
 //! Catalog identity survives backup; machine identity belongs to the local installation.
-use crate::{db, ApiError, App};
+use crate::{db, ApiError, App, LockExt};
 use axum::{extract::State, http::HeaderMap, Json};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -59,7 +59,31 @@ pub fn rename(db: &db::Db, revision: i64, name: &str) -> R<Library> {
     tx.commit().map_err(|e| e.to_string())?;
     Ok(result)
 }
+/// Gives this computer another name. Its ID stays, so paired devices still know it.
+pub fn rename_device(dir: &Path, name: &str) -> R<Device> {
+    let name = valid_name(name).map_err(|_| crate::say::DEVICE_NAME_LENGTH.to_string())?;
+    let _lock = lock_device(dir)?;
+    let mut value = read_device(&dir.join("device.json"))?;
+    if value.name != name {
+        value.name = name;
+        write_device(dir, &value)?;
+    }
+    Ok(value)
+}
 pub fn device(dir: &Path) -> R<Device> {
+    let _lock = lock_device(dir)?;
+    let path = dir.join("device.json");
+    crate::plans::validate_chain(&path)?;
+    if !path.exists() {
+        let name = std::env::var("COMPUTERNAME")
+            .ok()
+            .and_then(|n| valid_name(&n).ok())
+            .unwrap_or_else(|| "This computer".into());
+        write_device(dir, &Device { id: db::id(), name, platform: std::env::consts::OS.into() })?;
+    }
+    read_device(&path)
+}
+fn lock_device(dir: &Path) -> R<fs::File> {
     crate::plans::validate_chain(dir)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let lock_path = dir.join("device.lock");
@@ -72,24 +96,21 @@ pub fn device(dir: &Path) -> R<Device> {
         .open(&lock_path)
         .map_err(|e| e.to_string())?;
     fs2::FileExt::lock_exclusive(&lock).map_err(|e| e.to_string())?;
-    let path = dir.join("device.json");
-    crate::plans::validate_chain(&path)?;
-    if !path.exists() {
-        let name = std::env::var("COMPUTERNAME")
-            .ok()
-            .and_then(|n| valid_name(&n).ok())
-            .unwrap_or_else(|| "This computer".into());
-        let value = Device { id: db::id(), name, platform: std::env::consts::OS.into() };
-        let pending = dir.join(format!("device-{}.tmp", db::id()));
-        let mut f =
-            fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|e| e.to_string())?;
-        f.write_all(&serde_json::to_vec(&value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        f.sync_all().map_err(|e| e.to_string())?;
-        drop(f);
-        fs::rename(&pending, &path).map_err(|e| e.to_string())?;
-    }
+    Ok(lock)
+}
+fn write_device(dir: &Path, value: &Device) -> R<()> {
+    let pending = dir.join(format!("device-{}.tmp", db::id()));
+    let mut f =
+        fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|e| e.to_string())?;
+    f.write_all(&serde_json::to_vec(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    f.sync_all().map_err(|e| e.to_string())?;
+    drop(f);
+    fs::rename(&pending, dir.join("device.json")).map_err(|e| e.to_string())
+}
+fn read_device(path: &Path) -> R<Device> {
+    crate::plans::validate_chain(path)?;
     let mut bytes = Vec::new();
-    fs::File::open(&path)
+    fs::File::open(path)
         .map_err(|e| e.to_string())?
         .take(4097)
         .read_to_end(&mut bytes)
@@ -110,8 +131,11 @@ pub fn device(dir: &Path) -> R<Device> {
 }
 pub fn snapshot(a: &App, role: &str) -> R<Value> {
     let library = library(&a.db.read()).map_err(|e| e.to_string())?;
+    // The name can change while Core runs; the identity it started with cannot.
+    let name = read_device(&a.device_dir.join("device.json")).map_or(a.device.name.clone(), |d| d.name);
+    let device = Device { name, ..a.device.clone() };
     Ok(
-        json!({"trial":crate::trial::describe(&a.device_dir),"library":library,"core":{"device":a.device,"instance_id":a.instance_id,"version":env!("CARGO_PKG_VERSION"),"location":"local","transport":"loopback"},"api":{"min":1,"max":1},"capabilities":{"lan_access":true,"collection_paging":true,"work_scoped_reads":true,"edition_membership_edit":true,"resource_grouping_scoped":true,"resource_members_paging":true,"resource_preview_paging":true,"resource_role_filter":true,"read_catalog":true,"edit_catalog":role!="web","manage_access":role=="owner","file_operations":role!="web","acquire_on_core":role!="web","remote_acquisition":false,"job_lifetime":"core_process","source_availability":"per_source","provider_status":"per_request"}}),
+        json!({"trial":crate::trial::describe(&a.device_dir),"library":library,"core":{"device":device,"instance_id":a.instance_id,"version":env!("CARGO_PKG_VERSION"),"location":"local","transport":"loopback"},"api":{"min":1,"max":1},"capabilities":{"lan_access":true,"collection_paging":true,"tag_batches":true,"tag_match_all":true,"tag_pages":true,"work_scoped_reads":true,"edition_membership_edit":true,"resource_grouping_scoped":true,"resource_members_paging":true,"resource_preview_paging":true,"resource_role_filter":true,"read_catalog":true,"edit_catalog":role!="web","manage_access":role=="owner","file_operations":role!="web","acquire_on_core":role!="web","remote_acquisition":false,"job_lifetime":"core_process","source_availability":"per_source","provider_status":"per_request"}}),
     )
 }
 pub async fn get(
@@ -142,6 +166,25 @@ pub async fn update(
         return Err(ApiError(crate::say::OWNER_ONLY.into()));
     }
     Ok(Json(rename(&a.db, v.revision, &v.name)?))
+}
+
+#[derive(Deserialize)]
+pub struct RenameDevice {
+    name: String,
+}
+pub async fn update_device(
+    State(a): State<App>,
+    h: HeaderMap,
+    Json(v): Json<RenameDevice>,
+) -> Result<Json<Device>, ApiError> {
+    crate::access::authenticate(&a, &h)?;
+    crate::off_thread(move || {
+        let device = rename_device(&a.device_dir, &v.name)?;
+        // Other open windows show the name too.
+        crate::catalog_changes::bump(&a.db.lock_or_recover())?;
+        Ok(Json(device))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -192,6 +235,22 @@ mod tests {
         fs::write(machine.join("device.json"), b"broken").unwrap();
         assert!(device(&machine).is_err());
         assert_eq!(fs::read(machine.join("device.json")).unwrap(), b"broken");
+    }
+    #[test]
+    fn a_renamed_computer_keeps_its_identity_and_shows_the_name_at_once() {
+        let t = tempfile::tempdir().unwrap();
+        let app = crate::initialize(t.path().join("state")).unwrap();
+        assert!(rename_device(&app.device_dir, " ").is_err());
+        assert!(rename_device(&app.device_dir, &"x".repeat(81)).is_err());
+        let renamed = rename_device(&app.device_dir, " Living room NAS ").unwrap();
+        assert_eq!((renamed.id.as_str(), renamed.name.as_str()), (app.device.id.as_str(), "Living room NAS"));
+        assert_eq!(snapshot(&app, "owner").unwrap()["core"]["device"]["name"], "Living room NAS");
+        assert_eq!(device(&app.device_dir).unwrap(), renamed);
+        assert!(fs::read_dir(&app.device_dir).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".tmp")));
     }
     #[test]
     fn schema_nine_migrates_without_changing_catalog_content() {

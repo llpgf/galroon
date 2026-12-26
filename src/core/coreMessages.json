@@ -128,6 +128,24 @@
   "browser_read_only": [
     "This browser session is read-only"
   ],
+  "care_all_missing": [
+    "Every file of this source is missing. Change its location, or remove the source instead."
+  ],
+  "care_missing_changed": [
+    "The missing files changed since you looked. Review the list again."
+  ],
+  "care_plan_partial": [
+    "A file plan for these files was only partly executed. Finish it first."
+  ],
+  "care_source_fixed": [
+    "Galroon keeps organized or quarantined files in this folder, so it cannot be removed."
+  ],
+  "care_source_offline": [
+    "This source is offline or empty, so nobody can tell which files are really gone. Reconnect it first."
+  ],
+  "care_source_quarantine": [
+    "Files of this source are still in quarantine. Restore them first, then remove the source."
+  ],
   "collection_disk_full": [
     "The disk that holds the collection is full. This change was not saved."
   ],
@@ -292,6 +310,9 @@
   "job_interrupted": [
     "Core restarted. Resume when ready."
   ],
+  "job_source_removed": [
+    "The source was removed from the collection."
+  ],
   "job_stopped": [
     "Task stopped at a safe checkpoint"
   ],
@@ -393,6 +414,9 @@
   ],
   "match_too_many": [
     "VNDB has too many works with this name to be sure. Choose the work manually."
+  ],
+  "match_turned_off": [
+    "Automatic matching was turned off"
   ],
   "match_unreadable_title": [
     "Source title cannot be interpreted."
@@ -770,6 +794,9 @@
   "tag_merge_same": [
     "Choose another tag to merge into."
   ],
+  "tag_name_deleted": [
+    "A deleted tag still has this name. Restore it under Your tags, or use another name."
+  ],
   "tag_name_length": [
     "Use a tag name of 1–80 characters without control characters."
   ],
@@ -779,6 +806,9 @@
   "tag_undo_gone": [
     "Tag links changed. Undo is unavailable.",
     "Work identities changed. Review tag assignments instead."
+  ],
+  "tag_undo_in_use": [
+    "A smart list already uses a tag made in this change. Undo is unavailable."
   ],
   "tasks_running": [
     "Pause running tasks and wait for file operations to finish first"

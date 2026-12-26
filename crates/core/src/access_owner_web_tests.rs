@@ -270,20 +270,36 @@ async fn old_web_sessions_stay_read_only_after_restart() {
     assert_eq!(me["role"], "web");
     assert_eq!(me["can_write"], false);
     assert_eq!(me["can_manage_access"], false);
-    assert_eq!(
-        request(
-            &a,
-            Transport::Loopback,
-            "POST",
-            "/api/works",
-            &cookie,
-            Some("http://localhost"),
-            json!({"title":"No"})
+    for (path, value) in [
+        ("/api/works", json!({"title":"No"})),
+        ("/api/custom-tags/batch", json!({"request_id":"r","work_ids":["w"],"create":["No"]})),
+        ("/api/custom-tags/batch/undo", json!({"request_id":"u","batch_id":"b"})),
+    ] {
+        let refused =
+            request(&a, Transport::Loopback, "POST", path, &cookie, Some("http://localhost"), value).await;
+        assert_eq!(refused.status(), 403, "{path}");
+    }
+    // It still sees which tags a work has.
+    a.db.lock()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO works(id,title,original_title) VALUES('tagged','W','W');
+            INSERT INTO custom_tags(id,name,name_key) VALUES('t','Mine','mine');
+            INSERT INTO custom_tag_works(tag_id,work_id) VALUES('t','tagged');
+            INSERT INTO custom_tag_entities(tag_id,entity_id) VALUES('t','c1');",
         )
-        .await
-        .status(),
-        403
-    );
+        .unwrap();
+    let work =
+        body(request(&a, Transport::Loopback, "GET", "/api/works/tagged", &cookie, None, Value::Null).await)
+            .await;
+    assert_eq!(work["custom_tags"], json!([{"id":"t","name":"Mine"}]));
+    // And what the pages of the tags show, but not the deleted ones.
+    let read = |path: &'static str| request(&a, Transport::Loopback, "GET", path, &cookie, None, Value::Null);
+    let tags = body(read("/api/custom-tags?summary=true&include_deleted=false").await).await;
+    assert_eq!(tags[0]["cover_keys"], json!(["local:tagged"]));
+    let people = body(read("/api/custom-tags/t/entities").await).await;
+    assert_eq!(people["items"][0]["id"], "c1");
+    assert!(!read("/api/custom-tags?summary=true&include_deleted=true").await.status().is_success());
     assert_eq!(
         a.db.lock()
             .unwrap()

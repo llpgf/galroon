@@ -180,7 +180,7 @@ fn save_hints(c: &Connection, cfg: &Config, changes: Vec<Change>) -> R<()> {
     ))?;
     Ok(())
 }
-fn enqueue(app: &App, cfg: &Config, stop: &AtomicBool, full: bool) -> R<Option<String>> {
+fn enqueue(app: &App, cfg: &Config, stop: &AtomicBool, full: bool, reconcile: bool) -> R<Option<String>> {
     let _gate = app.mutation_lock.lock().map_err(|e| e.to_string())?;
     if stop.load(Ordering::SeqCst) {
         return Ok(None);
@@ -221,7 +221,7 @@ fn enqueue(app: &App, cfg: &Config, stop: &AtomicBool, full: bool) -> R<Option<S
     let mut pending: Vec<Change> = serde_json::from_str(&saved).map_err(|e| e.to_string())?;
     // First attachment, reconnects and notification gaps reconcile automatically.
     // Native reconciliation leaves failed/partial baselines for review; polling retries at its interval.
-    let reconcile:bool=sql(tx.query_row("SELECT needs_scan=1 AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.rowid>source_watch.gap_after AND j.kind='scan' AND json_extract(j.spec,'$.root_id')=source_watch.root_id AND json_extract(j.spec,'$.scope')='' AND (j.state IN ('failed','paused','interrupted') OR (j.state='completed' AND j.errors>0))) FROM source_watch WHERE root_id=?1",[&cfg.id],|r|r.get(0)))? && crate::automatch::enabled(&tx)?;
+    let reconcile=reconcile&&sql(tx.query_row("SELECT needs_scan=1 AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.rowid>source_watch.gap_after AND j.kind='scan' AND json_extract(j.spec,'$.root_id')=source_watch.root_id AND json_extract(j.spec,'$.scope')='' AND (j.state IN ('failed','paused','interrupted') OR (j.state='completed' AND j.errors>0))) FROM source_watch WHERE root_id=?1",[&cfg.id],|r|r.get::<_,bool>(0)))?;
     if full || reconcile {
         pending.clear();
         pending.push(Change { scope: String::new(), recursive: true });
@@ -303,6 +303,8 @@ impl<W: Watcher> Runtime<W> {
     }
 }
 struct Options {
+    /// Scan a source again after a gap in its notifications, such as the time Core was off.
+    reconcile: bool,
     force_polling: bool,
     poll_interval: Duration,
     retry_interval: Duration,
@@ -313,6 +315,7 @@ impl Options {
         let interval =
             Duration::from_secs(seconds.and_then(|s| s.parse::<u64>().ok()).unwrap_or(900).max(60));
         Self {
+            reconcile: true,
             force_polling: force == Some("1"),
             poll_interval: if Instant::now().checked_add(interval).is_some() {
                 interval
@@ -617,7 +620,7 @@ fn tick<W: Watcher>(
         let full = runtime.polling.get(&cfg.id).is_some_and(|p| Instant::now() >= p.next);
         // Share admission with manual scans, transfer/file plans and Core shutdown.
         if (full || runtime.attached.contains_key(&cfg.id)) && !stop.load(Ordering::SeqCst) {
-            if let Some(job) = enqueue(app, &cfg, stop, full)? {
+            if let Some(job) = enqueue(app, &cfg, stop, full, options.reconcile)? {
                 let db = app.db.clone();
                 let worker = thread::Builder::new()
                     .name("galroon-watch-scan".into())
@@ -639,6 +642,7 @@ mod tests {
     use super::*;
     fn short_options(force: bool) -> Options {
         Options {
+            reconcile: false,
             force_polling: force,
             poll_interval: Duration::from_millis(10),
             retry_interval: Duration::from_secs(30),
@@ -824,34 +828,32 @@ mod tests {
         let count = scans(&app);
         tick(&app, &stop, &mut runtime, &options, &mut attach::<notify::NullWatcher>).unwrap();
         assert_eq!(scans(&app), count);
-        assert!(enqueue(&app, &cfg, &stop, true).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &stop, true, false).unwrap().is_none());
         app.db.lock().unwrap().execute("UPDATE jobs SET state='paused' WHERE id=?1", [&manual]).unwrap();
-        assert!(enqueue(&app, &cfg, &stop, true).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &stop, true, false).unwrap().is_none());
         app.db.lock().unwrap().execute("UPDATE jobs SET state='queued' WHERE id=?1", [&manual]).unwrap();
         scan::run(app.db.clone(), manual);
-        let auto = enqueue(&app, &cfg, &stop, true).unwrap().unwrap();
-        assert!(enqueue(&app, &cfg, &stop, true).unwrap().is_none());
+        let auto = enqueue(&app, &cfg, &stop, true, false).unwrap().unwrap();
+        assert!(enqueue(&app, &cfg, &stop, true, false).unwrap().is_none());
         assert!(scan::create(
             &app.db,
             scan::ScanSpec { root_id: cfg.id.clone(), scope: String::new(), exclude: vec![] }
         )
         .is_err());
         scan::run(app.db.clone(), auto);
-        assert!(enqueue(&app, &cfg, &AtomicBool::new(true), true).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &AtomicBool::new(true), true, false).unwrap().is_none());
         app.db.lock().unwrap().execute("INSERT INTO plans(id,kind,state,items,digest,created) VALUES('busy','organize','executing','[]','test',1)",[]).unwrap();
-        assert!(enqueue(&app, &cfg, &stop, true).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &stop, true, false).unwrap().is_none());
     }
     #[test]
     fn enabled_intake_reconciles_initial_and_missed_changes_without_manual_scan() {
         let (_t, app, cfg) = fixture();
         {
             let c = app.db.lock().unwrap();
-            c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('auto_match_enabled','1')", [])
-                .unwrap();
             gap(&c, &cfg.id, "Test gap").unwrap();
             c.execute("UPDATE source_watch SET status='watching'", []).unwrap();
         }
-        let job = enqueue(&app, &cfg, &AtomicBool::new(false), false).unwrap().unwrap();
+        let job = enqueue(&app, &cfg, &AtomicBool::new(false), false, true).unwrap().unwrap();
         scan::run(app.db.clone(), job.clone());
         let c = app.db.lock().unwrap();
         let spec: String = c.query_row("SELECT spec FROM jobs WHERE id=?1", [&job], |r| r.get(0)).unwrap();
@@ -866,7 +868,7 @@ mod tests {
         assert_eq!(notices, 2);
         c.execute("UPDATE jobs SET errors=1 WHERE id=?1", [&job]).unwrap();
         drop(c);
-        assert!(enqueue(&app, &cfg, &AtomicBool::new(false), false).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &AtomicBool::new(false), false, true).unwrap().is_none());
     }
     fn fixture() -> (tempfile::TempDir, App, Config) {
         let t = tempfile::tempdir().unwrap();
@@ -939,7 +941,7 @@ mod tests {
         std::fs::remove_dir(root.join("A/nested")).unwrap();
         std::fs::write(root.join("A/new.bin"), b"new").unwrap();
         pending(&app, &cfg, vec![Change { scope: "A".into(), recursive: false }]);
-        let j = enqueue(&app, &cfg, &AtomicBool::new(false), false).unwrap().unwrap();
+        let j = enqueue(&app, &cfg, &AtomicBool::new(false), false, false).unwrap().unwrap();
         scan::run(app.db.clone(), j.clone());
         let c = app.db.lock().unwrap();
         let n: i64 =
@@ -961,15 +963,15 @@ mod tests {
     fn queue_survives_reopen_and_respects_pause_cancel_and_shutdown() {
         let (t, app, cfg) = fixture();
         pending(&app, &cfg, vec![Change { scope: "A".into(), recursive: true }]);
-        assert!(enqueue(&app, &cfg, &AtomicBool::new(true), false).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &AtomicBool::new(true), false, false).unwrap().is_none());
         drop(app);
         let app = crate::initialize(t.path().join("state")).unwrap();
-        let j = enqueue(&app, &cfg, &AtomicBool::new(false), false).unwrap().unwrap();
+        let j = enqueue(&app, &cfg, &AtomicBool::new(false), false, false).unwrap().unwrap();
         app.db.lock().unwrap().execute("UPDATE jobs SET state='paused' WHERE id=?1", [&j]).unwrap();
         pending(&app, &cfg, vec![Change { scope: "B".into(), recursive: false }]);
-        assert!(enqueue(&app, &cfg, &AtomicBool::new(false), false).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &AtomicBool::new(false), false, false).unwrap().is_none());
         app.db.lock().unwrap().execute("UPDATE jobs SET state='cancelled' WHERE id=?1", [&j]).unwrap();
-        assert!(enqueue(&app, &cfg, &AtomicBool::new(false), false).unwrap().is_none());
+        assert!(enqueue(&app, &cfg, &AtomicBool::new(false), false, false).unwrap().is_none());
         let s = status(&app.db.lock().unwrap(), "r").unwrap();
         assert_eq!(s["enabled"], false);
         let enabled = configure(

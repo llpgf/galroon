@@ -168,6 +168,21 @@ The unpaged `/api/resources` remains available for compatibility. Current-source
 
 All web sessions, including loopback, use the following route policy. Owner and desktop payloads retain their existing fields. Denied web reads return HTTP 403 with `{"error":"Desktop access required"}`. GET policies also apply to HEAD. The router coverage test requires every readable route to appear in `web_projection::WEB_ROUTES`.
 
+Library care ([LIBRARY_CARE.md](../features/LIBRARY_CARE.md)); every POST needs a session that may write, and AI clients are refused outside bypass mode:
+
+| Route | Body → answer |
+|---|---|
+| `POST /api/roots/{id}/remove/preview` | `{}` → `{files, bytes, resources, matched, works, emptied, plans, undo, digest}` |
+| `POST /api/roots/{id}/remove` | `{digest}` → the same numbers; a changed catalog is refused |
+| `GET /api/files/missing?root=&offset=` | `{sources: [{id, label, path, missing, remaining, hold}], root, items, total}`; `hold` is `offline`, `empty`, `all` or null |
+| `POST /api/files/missing/clear` | `{root, resources: [id] or null, files}` → `{files, resources, kept}`; `files` is the count the person saw |
+| `GET /api/files/skipped?root=&reason=&q=&offset=` | `{items: [{root, path, reason}], total, reasons}` |
+| `GET /api/metadata/defaults` | `{defaults: {field: source}}` |
+| `POST /api/metadata/defaults/preview` | `{defaults}` → `{works, fields, samples}` |
+| `POST /api/metadata/defaults` | `{defaults}` → `{defaults, works}` |
+| `POST /api/matching` | `{enabled}` → the matching status |
+| `POST /api/context/device` | `{name}` → the device `{id, name, platform}` |
+
 `GET /api/changes` is available to every authenticated role and returns `{"seq":number,"library_id":string}`. The sequence increases on committed visible catalog changes, including relationship-only writes, source availability and completed smart results; it is not a transaction count. Authentication, cache fills, leases and diagnostics do not increment it. Poll with the library identity; values from different libraries must not be compared.
 
 Compatibility exception: `/resources/page` is identical for desktop and web except for removed `items[].root_path` and any path-bearing text redacted by the safety boundary. `/roots` retains only id, label, role, online, missing and unverified. Resource members use source-relative `path`; job reads omit `current_path`. Unrecognized absolute paths in messages are replaced with `[redacted path]`, including POSIX, drive-letter and UNC paths on any host OS.
@@ -185,6 +200,9 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/dashboard` | 原樣 | 無實體路徑欄位 |
 | `/api/roots` | 投影 | 只留 id、label、role、online、missing、unverified |
 | `/api/roots/{id}/watch` | 投影 | 監看 message／exclude 的絕對路徑遮蔽 |
+| `/api/files/missing` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
+| `/api/files/skipped` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
+| `/api/metadata/defaults` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/jobs` | 投影 | 陣列與 ?paged=true 均移除 current_path；遮蔽 message |
 | `/api/jobs/{id}` | 投影 | 移除 current_path；遮蔽 message |
 | `/api/timeline` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
@@ -241,6 +259,8 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/{id}/related-tags` | 原樣 | 無實體路徑欄位 |
 | `/api/entity-tags/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/custom-tags` | 原樣 | 無實體路徑欄位 |
+| `/api/custom-tags/assignments`、`/batch`、`/batch/undo` | 拒絕（403） | 需要完整寫入權限；無實體路徑欄位。`capabilities.tag_batches` 表示可用，見 `docs/features/TAG_MANAGEMENT.md` |
+| `/api/custom-tags/{id}/entities` | 原樣 | 無實體路徑欄位。貼有標籤的人物、角色和公司，只用已存的資料，不連 VNDB。`capabilities.tag_pages` 表示可用，`/api/custom-tags?summary=true` 也才有 `cover_keys` |
 | `/api/custom-tags/{id}/membership` | 拒絕（403） | 既有 desktop 編輯權限 |
 | `/api/smart-lists/options` | 原樣 | 無實體路徑欄位 |
 | `/api/smart-lists/{id}/results` | 投影 | 遮蔽背景計算 update_error 中的路徑 |

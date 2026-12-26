@@ -58,6 +58,27 @@ pub(crate) async fn lookup(a: &App, id: &str) -> Result<Value, ApiError> {
         None => Err(ApiError(error.unwrap_or_else(|| crate::say::VNDB_ENTRY_NOT_FOUND.into()))),
     }
 }
+/// What a card lacks to be shown: the photograph found for a person, the name the user gave, and its kind.
+pub(crate) fn present(
+    c: &Connection,
+    id: &str,
+    kind: &str,
+    item: &mut Value,
+    portrait: Option<String>,
+) -> Result<(), ApiError> {
+    if item["image"].is_null() {
+        if let Some(found) = portrait.and_then(|p| serde_json::from_str::<Value>(&p).ok()) {
+            item["image"] = found["image"].clone();
+        }
+    }
+    let fields = crate::entity_overrides::Fields {
+        name: crate::entity_overrides::read(c, id)?.1.name,
+        description: None,
+    };
+    crate::entity_overrides::project(item, &fields);
+    item["kind"] = json!(kind);
+    Ok(())
+}
 /// Every favourite, the latest first.
 pub async fn list(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     crate::blocking_read(&a, &h, |c| {
@@ -77,17 +98,7 @@ pub async fn list(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
         for (id, added, data, portrait) in rows {
             let Some(kind) = kind(&id) else { continue };
             let mut item: Value = serde_json::from_str(&data).unwrap_or(json!({"id":id,"name":id}));
-            if item["image"].is_null() {
-                if let Some(found) = portrait.and_then(|p| serde_json::from_str::<Value>(&p).ok()) {
-                    item["image"] = found["image"].clone();
-                }
-            }
-            let fields = crate::entity_overrides::Fields {
-                name: crate::entity_overrides::read(c, &id)?.1.name,
-                description: None,
-            };
-            crate::entity_overrides::project(&mut item, &fields);
-            item["kind"] = json!(kind);
+            present(c, &id, kind, &mut item, portrait)?;
             item["added"] = json!(added);
             items.push(item);
         }

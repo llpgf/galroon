@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Plus, Tag as TagIcon, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigation } from '../../app/navigation';
 import { api } from '../../core/api';
 import { CatalogGenerationContext } from '../../core/useOwnedWorks';
 import { Button, IconButton } from '../../ui/Button';
@@ -10,6 +11,7 @@ type Tag = { id: string; name: string; revision: number };
 
 /** Your own tags on a person, character or company, beside what VNDB says about them. */
 export function EntityTags({ id, canWrite }: { id: string; canWrite: boolean }) {
+  const { openTag } = useNavigation();
   const catalogGeneration = useContext(CatalogGenerationContext);
   const { t } = useTranslation(),
     gate = useRef(false),
@@ -66,8 +68,10 @@ export function EntityTags({ id, canWrite }: { id: string; canWrite: boolean }) 
       <ul aria-label={t('entityPersonalTags')}>
         {tags.map(tag => (
           <li key={tag.id}>
-            <TagIcon size={13} aria-hidden="true" />
-            {tag.name}
+            <button type="button" onClick={() => openTag(tag.id)}>
+              <TagIcon size={13} aria-hidden="true" />
+              {tag.name}
+            </button>
             {canWrite && (
               <IconButton
                 size="s"

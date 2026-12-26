@@ -2840,6 +2840,8 @@ mod tests {
                 params![t.path().to_string_lossy()],
             )
             .unwrap();
+            c.execute("INSERT INTO source_watch(root_id,path,enabled) SELECT id,path,0 FROM roots", [])
+                .unwrap();
             c.execute("INSERT INTO resources(id,root_id,relative_path,title,kind) VALUES('r','root','1327332','1327332','folder')",[]).unwrap();
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

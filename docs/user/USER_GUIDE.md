@@ -23,7 +23,9 @@ The first time you file something you choose the folder everything is filed into
 ## Finding a title
 
 - **Search:** `Ctrl K` on any page. Part of a title, the original, romanized or translated one, a studio or a tag all work, and so do voices, staff and characters, by any name they use. A typo or two still finds the closest. To look beyond your collection, press `Shift Enter` to search VNDB, Bangumi and Steam for the same words. The page of a work links to its pages there.
-- **Collection:** filter by status, tag, studio, year, language and whether the files are there, and switch between layouts.
+- **Collection:** filter by status, tag, studio, year, language and whether the files are there, and switch between layouts. The tag button in the toolbar takes a tag in, or leaves it out with the minus; with several you choose whether works need any or all of them. *Save as smart list* keeps your tags, the play status, favourites and the year as rules, and names what it can't take.
+- **Tags:** every tag of yours with its covers. Its page shows the works and people it is on, and is where you rename, merge, delete or restore it. *Add to list* puts today's works into a manual list, or makes a smart list that later works join by themselves.
+- **Several works at once:** right-click a cover, hold a finger on it, or press `X` to choose it, then click the others. `Shift` takes everything in between. The bar at the top adds tags (`T`) or puts them on a list (`L`); `Esc` leaves. `Ctrl Z` takes the tags back while the confirmation shows. Your own tags also stand under the title on the page of a work.
 - **Lists:** order a manual list yourself, or let a smart list follow its rules.
 - **Home:** what arrived last, your play board, and each month's releases.
 
@@ -41,6 +43,18 @@ Every move first shows where from and where to. Contents are checked before movi
 - **A move was cut short**, for example because the NAS dropped off: **Finish them** appears above the list.
 - **Undo last batch** moves the files you filed last back. Older moves can be undone one at a time from **Activity → History**.
 - **Quarantine** holds duplicates you set aside, and gives them back at any time.
+
+## Library care
+
+Cleaning up here changes only Galroon's records. No file on the disk is moved or deleted, and works keep their notes, ratings, lists and tags.
+
+- **Remove a source:** open the source's menu under **Sources** and choose **Remove source…**. It first lists what is forgotten and what stays.
+- **Missing files:** select them under **Settings → Library care** and clear their records. Nothing can be cleared while the source is offline or its folder is empty.
+- **A game never shows up:** **Skipped by scans** on the same page lists what was left out, and why.
+- **Preferred sources:** pick a source for titles, covers, descriptions and so on, for example Bangumi for titles. You see which works change before anything does, and what you wrote yourself stays.
+- **Automatic matching:** turn it off on the same page. New files then wait to be matched, and missing covers and descriptions stay empty.
+
+The desktop app has a text size under **Settings → Appearance**. Every key is listed under **Settings → Keyboard shortcuts**.
 
 ## Backups
 

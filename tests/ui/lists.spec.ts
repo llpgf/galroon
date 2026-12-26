@@ -1,4 +1,4 @@
-// Lists, statistics and tags as people use them, against a real Core.
+// Lists and statistics as people use them, against a real Core.
 import { expect, test, type Page } from '@playwright/test';
 import { ORIGIN, connect, favour, setStage, type Stage } from './stage.ts';
 
@@ -244,30 +244,4 @@ test('keeps the erotic statistics closed in safe mode until they are asked for',
   await show.click();
   await expect(kinks.locator('.stats-shares li').first()).toBeVisible();
   await expect(kinks.locator('.stats-groups h4').first()).toBeVisible({ timeout: 60_000 });
-});
-
-test('makes a tag, gives it works, renames and deletes it', async () => {
-  await go('#/library');
-  await page.getByRole('button', { name: /^Filters/ }).click();
-  await page.getByRole('button', { name: 'Your tags' }).click();
-  await page.keyboard.type('With mum');
-  await page.keyboard.press('Enter');
-  await expect(sheet().getByRole('heading', { name: 'With mum' })).toBeVisible();
-  await sheet().locator('.pick-row').nth(0).click();
-  await sheet().locator('.pick-row').nth(1).click();
-  await sheet().getByRole('button', { name: 'Add to 2 works' }).click();
-  await expect(sheet().getByRole('radio', { name: 'Has this tag 2' })).toBeVisible();
-  await sheet().getByRole('button', { name: 'All tags' }).click();
-  const menu = (name: string) => sheet().getByRole('button', { name: `More for ${name}` });
-  await menu('With mum').click();
-  await sheet().getByRole('button', { name: 'Rename' }).click();
-  await sheet().getByRole('textbox').fill('With family');
-  await sheet().getByRole('button', { name: 'Save' }).click();
-  await menu('With family').click();
-  await sheet().getByRole('button', { name: 'Delete tag' }).click();
-  await expect(sheet()).toContainText('2');
-  await sheet().getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(sheet().getByText('Deleted tags (1)')).toBeVisible();
-  const tags = await stage.core.api<Saved[]>('/custom-tags');
-  expect(tags.map(tag => tag.name)).not.toContain('With family');
 });

@@ -49,7 +49,7 @@ impl std::ops::Deref for Db {
         &self.writer
     }
 }
-pub const SCHEMA_VERSION: i64 = 57;
+pub const SCHEMA_VERSION: i64 = 58;
 pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     if path.parent().is_some_and(|p| p.join("restore-incomplete").exists()) {
         return Err("This restore is incomplete. Restore the backup again to a new collection.".into());
@@ -165,6 +165,7 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     CREATE TABLE IF NOT EXISTS root_history(id TEXT PRIMARY KEY,root_id TEXT NOT NULL,old_path TEXT NOT NULL,new_path TEXT NOT NULL,created INTEGER NOT NULL);")?;
     crate::editions::migrate(&tx, version)?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS hash_entries(job_id TEXT NOT NULL REFERENCES jobs(id),file_id TEXT NOT NULL REFERENCES files(id),path TEXT NOT NULL,size INTEGER NOT NULL,mtime TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',sha256 TEXT,error TEXT NOT NULL DEFAULT '',attempts INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(job_id,file_id)); CREATE INDEX IF NOT EXISTS hash_job_state ON hash_entries(job_id,state);")?;
+    crate::library_care::migrate(&tx)?;
     crate::access::migrate(&tx, version)?;
     crate::watching::migrate(&tx)?;
     crate::undo::migrate(&tx)?;
@@ -172,6 +173,7 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     crate::context::migrate(&tx)?;
     crate::automatch::migrate(&tx)?;
     crate::custom_tags::migrate(&tx)?;
+    crate::tag_batches::migrate(&tx)?;
     crate::lists::migrate(&tx)?;
     crate::resource_page::migrate(&tx)?;
     crate::smart_lists::migrate(&tx)?;
@@ -393,7 +395,7 @@ mod pairing_migration_tests {
         let db = open(&path).unwrap();
         let ids = {
             let c = db.lock().unwrap();
-            assert_eq!(SCHEMA_VERSION, 57);
+            assert_eq!(SCHEMA_VERSION, 58);
             assert_eq!(
                 c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(),
                 SCHEMA_VERSION

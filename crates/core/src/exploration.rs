@@ -66,6 +66,15 @@ pub(crate) fn save(a: &App, key: &str, value: &Value) -> Result<(), String> {
     Ok(())
 }
 // A background collection download fetches only explicitly requested biographies.
+/// What is saved about an entity, however old. Never asks VNDB.
+pub(crate) fn known_entity(a: &App, kind: &str, id: &str) -> Result<Option<Value>, String> {
+    if let Some(value) = cached_entity(a, kind, id)? {
+        return Ok(Some(value[kind].clone()));
+    }
+    Ok(cached(a, &format!("exploration.v3.profile.{kind}.{id}"))?
+        .map(|value| value["profile"].clone())
+        .filter(|profile| profile["id"] == id))
+}
 fn cached_entity(a: &App, kind: &str, id: &str) -> Result<Option<Value>, String> {
     if let Some(value) =
         crate::artwork_library::profile(&a.state_dir, &crate::collection_profiles::key(kind, id))?
