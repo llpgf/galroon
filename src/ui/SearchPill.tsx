@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 /** Opens the search palette. The app provides it; anything in the interface may call it. */
 export const PaletteContext = createContext<() => void>(() => {});
-const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
+export const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 export const shortcut = (key: string) => (apple ? '⌘' : 'Ctrl ') + key;
 
 export function SearchPill() {

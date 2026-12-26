@@ -95,7 +95,9 @@ pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<ListQuery>
 pub async fn detail(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> crate::Result<Value> {
     crate::auth(&a, &h)?;
     crate::read_blocking(&a, move |c| {
-        Ok(Json(one(c, &id)?.ok_or_else(|| ApiError(crate::say::WORK_NOT_FOUND_OR_MERGED.into()))?))
+        let mut work = one(c, &id)?.ok_or_else(|| ApiError(crate::say::WORK_NOT_FOUND_OR_MERGED.into()))?;
+        work["custom_tags"] = crate::tag_batches::of_work(c, &id)?;
+        Ok(Json(work))
     })
     .await
 }
@@ -523,7 +525,10 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(detail, first["items"][0]);
+        let mut listed = first["items"][0].clone();
+        // Only the page of one work asks for its tags.
+        listed["custom_tags"] = json!([]);
+        assert_eq!(detail, listed);
         let cursor = first["next"].as_str().unwrap();
         let second: Value = client
             .get(format!("{base}/works"))

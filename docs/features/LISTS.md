@@ -303,6 +303,8 @@ Validation: TypeScript passed; entityListScope7 tests passed for multi-page/loca
 
 ## M3 arbitrary collection selection — 2026-09-07
 
+> Superseded on 2026-12-26: selecting now starts on the covers and has its own bar, see TAG_MANAGEMENT.md. When a chosen work has left the collection, Core refuses the list and says so; the tag sheet names how many it leaves out.
+
 Collection Select works mode adds accessible pressed-state controls outside card navigation. Selected IDs persist across collection pages and filter changes; Clear selection is explicit. Add selected to list freezes exactly selected available works into the existing reviewed dialog. If selected IDs disappear from current works, submission disables with a review message instead of silently omitting them. Selection is component-session state, not persisted after navigating away.
 
 Validation: TypeScript passed. Browser LibraryBrowser fixture selected Work1 on page1 and Work61 on page2, changed filter to Work2, and verified submission contains exactly local:w1/local:w61. selected-preview.png inspected. Core/schema22 and installed schema15 unchanged.

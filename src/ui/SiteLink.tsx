@@ -45,7 +45,8 @@ export function SiteIcon({ site, size = 14 }: { site: Site; size?: number }) {
   );
 }
 
-const pages: Record<Site, (id: string | number) => string> = {
+/** Where a work is on each of them. VNDB has everyone else there as well. */
+export const pageOn: Record<Site, (id: string | number) => string> = {
   vndb: id => `https://vndb.org/${id}`,
   bangumi: id => `https://bgm.tv/subject/${id}`,
   steam: id => `https://store.steampowered.com/app/${id}/`,
@@ -53,7 +54,7 @@ const pages: Record<Site, (id: string | number) => string> = {
 /** The page of a work on another site, which opens in the browser. */
 export function SiteLink({ site, id }: { site: Site; id: string | number }) {
   return (
-    <a className="site-link" href={pages[site](id)} target="_blank" rel="noreferrer">
+    <a className="site-link" href={pageOn[site](id)} target="_blank" rel="noreferrer">
       <SiteIcon site={site} />
       {SITE_NAMES[site]} <ExternalLink size={12} aria-hidden="true" />
     </a>

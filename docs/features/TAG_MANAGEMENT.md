@@ -1,3 +1,29 @@
+# Filtering by tags and the pages of the tags — 2026-12-26
+
+Plan: `docs/plans/2026-12-26-tags-stages-2-3.md`. Capabilities `tag_match_all` and `tag_pages`; no schema step.
+
+**Filter.** The tag button beside the heart lists your own tags, then the 40 most common VNDB tags; the rest are found by typing. A name takes a tag in, the minus leaves it out, and a chip's name turns it round. With two or more taken in, the chips offer *any* (the start) or *all*. A tag left out always hides a work. `allTags` is one more field of the collection filter. An older Core refuses fields it does not know, so `filtersToSend` names it only when Core has `tag_match_all` and two tags are taken in.
+
+**Saved as a smart list.** `filterRules` turns the page into rules: own tags (any, all, none), play status, favourites and a year. Everything else (VNDB tags, studio, language, files, search, an unknown year, hidden bonus-only works) is named in the sheet before saving. With nothing to carry the button is off.
+
+**Pages.** `#/tags` shows every tag with four covers and `#/tags/<id>` its works, then the people, characters and companies it is on. Making, renaming, merging, deleting, restoring and undoing live here; the panel under Filters is gone and its link leads here. A deleted tag that is still in the filters is dropped as soon as Core's answer no longer has it. *Add to list* offers a manual list of the works as they are now, or a smart list on the tag. Core works smart lists out again every few seconds, but waits while a task is queued or running (`a_smart_list_on_a_tag_takes_in_what_a_batch_tags_later`).
+
+**Core.** The tag summary has `cover_keys`: up to four works, those with a cover first, merged works resolved. `GET /api/custom-tags/{id}/entities` names the tagged people from what is saved and never asks VNDB, so one that was never opened may show its id.
+
+**Older Core.** The pages work without `tag_pages`, only without covers and people. The choice of *all* is not offered without `tag_match_all`.
+
+# Several tags on several works — 2026-12-26
+
+Plan: `docs/plans/2026-12-26-tags-stage-1.md`. Schema 58, capability `tag_batches`.
+
+**Choosing.** In the collection a right click, a long press (450 ms), the round button on a cover, or `X` on a focused cover chooses a work. There is no context menu. After that a click chooses too. Shift with a click or `X` takes the range since the last one, in the order shown. The choice survives searches, filters and pages; *Select all* adds everything the current filter finds. `T` opens the tags and `L` the lists for the chosen works. Escape or the cross leaves, and so does taking back the last work. While choosing, the selection bar covers the controls in place, so nothing moves.
+
+**The sheet.** One field finds a tag or names a new one. A tag that only some works have shows "1 of 3" and goes to all, to none, and back to as it was. Only tags that were pressed are sent. Saving is one step with one *Undo* in the confirmation, which stays 10 seconds and while the pointer or focus is on it; `Ctrl`/`⌘ Z` does the same.
+
+**Core.** `POST /api/custom-tags/assignments` counts, `POST /api/custom-tags/batch` saves, `POST /api/custom-tags/batch/undo` takes back. A batch is one transaction with one receipt: the same `request_id` again returns the first answer. A new name that already exists is used as it is; a name held by a deleted tag is refused. Undo restores each tag it changed and removes tags it created, and refuses the whole of it when one of them has changed since or a smart list uses a new one. The last 100 batches are kept. Each tag in a batch gets its own revision, so the single-tag routes and their undo keep working.
+
+**Older Core.** Without `tag_batches` the selection bar has no *Tags* button and the work page no tag row; the Tags page works as before.
+
 ## M3 deletion impact compatibility guard — 2026-09-07
 
 Tag deletion no longer substitutes zero when an older Core omits entity_count, smart_list_count or impact_revision. The dialog reports unavailable impact and disables confirmation until a compatible Core response is loaded. This does not change legacy server acceptance; it protects the current frontend from a misleading preview. TypeScript and extended mocked-browser tag flow passed, including omitted impact revision, explicit warning and disabled confirmation. impact-unavailable.png inspected.

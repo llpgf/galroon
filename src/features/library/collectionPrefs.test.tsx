@@ -64,6 +64,8 @@ it('restores saved collection sort and page size, falling back safely on unknown
       canWrite
       onAdd={noop}
       onSource={noop}
+      onManageTags={() => {}}
+      onListed={() => {}}
       onSelect={noop}
       titleMode="display"
       setTitleMode={noop}
@@ -90,6 +92,8 @@ it('switches to infinite scroll mode when saved as infinite', () => {
       canWrite
       onAdd={noop}
       onSource={noop}
+      onManageTags={() => {}}
+      onListed={() => {}}
       onSelect={noop}
       titleMode="display"
       setTitleMode={noop}
