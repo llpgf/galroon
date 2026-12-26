@@ -24,6 +24,7 @@ export function WorkHead({
   bangumiId,
   steamId,
   headingRef,
+  tags,
   actions,
   onCompany,
   onSearch,
@@ -44,6 +45,7 @@ export function WorkHead({
   bangumiId?: number | null;
   steamId?: number | null;
   headingRef?: Ref<HTMLHeadingElement>;
+  tags?: ReactNode;
   actions: ReactNode;
   onCompany: (company: Company) => void;
   onSearch: (query: DiscoveryQuery) => void;
@@ -100,6 +102,7 @@ export function WorkHead({
             )}
           </p>
         </div>
+        {tags}
         {actions}
         {children}
       </div>

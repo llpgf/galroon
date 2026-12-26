@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
-import { TagNameWarning } from './TagNameWarning';
+import { TagNameWarning } from '../library/TagNameWarning';
 
 /** Makes a tag from its name alone; its works are chosen right after. */
 export function CustomTagForm({

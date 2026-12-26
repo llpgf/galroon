@@ -6,6 +6,7 @@ import { Cover, titleLang } from '../../ui/Cover';
 import { Popover, MenuItem } from '../../ui/Menu';
 import { ALL_STATUSES, StatusLabel } from '../../ui/Status';
 import { tagNames, titleFor } from './library';
+import { useChoosing } from './useSelection';
 import { plainDescription } from '../work/exploration';
 
 export type WorkCardActions = {
@@ -47,21 +48,27 @@ export function WorkCard({
   detailed?: boolean;
   /** Present only while choosing several works. */
   selected?: boolean;
-  onSelect?: () => void;
+  /** Chooses it or takes it back; with Shift everything since the last one. Without it nothing can be chosen. */
+  onSelect?: (range: boolean) => void;
 }) {
   const { t } = useTranslation();
   const title = titleFor(work, titleMode);
   const choosing = selected !== undefined;
+  const choose = useChoosing(onSelect);
+  const press = (event: { shiftKey: boolean }) =>
+    onSelect && (choosing || event.shiftKey) ? onSelect(event.shiftKey) : onOpen(work);
   const year = work.released?.slice(0, 4);
   return (
-    <article className="work-card" data-work-id={work.id} data-selected={selected || undefined}>
+    <article className="work-card" data-work-id={work.id} data-selected={selected || undefined} {...choose}>
       <div className="work-card-art">
         <button
           type="button"
           className="work-card-open"
           aria-label={choosing ? t('listSelectNamed', { title }) : t('openWorkNamed', { name: title })}
           aria-pressed={choosing ? selected : undefined}
-          onClick={() => (choosing ? onSelect?.() : onOpen(work))}
+          aria-keyshortcuts={onSelect ? 'X' : undefined}
+          data-choose=""
+          onClick={press}
         >
           <Cover
             id={work.id}
@@ -71,10 +78,18 @@ export function WorkCard({
             hidden={safe}
           />
         </button>
-        {choosing && (
-          <span className="work-card-check" aria-hidden="true">
-            {selected && <Check size={16} strokeWidth={3} />}
-          </span>
+        {onSelect && (
+          // For the pointer. The keyboard has X, and while choosing the cover itself says all of this.
+          <button
+            type="button"
+            tabIndex={-1}
+            className="work-card-check"
+            aria-hidden={choosing || undefined}
+            aria-label={t('listSelectNamed', { title })}
+            onClick={event => onSelect(event.shiftKey)}
+          >
+            {selected && <Check size={15} strokeWidth={3} />}
+          </button>
         )}
         {!choosing && (onStatus || onFiles) && (
           <div className="work-card-tools">
@@ -113,7 +128,7 @@ export function WorkCard({
       </div>
       <div className="work-card-text">
         <h3 lang={titleLang(title)}>
-          <button type="button" tabIndex={-1} onClick={() => (choosing ? onSelect?.() : onOpen(work))}>
+          <button type="button" tabIndex={-1} onClick={press}>
             {title}
           </button>
         </h3>

@@ -5,8 +5,8 @@ import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
 import { Segmented } from '../../ui/Segmented';
 import { WorkPicker } from '../lists/WorkPicker';
-import { emptyFilters } from './library';
-import type { OwnTag } from './TagManager';
+import { emptyFilters } from '../library/library';
+import { filtersFor, type OwnTag } from './tags';
 import { useTagMembership } from './useTagMembership';
 
 /** The works of a tag, to take it off some, or the whole collection, to put it on more. */
@@ -63,7 +63,7 @@ export function TagWorkPicker({
         safe={safe}
         disabled={disabled}
         generation={tag.revision}
-        filters={mode === 'has' ? { ...emptyFilters, tags: ['custom:' + tag.id] } : emptyFilters}
+        filters={mode === 'has' ? filtersFor(tag.id) : emptyFilters}
         empty={mode === 'has' ? t('tagNoWorks') : undefined}
         marks={work => (mode === 'all' && members.has(work.id) ? t('tagAlready') : undefined)}
         picked={work => selected.includes(work.id)}

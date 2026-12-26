@@ -233,6 +233,10 @@
   content-visibility: visible;
   z-index: 2;
 }
+/* So is the frame around a chosen one. */
+.work-grid .work-card[data-selected] {
+  content-visibility: visible;
+}
 /* Skipped content can't take part in a passage, and every card of a page just built starts out skipped. */
 .work-grid .work-card:has([data-travels]) {
   content-visibility: visible;
@@ -243,6 +247,8 @@
 .work-card-open {
   display: block;
   width: 100%;
+  /* Holding a finger on a cover chooses it. */
+  -webkit-touch-callout: none;
   border-radius: var(--radius-cover);
 }
 .work-card-open:focus-visible {
@@ -318,10 +324,11 @@
     display: none;
   }
 }
-.work-card-check {
+.work-card .work-card-check {
   position: absolute;
+  z-index: 1;
   top: 8px;
-  left: 8px;
+  right: 8px;
   display: grid;
   place-items: center;
   width: 24px;
@@ -329,11 +336,36 @@
   border-radius: 50%;
   background: rgb(14 15 20 / 0.55);
   box-shadow: inset 0 0 0 2px #fff;
-  color: #0d0e13;
+  color: #fff;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 0.16s;
+}
+/* A little more to hit than there is to see. */
+.work-card-check::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.work-card-art:is(:hover, :focus-within) .work-card-check,
+.work-grid[data-selecting] .work-card-check {
+  opacity: 1;
+  pointer-events: auto;
 }
 .work-card[data-selected] .work-card-check {
-  background: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.view-details .work-card .work-card-check {
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+}
+@media (hover: none) {
+  .work-grid:not([data-selecting]) .work-card-check {
+    display: none;
+  }
 }
 .work-card[data-selected] .work-card-open {
   outline: 3px solid var(--accent);
@@ -482,27 +514,50 @@
   color: var(--muted);
   font-size: 13px;
 }
-.selection-dock {
-  position: fixed;
-  z-index: 40;
-  bottom: 22px;
-  left: calc(50% + var(--side-w) / 2);
+/* Choosing several works. The bar covers the controls and takes no room of its own. */
+.library-controls {
+  position: relative;
+}
+.library-bar[inert] {
+  visibility: hidden;
+}
+.selection-bar {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px 8px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: var(--glass-strong);
-  -webkit-backdrop-filter: var(--blur);
-  backdrop-filter: var(--blur);
-  box-shadow: var(--shadow-2);
-  transform: translateX(-50%);
+  outline: none;
+  animation: selection-bar 0.2s var(--ease);
+}
+.selection-bar > strong {
+  margin-right: 8px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.selection-dock > span {
-  margin-right: 8px;
-  font-variant-numeric: tabular-nums;
+.selection-bar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.selection-bar-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+@keyframes selection-bar {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+.work-grid[data-selecting] {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 @media (max-width: 1100px) {
@@ -542,8 +597,14 @@
   .work-card-side {
     display: none;
   }
-  .selection-dock {
-    left: 50%;
-    bottom: 72px;
+  /* Pictures only; the words stay for those who listen. */
+  .selection-bar .btn {
+    width: 38px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+  .selection-bar .selection-clear {
+    display: none;
   }
 }

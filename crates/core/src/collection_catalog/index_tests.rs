@@ -195,6 +195,7 @@ fn random_query(random: &mut Random) -> Query {
     if random.below(3) == 0 {
         f.tags = (0..=random.below(3)).map(|_| random.pick(&tags).into()).collect();
         f.excluded_tags = (0..random.below(3)).map(|_| random.pick(&tags).into()).collect();
+        f.all_tags = random.below(2) == 0;
     }
     f.favorites = random.below(8) == 0;
     f.hide_bonus_only = random.below(4) == 0;

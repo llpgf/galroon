@@ -2,6 +2,7 @@
 export const VIEWS = [
   'home',
   'lists',
+  'tags',
   'favourites',
   'stats',
   'library',
@@ -16,13 +17,14 @@ export type View = (typeof VIEWS)[number];
 export type ListAddress = { id: string; smart: boolean };
 /**
  * `section` is a page's own subdivision, such as one group of settings. `entity` is a character, person or company
- * by its VNDB id, opened from the favourites: `#/favourites/c1`.
+ * by its VNDB id, opened from the favourites: `#/favourites/c1`. `tag` is one of your own: `#/tags/<id>`.
  */
 export type Route = {
   view: View;
   work: string | null;
   list?: ListAddress;
   entity?: string;
+  tag?: string;
   section?: string;
 };
 
@@ -40,7 +42,8 @@ export function parseRoute(hash: string): Route | null {
   if (!(VIEWS as readonly string[]).includes(view)) return null;
   let rest = parts.slice(1),
     list: ListAddress | undefined,
-    entity: string | undefined;
+    entity: string | undefined,
+    tag: string | undefined;
   if (view === 'lists' && rest[0] && rest[0] !== 'work') {
     const smart = rest[0] === 'smart';
     const id = decoded(rest[smart ? 1 : 0]);
@@ -52,19 +55,24 @@ export function parseRoute(hash: string): Route | null {
     entity = rest[0];
     rest = rest.slice(1);
   }
+  if (view === 'tags' && rest[0] && rest[0] !== 'work') {
+    tag = decoded(rest[0]) || undefined;
+    rest = rest.slice(1);
+  }
   if (view === 'settings' && rest.length === 1 && /^[a-z]+$/.test(rest[0]))
     return { view, work: null, section: rest[0] };
   const work = rest.length === 2 && rest[0] === 'work' ? decoded(rest[1]) : null;
-  return { view, work, ...(list && { list }), ...(entity && { entity }) };
+  return { view, work, ...(list && { list }), ...(entity && { entity }), ...(tag && { tag }) };
 }
 
-export function formatRoute({ view, work, list, entity, section }: Route) {
+export function formatRoute({ view, work, list, entity, tag, section }: Route) {
   if (section) return `#/${view}/${section}`;
   return (
     '#/' +
     view +
     (list ? (list.smart ? '/smart/' : '/') + encodeURIComponent(list.id) : '') +
     (entity ? '/' + entity : '') +
+    (tag ? '/' + encodeURIComponent(tag) : '') +
     (work ? '/work/' + encodeURIComponent(work) : '')
   );
 }
