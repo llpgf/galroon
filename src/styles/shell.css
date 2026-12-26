@@ -361,6 +361,10 @@
   font-size: 17px;
 }
 .palette-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 12px 18px 4px;
   color: var(--muted);
   font-size: 12.5px;

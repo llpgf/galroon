@@ -62,6 +62,7 @@ export const zhTW: Record<string, string> = {
   paletteOwnedWorks_other: '收藏中有 {{count}} 部',
   paletteMove: '移動',
   paletteOpen: '開啟',
+  paletteForget: '從紀錄移除',
   sidebarCollapse: '收合側邊欄',
   sidebarExpand: '展開側邊欄',
   railBack: '往回捲',
