@@ -237,12 +237,21 @@ const en = {
   favourites: 'Favourites',
   favouritesShow: 'Show',
   favouritesAll: 'All',
+  favourites_work: 'Games',
   favourites_character: 'Characters',
   favourites_person: 'Voices & staff',
   favourites_company: 'Companies',
+  favourites_bangumi: 'Only on Bangumi',
+  favouritesBangumiHint:
+    'No match was found on VNDB, so these open on Bangumi. You can pair them yourself under Details.',
   favouritesEmptyTitle: 'No favourites yet',
   favouritesEmpty:
-    'Press the heart on the page of a character, a voice actor or a company to keep them here.',
+    'Press the heart on the page of a game, a character, a voice actor or a company to keep it here.',
+  favSyncOffer: 'Your favourites on Bangumi are not here yet.',
+  favSyncOfferHint:
+    'Bring in the characters, people and companies you marked on Bangumi. You see what would change before anything is sent; the list there is public.',
+  favSyncConnectHint: 'With a Bangumi account you can bring in what you marked there.',
+  favSyncImport: 'Bring in from Bangumi',
   favSync: 'Sync favourites',
   favSyncHint:
     'Characters, voice actors, staff and companies. Favourites on Bangumi are public. You review the differences first; nothing is sent before that.',

@@ -108,6 +108,8 @@ export const FAVOURITES = {
   },
   error: '',
 };
+/** The same once agreed to: nothing left to do but what has no entry on the other side. */
+export const SYNCED = { ...FAVOURITES, confirmed: true, changes: [] };
 export const BANGUMI = {
   account: { ...account, user: { id: 9, username: 'hoshizora', nickname: '星空' } },
   running: false,

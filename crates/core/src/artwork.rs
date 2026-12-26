@@ -52,10 +52,12 @@ async fn known(a: &App, url: &str) -> Result<bool, ApiError> {
         {
             return Ok(true);
         }
-        c.query_row("SELECT EXISTS(SELECT 1 FROM artwork_references WHERE url=?1)", [&target], |r| {
-            r.get::<_, bool>(0)
-        })
-        .map_err(|e| e.to_string())
+        let referred = c
+            .query_row("SELECT EXISTS(SELECT 1 FROM artwork_references WHERE url=?1)", [&target], |r| {
+                r.get::<_, bool>(0)
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(referred || crate::bangumi::favourites::pictured(&c, &target).map_err(|e| e.to_string())?)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))?

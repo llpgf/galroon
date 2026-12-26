@@ -6,10 +6,13 @@ import { Button } from '../../ui/Button';
 import { useNames } from '../../ui/display';
 import { Drawer } from '../../ui/Drawer';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
+import type { Artwork } from '../work/exploration';
 import type { FavouriteKind } from '../favourites/favourites';
 import { SettingsRow, Switch, messageOf, when } from './parts';
 
 type Entity = { id: string; kind: FavouriteKind; name: string; original?: string | null };
+/** A favourite there that VNDB has no entry for, so there is nothing here to put a heart on. */
+export type BangumiOnly = { kind: FavouriteKind; name: string; page: string; image?: Artwork | null };
 type Action = 'add_there' | 'add_here' | 'remove_there' | 'remove_here';
 export type FavouriteSyncState = {
   connected: boolean;
@@ -24,30 +27,34 @@ export type FavouriteSyncState = {
   held?: number;
   changes?: { entity: Entity; action: Action; skipped: boolean; page: string }[];
   fingerprint?: string;
-  alone?: { here: Entity[]; there: { kind: FavouriteKind; name: string; page: string }[] };
+  alone?: { here: Entity[]; there: BangumiOnly[] };
   error?: string;
 };
 const PATH = '/bangumi/favourites';
 const ACTIONS: Action[] = ['add_there', 'add_here', 'remove_there', 'remove_here'];
 
-/** Favourite characters, people and companies, kept the same on Bangumi. Off until asked for: the lists there are public. */
-export function FavouriteSync() {
+/** How the sync stands and what can be done about it, for as long as `active`. */
+export function useFavouriteSync(active = true) {
   const { t } = useTranslation();
   const [state, setState] = useState<FavouriteSyncState | null>(null),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
+    [unread, setUnread] = useState(''),
     [reviewing, setReviewing] = useState(false);
   const read = useCallback(async (signal: AbortSignal) => {
     try {
       const next = await readApi<FavouriteSyncState>(PATH, signal);
-      if (!signal.aborted) setState(next);
+      if (signal.aborted) return;
+      setState(next);
+      setUnread('');
     } catch (e) {
-      if (!signal.aborted) setError(messageOf(e));
+      if (!signal.aborted) setUnread(messageOf(e));
     }
   }, []);
   const working = !!state?.enabled && (!!state.comparing || !!state.making);
   // What Core does by itself shows up here while it is at it, and now and then once it rests.
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     void read(controller.signal);
     const timer = setInterval(() => void read(controller.signal), working ? 2000 : 20_000);
@@ -55,7 +62,7 @@ export function FavouriteSync() {
       controller.abort();
       clearInterval(timer);
     };
-  }, [read, working]);
+  }, [active, read, working]);
   async function run(action: string, body: unknown = {}) {
     setBusy(action);
     setError('');
@@ -69,11 +76,65 @@ export function FavouriteSync() {
       setBusy('');
     }
   }
-  if (!state) return error ? null : <Skeleton className="set-row-skeleton" />;
-  const wanted = state.changes?.filter(change => !change.skipped).length || 0,
-    alone = (state.alone?.here.length || 0) + (state.alone?.there.length || 0);
-  const asks = state.enabled && !state.comparing && (!state.confirmed || !!state.held);
-  const problem = error || state.error;
+  const wanted = state?.changes?.filter(change => !change.skipped).length || 0,
+    alone = (state?.alone?.here.length || 0) + (state?.alone?.there.length || 0);
+  const asks = !!state?.enabled && !state.comparing && (!state.confirmed || !!state.held);
+  const problem = error || unread || state?.error || '';
+  const title = !state?.enabled
+    ? ''
+    : state.comparing
+      ? t('favSyncComparing')
+      : !state.confirmed
+        ? t('favSyncReady', { count: wanted })
+        : state.held
+          ? t('favSyncHeld', { count: state.held })
+          : state.making
+            ? t('favSyncMaking', { count: state.making })
+            : t('favSyncOn');
+  const detail = !state?.enabled
+    ? ''
+    : state.comparing
+      ? state.fetched
+        ? t('favSyncLeft', { count: state.comparing })
+        : t('favSyncReading')
+      : [
+          state.fetched && t('favSyncChecked', { time: when(state.fetched) }),
+          alone > 0 && t('favSyncAlone', { count: alone }),
+        ]
+          .filter(Boolean)
+          .join(' · ');
+  return {
+    state,
+    busy,
+    run,
+    /** What went wrong, here or in Core. */
+    problem,
+    /** Nothing goes on until the user has looked through what would change. */
+    asks,
+    title,
+    detail,
+    reviewing,
+    review: () => setReviewing(true),
+    sheet: state && reviewing && (
+      <FavouriteReview
+        state={state}
+        busy={busy}
+        error={problem}
+        run={run}
+        onClose={() => {
+          setReviewing(false);
+          setError('');
+        }}
+      />
+    ),
+  };
+}
+
+/** Favourite characters, people and companies, kept the same on Bangumi. Off until asked for: the lists there are public. */
+export function FavouriteSync() {
+  const { t } = useTranslation();
+  const { state, busy, run, problem, asks, title, detail, reviewing, review, sheet } = useFavouriteSync();
+  if (!state) return problem ? null : <Skeleton className="set-row-skeleton" />;
   return (
     <>
       <SettingsRow
@@ -92,49 +153,15 @@ export function FavouriteSync() {
       {state.enabled && (
         <SettingsRow
           className={asks ? 'set-attention' : ''}
-          title={
-            state.comparing
-              ? t('favSyncComparing')
-              : !state.confirmed
-                ? t('favSyncReady', { count: wanted })
-                : state.held
-                  ? t('favSyncHeld', { count: state.held })
-                  : state.making
-                    ? t('favSyncMaking', { count: state.making })
-                    : t('favSyncOn')
-          }
-          hint={
-            <span role="status">
-              {state.comparing
-                ? state.fetched
-                  ? t('favSyncLeft', { count: state.comparing })
-                  : t('favSyncReading')
-                : [
-                    state.fetched && t('favSyncChecked', { time: when(state.fetched) }),
-                    alone > 0 && t('favSyncAlone', { count: alone }),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-            </span>
-          }
+          title={title}
+          hint={<span role="status">{detail}</span>}
         >
-          <Button disabled={!state.fetched} onClick={() => setReviewing(true)}>
+          <Button disabled={!state.fetched} onClick={review}>
             {t(asks ? 'syncReview' : 'favSyncShow')}
           </Button>
         </SettingsRow>
       )}
-      {reviewing && (
-        <FavouriteReview
-          state={state}
-          busy={busy}
-          error={problem || ''}
-          run={run}
-          onClose={() => {
-            setReviewing(false);
-            setError('');
-          }}
-        />
-      )}
+      {sheet}
     </>
   );
 }

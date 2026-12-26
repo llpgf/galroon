@@ -425,6 +425,12 @@ fn illustrated(mut data: Value, figure: &Figure) -> Value {
     data
 }
 
+/// Is this the picture of something on Bangumi's lists? They are shown although nothing in the collection has them.
+pub fn pictured(c: &Connection, url: &str) -> rusqlite::Result<bool> {
+    // Bangumi puts a version behind the address, which `picture` drops.
+    c.query_row("SELECT EXISTS(SELECT 1 FROM bangumi_entity_remote WHERE json_extract(data,'$.images.medium')=?1 OR substr(json_extract(data,'$.images.medium'),1,length(?1)+1)=?1||'?')", [url], |r| r.get(0))
+}
+
 /// Does the next thing there is to do and says whether there was one.
 async fn step<F, R>(a: &App, client: impl FnOnce() -> Result<(Client, String)>, find: &F) -> Result<bool>
 where
@@ -638,6 +644,7 @@ fn state(a: &App) -> Result<Value> {
                     Side::Company => "company",
                 },
                 "name":figure.name,"page":format!("https://bgm.tv/{}/{}", kind.name(), figure.id),
+                "image":picture(&figure.images).map(|url| json!({"url":url})),
             })),
         }
     }
