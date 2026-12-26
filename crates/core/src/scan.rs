@@ -208,7 +208,9 @@ fn run_unguarded(db: Db, jid: String) {
 /// file, and other writers get their turn in between. Either limit ends a batch: the first keeps the write short,
 /// the second keeps progress visible and pausing quick on a slow disk.
 const BATCH_ENTRIES: usize = 512;
-const BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(200);
+/// Tests say what one batch holds, which must not depend on how fast the computer is.
+const BATCH_TIME: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 600_000 } else { 200 });
 /// Folders taken from the queue at a time.
 const BATCH_FOLDERS: usize = 128;
 
