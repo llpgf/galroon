@@ -4,6 +4,7 @@ mod remote;
 pub(crate) mod store;
 #[cfg(test)]
 mod tests;
+mod titles;
 pub mod vndb;
 pub fn migrate(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     store::migrate(c)?;
@@ -468,6 +469,7 @@ pub fn start(a: App) -> Worker {
     let task = tokio::spawn(async move {
         let mut next = 0;
         let mut vndb_retry = 0;
+        let mut titles_retry = 0;
         loop {
             if let Ok(_gate) = a.bangumi_gate.try_lock() {
                 let account = store::account(&a.db.lock().unwrap()).ok().flatten();
@@ -496,6 +498,10 @@ pub fn start(a: App) -> Worker {
                         }
                     }
                 }
+            }
+            // So do Chinese titles, a few at a time so that syncing is never kept waiting.
+            if crate::db::now() >= titles_retry && titles::some(&a).await.is_err() {
+                titles_retry = crate::db::now() + 600;
             }
             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         }

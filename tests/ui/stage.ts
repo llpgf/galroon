@@ -8,9 +8,10 @@ import { DemoCore } from './demo/core.ts';
 import { seed } from './demo/seed.ts';
 import { DemoVndb } from './demo/vndb.ts';
 
-const ROOT = '/tmp/galroon-ui';
+/** Runs side by side need a place of their own; the painted covers are shared. */
+export const ROOT = process.env.GALROON_UI_ROOT || '/tmp/galroon-ui';
 export const ART = '/tmp/galroon-ui/art';
-export const ORIGIN = 'http://127.0.0.1:14921';
+export const ORIGIN = `http://127.0.0.1:${process.env.GALROON_UI_PAGE_PORT || 14921}`;
 
 export async function paint(browser: Browser) {
   mkdirSync(ART, { recursive: true });

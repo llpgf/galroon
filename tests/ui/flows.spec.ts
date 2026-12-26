@@ -37,12 +37,68 @@ test('finds a work from anywhere with the keyboard and comes back', async () => 
   await page.keyboard.type('Clover');
   await expect(page.getByRole('option').first()).toContainText('Clover Garden');
   await page.getByRole('combobox').fill('硝子');
-  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('group', { name: '1 work' }).getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('硝子の街のソナタ');
   await expect(page).toHaveURL(/#\/stats\/work\//);
   await page.goBack();
   await expect(page.locator('.page-bar h1')).toHaveText('Statistics');
+});
+
+test('finds people, characters and studios by any name, and opens them over the page', async () => {
+  await go('#/stats');
+  const find = async (words: string) => {
+    if (!(await page.getByRole('combobox').isVisible())) await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill(words);
+  };
+  const people = page.getByRole('group', { name: 'Voices and staff' }).getByRole('option');
+  // The alias is only in the biography, which Core downloads in the background.
+  await expect(async () => {
+    await find('');
+    await find('佐藤诗乃');
+    await expect(people).toHaveCount(1, { timeout: 1500 });
+  }).toPass({ timeout: 60_000 });
+  await expect(people).toContainText('Also known as 佐藤 詩乃');
+  await expect(page.getByRole('group', { name: /work/ }).getByRole('option').first()).toContainText(
+    '佐藤 詩乃',
+  );
+  await people.click();
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await expect(page.locator('.page:visible h1')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await expect(page.locator('.page-bar h1')).toHaveText('Statistics');
+
+  // A Chinese title from VNDB, in the other script.
+  await expect(async () => {
+    await find('');
+    await find('玻璃之城奏鳴曲');
+    await expect(page.getByRole('option').first()).toContainText('硝子の街のソナタ', { timeout: 1500 });
+  }).toPass({ timeout: 30_000 });
+  // The collection finds the same.
+  await page.keyboard.press('Escape');
+  await go('#/library');
+  await page.locator('.collection-search input').fill('佐藤诗乃');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.page-bar')).not.toContainText('39');
+  await expect(cards().first()).toBeVisible();
+});
+
+test('says that a search did not arrive instead of finding nothing', async () => {
+  await go('#/stats');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Clover');
+  await expect(page.getByRole('option').first()).toContainText('Clover Garden');
+  await page.waitForLoadState('networkidle');
+  await page.route('**/api/search?**', route => route.abort());
+  await page.getByRole('combobox').fill('遺');
+  await expect(page.locator('.palette [role="alert"]')).toContainText('did not get through');
+  await expect(page.locator('.palette-empty')).toHaveCount(0);
+  await expect(page.getByText('Failed to fetch')).toHaveCount(0);
+  await expect(page.locator('.notice-danger')).toHaveCount(0);
+  await page.unroute('**/api/search?**');
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.palette [role="alert"]')).toHaveCount(0);
+  await expect(page.locator('.palette-empty')).toContainText('遺');
 });
 
 test('opens a link to a work directly, also after a reload', async () => {
