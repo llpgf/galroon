@@ -1236,6 +1236,8 @@ export const zhTW: Record<string, string> = {
   browserSignedOut: '「{{name}}」已登出。',
   signInCode: '手機上的驗證碼',
   signInCodeHint: '驗證器 App 裡的 6 位數字，每組只能用一次。',
+  outsideSignOutHint: '之後要用密碼和手機上的新驗證碼才能再登入。',
+  outsideSignInHint: '你正從外面連線，請用擁有者密碼和手機上的驗證碼登入。',
   outsideLoginHint: '這台裝置會保持登入 14 天。',
   settingsAccessManaged: '存取權由 Core 電腦上的擁有者管理。',
   connectionDetails: '連線詳細資料',

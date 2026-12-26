@@ -16,8 +16,9 @@ import { WebLogin } from './WebLogin';
 
 const connected = vi.fn();
 let page: ReturnType<typeof mount>;
+const told = vi.fn();
 async function open() {
-  page = mount(<WebLogin onConnected={connected} />);
+  page = mount(<WebLogin onConnected={connected} onTransport={told} />);
   await page.settle();
 }
 /** The form a person can see that asks for this. */
@@ -112,6 +113,7 @@ describe('browser sign-in', () => {
       await open();
     });
     it('asks for the password and the code together and never for a pairing code', async () => {
+      expect(told).toHaveBeenCalledWith('remote');
       expect(page.role('radio')).toHaveLength(0);
       expect(form('pairingCode')).toBeUndefined();
       expect(page.field('signInCode').props.autoComplete).toBe('one-time-code');

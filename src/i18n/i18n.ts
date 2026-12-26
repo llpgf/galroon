@@ -1366,6 +1366,8 @@ const en = {
   browserSignedOut: '{{name}} is signed out.',
   signInCode: 'Code from your phone',
   signInCodeHint: 'The 6 digits in your authenticator app. Each code works once.',
+  outsideSignOutHint: 'You will need the password and a new code from your phone to come back.',
+  outsideSignInHint: 'You are outside. Use the owner password and a code from your phone.',
   outsideLoginHint: 'Stays signed in on this device for 14 days.',
   settingsAccessManaged: 'Access is managed by the owner on the Core computer.',
   connectionDetails: 'Connection details',

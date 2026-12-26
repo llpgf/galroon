@@ -76,6 +76,7 @@ const visit = async (hash: string) => {
 test('a phone outside signs in with the password and a code', async () => {
   await page.goto(HOME);
   await expect(page.getByLabel('手機上的驗證碼')).toBeVisible();
+  // A pairing code gets nobody in out here, so the page must not send anyone looking for one.
   await expect(page.getByText('配對碼')).toHaveCount(0);
   await picture('sign-in');
   await signIn(page, '000000');

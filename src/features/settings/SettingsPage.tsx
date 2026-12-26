@@ -145,7 +145,7 @@ export function SettingsPage() {
           {identity?.role === 'web_owner' && <BrowsersPanel />}
           {!isDesktop && (
             <SettingsGroup title={t('thisBrowser')}>
-              <SettingsRow title={t('signOut')} hint={t('signOutHint')}>
+              <SettingsRow title={t('signOut')} hint={t(outside ? 'outsideSignOutHint' : 'signOutHint')}>
                 <Button
                   disabled={busy}
                   onClick={() => {

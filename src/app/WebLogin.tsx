@@ -10,7 +10,14 @@ import { OutsideLogin } from './OutsideLogin';
 /** Which of the two ways in this browser used last, so a returning owner lands on the right one. */
 const WAY = 'galroon.signIn';
 type Way = 'code' | 'password';
-export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) {
+export function WebLogin({
+  onConnected,
+  onTransport,
+}: {
+  onConnected: () => Promise<void>;
+  /** Told how this browser reaches Core once that is known, as the page around the form says how to sign in. */
+  onTransport?: (transport: string) => void;
+}) {
   const { t } = useTranslation();
   const [url, setUrl] = useState(browserCoreUrl()),
     [password, setPassword] = useState(''),
@@ -25,11 +32,13 @@ export function WebLogin({ onConnected }: { onConnected: () => Promise<void> }) 
   useEffect(() => {
     const controller = new AbortController();
     const answered = (value = '') => {
-      if (!controller.signal.aborted) setTransport(value);
+      if (controller.signal.aborted) return;
+      setTransport(value);
+      onTransport?.(value);
     };
     void webAccessTransport(url, controller.signal).then(answered, () => answered());
     return () => controller.abort();
-  }, [url]);
+  }, [url, onTransport]);
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError('');
