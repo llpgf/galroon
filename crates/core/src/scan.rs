@@ -208,7 +208,9 @@ fn run_unguarded(db: Db, jid: String) {
 /// file, and other writers get their turn in between. Either limit ends a batch: the first keeps the write short,
 /// the second keeps progress visible and pausing quick on a slow disk.
 const BATCH_ENTRIES: usize = 512;
-const BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(200);
+/// Tests say what one batch holds, which must not depend on how fast the computer is.
+const BATCH_TIME: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 600_000 } else { 200 });
 /// Folders taken from the queue at a time.
 const BATCH_FOLDERS: usize = 128;
 
@@ -232,7 +234,8 @@ type Names = std::collections::HashSet<std::ffi::OsString>;
 struct Batch {
     files: Vec<Seen>,
     folders: Vec<String>,
-    skipped: Vec<String>,
+    /// What was left out, and why.
+    skipped: Vec<(String, &'static str)>,
     listed: Vec<Listed>,
     entries: usize,
     since: std::time::Instant,
@@ -341,7 +344,7 @@ impl Walk<'_> {
     fn visit(&mut self, dir: String) -> Result<bool, String> {
         let dp = PathBuf::from(&dir);
         if crate::backup::protected_path(&dp) {
-            self.batch.skipped.push(dir.clone());
+            self.batch.skipped.push((dir.clone(), "backup"));
             self.batch.listed.push(Listed { dir, complete: true, present: None });
             return self.step();
         }
@@ -391,11 +394,17 @@ impl Walk<'_> {
         };
         let name = filename.to_str().ok_or("Invalid UTF-8 file name")?;
         let relative = utf8_path(path.strip_prefix(&self.root).map_err(|e| e.to_string())?)?.to_string();
-        if crate::backup::protected_path(&path)
-            || system_entry(name)
-            || self.spec.exclude.iter().any(|ex| Path::new(&relative).starts_with(Path::new(ex)))
-        {
-            self.batch.skipped.push(full.to_owned());
+        let left_out = if crate::backup::protected_path(&path) {
+            Some("backup")
+        } else if system_entry(name) {
+            Some("system")
+        } else if self.spec.exclude.iter().any(|ex| Path::new(&relative).starts_with(Path::new(ex))) {
+            Some("excluded")
+        } else {
+            None
+        };
+        if let Some(reason) = left_out {
+            self.batch.skipped.push((full.to_owned(), reason));
             return Ok(true);
         }
         let meta = match fs::symlink_metadata(&path) {
@@ -412,7 +421,7 @@ impl Walk<'_> {
             return Ok(true);
         }
         if link(&meta) || !meta.is_file() {
-            self.batch.skipped.push(full.to_owned());
+            self.batch.skipped.push((full.to_owned(), if link(&meta) { "link" } else { "special" }));
             return Ok(true);
         }
         let mtime = meta
@@ -457,8 +466,9 @@ impl Walk<'_> {
     }
     fn store(&self, c: &rusqlite::Connection, batch: &Batch) -> rusqlite::Result<()> {
         let mut progress = Progress::default();
-        for path in &batch.skipped {
+        for (path, reason) in &batch.skipped {
             crate::job_summary::record(c, self.jid, "skipped", path, "yes")?;
+            crate::job_summary::record(c, self.jid, crate::library_care::SKIP_REASON, path, reason)?;
         }
         for folder in &batch.folders {
             c.prepare_cached("INSERT OR IGNORE INTO frontier(job_id,path) VALUES(?1,?2)")?

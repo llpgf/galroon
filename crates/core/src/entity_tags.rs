@@ -103,6 +103,42 @@ pub async fn read(State(a): State<crate::App>, h: HeaderMap, Path(id): Path<Stri
     })
     .await
 }
+/// The people, characters and companies with a tag, by name, as far as they are known without asking VNDB.
+pub async fn tagged(
+    State(a): State<crate::App>,
+    h: HeaderMap,
+    Path(tag): Path<String>,
+) -> crate::Result<Value> {
+    crate::access::authenticate(&a, &h)?;
+    tokio::task::spawn_blocking(move || Ok(Json(json!({"items":tagged_entities(&a, &tag)?}))))
+        .await
+        .map_err(|e| ApiError(e.to_string()))?
+}
+fn tagged_entities(a: &crate::App, tag: &str) -> R<Vec<Value>> {
+    type Row = (String, Option<String>, Option<String>);
+    let rows = {
+        let c = a.db.read();
+        let mut q = c.prepare("SELECT e.entity_id,f.data,p.value FROM custom_tag_entities e JOIN custom_tags t ON t.id=e.tag_id LEFT JOIN entity_favourites f ON f.entity_id=e.entity_id LEFT JOIN settings p ON p.key='exploration.v1.portrait.'||e.entity_id WHERE e.tag_id=?1 AND t.deleted=0 ORDER BY e.entity_id")?;
+        let rows = q
+            .query_map([tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<Row>>>()?;
+        rows
+    };
+    let mut items = Vec::with_capacity(rows.len());
+    for (id, favourite, portrait) in rows {
+        let Some(kind) = crate::entity_favourites::kind(&id) else { continue };
+        let known = match favourite.and_then(|data| serde_json::from_str::<Value>(&data).ok()) {
+            Some(card) => Some(card),
+            None => crate::exploration::known_entity(a, kind, &id).map_err(ApiError)?,
+        };
+        let mut item =
+            known.map_or(json!({"id":id,"name":id}), |entry| crate::entity_favourites::card(&entry));
+        crate::entity_favourites::present(&a.db.read(), &id, kind, &mut item, portrait)?;
+        items.push(item);
+    }
+    items.sort_by_cached_key(|item| item["name"].as_str().unwrap_or_default().to_lowercase());
+    Ok(items)
+}
 fn explain(c: &Connection, work: &str, now: i64) -> R<Value> {
     let vndb: Option<String> =
         c.query_row("SELECT vndb_id FROM works WHERE id=?1 AND merged_into IS NULL", [work], |r| r.get(0))?;
@@ -184,6 +220,26 @@ pub(crate) fn related(c: &Connection, fields: &std::collections::BTreeMap<Field,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tagged_entities_are_named_from_what_is_saved() {
+        let t = tempfile::tempdir().unwrap();
+        let a = crate::initialize(t.path().join("state")).unwrap();
+        a.db.lock().unwrap().execute_batch("INSERT INTO custom_tags(id,name,name_key,deleted) VALUES('t','T','t',0),('gone','G','g',1); INSERT INTO custom_tag_entities VALUES('t','s1'),('t','c2'),('t','p3'),('gone','s1'); INSERT INTO entity_favourites(entity_id,added,data) VALUES('c2',1,'{\"id\":\"c2\",\"name\":\"Akari\",\"original\":null,\"image\":null}');").unwrap();
+        // Saved long ago; an old name is better than none, and VNDB is not asked.
+        crate::exploration::save(
+            &a,
+            "exploration.v3.profile.person.s1",
+            &json!({"profile":{"id":"s1","name":"Zoe","original":"ゾエ"},"fetched_at":1}),
+        )
+        .unwrap();
+        let items = tagged_entities(&a, "t").ok().unwrap();
+        let brief = items
+            .iter()
+            .map(|i| format!("{} {} {}", i["id"], i["kind"], i["name"]).replace('"', ""))
+            .collect::<Vec<_>>();
+        assert_eq!(brief, ["c2 character Akari", "p3 company p3", "s1 person Zoe"]);
+        assert!(tagged_entities(&a, "gone").ok().unwrap().is_empty());
+    }
     #[test]
     fn external_cached_reasons_never_insert_collection_members() {
         let t = tempfile::tempdir().unwrap();

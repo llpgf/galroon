@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   Settings,
   Sun,
+  Tag,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -39,6 +40,7 @@ const GROUPS = [
     ['home', House],
     ['library', LibraryBig],
     ['lists', Layers],
+    ['tags', Tag],
     ['favourites', Heart],
     ['stats', ChartColumn],
   ],

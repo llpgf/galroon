@@ -983,7 +983,7 @@ a.favourite-tile:hover {
 .pick-row:hover:not(:disabled) {
   background: var(--fill-2);
 }
-.pick-row[aria-pressed="true"] {
+.pick-row:is([aria-pressed="true"], [aria-checked="true"]) {
   background: var(--accent-soft);
 }
 .pick-row:disabled {
@@ -1006,7 +1006,7 @@ a.favourite-tile:hover {
   box-shadow: none;
   color: var(--text-2);
 }
-.pick-row[aria-pressed="true"] .pick-mark:not(.plain) {
+.pick-row:is([aria-pressed="true"], [aria-checked="true"], [aria-checked="mixed"]) .pick-mark:not(.plain) {
   background: var(--accent);
   box-shadow: none;
 }
@@ -1038,6 +1038,9 @@ a.favourite-tile:hover {
 }
 .pick-row em {
   flex: none;
+}
+.pick-row em[data-changing] {
+  color: var(--text);
 }
 
 /* Rules */

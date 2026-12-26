@@ -101,6 +101,72 @@ test('says that a search did not arrive instead of finding nothing', async () =>
   await expect(page.locator('.palette-empty')).toContainText('遺');
 });
 
+test('offers what was searched for before, and forgets it on request', async () => {
+  await go('#/stats');
+  const input = page.locator('.palette-input input'),
+    recent = page.getByRole('group', { name: 'Recent searches' }).getByRole('option'),
+    names = page.getByRole('group', { name: 'Recent searches' }).locator('.palette-text');
+  const look = async (words: string) => {
+    await page.keyboard.press('Control+k');
+    await input.fill(words);
+    // The offer to look online has the words as well, and comes first until the collection has answered.
+    await expect(page.getByRole('option').first()).toHaveText(new RegExp('^(?!Search).*' + words));
+    await page.keyboard.press('Enter');
+    await expect(page.locator('dialog.palette')).toHaveCount(0);
+  };
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('group', { name: 'Recently added' })).toBeVisible();
+  await expect(recent).toHaveCount(0);
+  // Typing alone is not kept.
+  await input.fill('コトリ');
+  await expect(page.getByRole('option').first()).toContainText('コトリ');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  for (const words of ['夏空', '硝子', 'Clover', '蒼穹', '深海', '夕凪']) await look(words);
+
+  await page.keyboard.press('Control+k');
+  // The latest five; what was added lately stays below them.
+  await expect(names).toHaveText(['夕凪', '深海', '蒼穹', 'Clover', '硝子']);
+  await expect(page.getByRole('group', { name: 'Recently added' })).toBeVisible();
+  // The x takes one away without searching for it, and an older one moves up.
+  await page.getByRole('button', { name: 'Remove 深海 from history' }).click();
+  await expect(names).toHaveText(['夕凪', '蒼穹', 'Clover', '硝子', '夏空']);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('');
+  // So does a key, for the row chosen, and the one after it is next.
+  await expect(recent.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Delete');
+  await expect(names).toHaveText(['夕凪', 'Clover', '硝子', '夏空']);
+  await expect(recent.nth(1)).toHaveAttribute('aria-selected', 'true');
+  // Enter searches for it again, which makes it the latest.
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('Clover');
+  await expect(page.getByRole('option').first()).toContainText('Clover Garden');
+  // In a field with text in it the same key only edits.
+  await page.keyboard.press('Shift+Backspace');
+  await expect(input).toHaveValue('Clove');
+  await input.fill('');
+  await expect(names).toHaveText(['Clover', '夕凪', '硝子', '夏空']);
+
+  // The collection's own box has the same list.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await go('#/library');
+  await page.getByRole('search').getByRole('textbox').click();
+  await expect(page.locator('.history-query')).toHaveText(['Clover', '夕凪', '硝子', '夏空']);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('button', { name: 'Clear search history' }).click();
+  await expect(recent).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await page.reload();
+  await page.getByRole('navigation').first().waitFor();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('group', { name: 'Recently added' })).toBeVisible();
+  await expect(recent).toHaveCount(0);
+});
+
 test('looks elsewhere only when asked, below what the collection has', async () => {
   await go('#/stats');
   const asked: string[] = [];
@@ -152,7 +218,7 @@ test('looks elsewhere only when asked, below what the collection has', async () 
   await input.fill('佐藤 詩乃');
   await expect(works).toHaveCount(0);
   await page.keyboard.press('Shift+Enter');
-  const people = page.getByRole('group', { name: 'Voices and staff online · VNDB' }).getByRole('option');
+  const people = page.getByRole('group', { name: 'Voices and staff online' }).getByRole('option');
   await expect(people).toHaveCount(1);
   await expect(people).toContainText('Also known as 佐藤 詩乃');
   expect(asked).toEqual(['クラウンメイデン', '硝子の街', '佐藤 詩乃']);
@@ -187,7 +253,7 @@ test('says why VNDB did not answer and asks again', async () => {
   await expect(page.locator('.notice-danger')).toHaveCount(0);
   await page.unroute('**/api/search/online?**');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('group', { name: 'Studios online · VNDB' }).getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Studios online' }).getByRole('option')).toHaveCount(1);
 });
 
 test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB has', async () => {
@@ -196,11 +262,14 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await page.getByRole('combobox').fill('圣夜');
   await expect(page.locator('.palette-empty')).toBeVisible();
   await page.keyboard.press('Shift+Enter');
-  const from = (site: string) =>
-    page.getByRole('group', { name: 'Works online · ' + site }).getByRole('option');
+  // One heading for all of them, whoever answered first. Each row has a link to every site that has it.
+  const works = page.getByRole('group', { name: 'Works online', exact: true }).getByRole('option');
+  const from = (site: string) => works.filter({ has: page.getByTitle('Open on ' + site) });
   await expect(from('Bangumi')).toHaveCount(2);
   await expect(from('Steam')).toHaveCount(2);
-  await expect(page.getByRole('option').first()).toContainText('without an account');
+  const said = page.getByRole('option').first();
+  await expect(said).toContainText(/^Found online: VNDB 0 · Bangumi 2 · Steam 2/);
+  await expect(said).toContainText('without an account');
   await expect(from('Bangumi').first()).toContainText('Seiya no Crown Maiden');
   await expect(from('Bangumi').first()).toContainText('圣夜的王冠少女');
 
@@ -215,6 +284,15 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await elsewhere.close();
   await expect(page.locator('dialog.palette')).toBeVisible();
 
+  // The icon opens that site instead of the page here, and typing goes on where it was.
+  const icon = from('Bangumi').first().getByTitle('Open on Bangumi');
+  const again = page.context().waitForEvent('page');
+  await icon.click();
+  const there = await again;
+  await there.waitForURL('https://bgm.tv/subject/7001');
+  await there.close();
+  await expect(page.locator('dialog.palette')).toBeVisible();
+
   // Its page here leads on to the others.
   await from('Bangumi').first().click();
   const links = page.locator('.reference-work .work-facts a');
@@ -227,6 +305,49 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await from('Steam').first().click();
   await expect(links).toHaveText([/VNDB/, /Steam/]);
   await expect(links.nth(1)).toHaveAttribute('href', 'https://store.steampowered.com/app/910021/');
+});
+
+test('keeps the row chosen when a slower site adds something above it', async () => {
+  await go('#/stats');
+  const work = (n: number, more: object) => ({
+    ...{ vndb_id: 'v90' + n, title: 'Work ' + n, alttitle: null, released: null, image: null },
+    ...{ developers: null, matched: null, owned: null, ...more },
+  });
+  const person = { id: 's9001', name: 'Someone', original: null, image: null, matched: null, works: 0 };
+  let release = () => {};
+  const held = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/search/online?**', async route => {
+    const source = new URL(route.request().url()).searchParams.get('source');
+    const groups =
+      source === 'vndb'
+        ? [
+            { kind: 'work', more: true, items: [work(1, {})] },
+            { kind: 'person', more: false, items: [person] },
+          ]
+        : source === 'bangumi'
+          ? [{ kind: 'work', more: false, items: [2, 3].map(n => work(n, { page: 'https://bgm.tv/' + n })) }]
+          : [];
+    if (source === 'bangumi') await held;
+    await route.fulfill({ json: { source, groups, failed: null } });
+  });
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('zzqqxx');
+  await expect(page.locator('.palette-empty')).toBeVisible();
+  await page.keyboard.press('Enter');
+  const said = page.getByRole('option').first(),
+    someone = page.getByRole('option', { name: 'Someone' });
+  await expect(said).toHaveText('VNDB 2+ · Steam 0 · Searching Bangumi…');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(someone).toHaveAttribute('aria-selected', 'true');
+  release();
+  await expect(said).toHaveText('Found online: VNDB 2+ · Bangumi 2 · Steam 0');
+  await expect(page.getByRole('option')).toHaveCount(5);
+  await expect(someone).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(1);
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('option', { name: 'Work 3' })).toHaveAttribute('aria-selected', 'true');
+  await page.unroute('**/api/search/online?**');
 });
 
 test('links a work of the collection to its pages elsewhere', async () => {
@@ -267,11 +388,13 @@ test('opens a link to a work directly, also after a reload', async () => {
 test('keeps its place in the collection when returning from a work', async () => {
   await go('#/library');
   await expect(cards().first()).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 900));
+  // In the middle of the page, or Playwright scrolls a little itself to reach the card.
+  const card = cards().nth(16).locator('.work-card-open');
+  await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(200);
   const before = await page.evaluate(() => scrollY);
   expect(before).toBeGreaterThan(400);
-  await cards().nth(16).locator('.work-card-open').click();
+  await card.click();
   await expect(page.locator('.work-info h1')).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await page.goBack();

@@ -655,6 +655,12 @@ messages! {
         "list_exists" {
             LIST_EXISTS = "List already exists",
         }
+        "tag_name_deleted" {
+            TAG_NAME_DELETED = "A deleted tag still has this name. Restore it under Your tags, or use another name.",
+        }
+        "tag_undo_in_use" {
+            TAG_UNDO_IN_USE = "A smart list already uses a tag made in this change. Undo is unavailable.",
+        }
         "tag_undo_gone" {
             TAG_UNDO_GONE = "Tag links changed. Undo is unavailable.",
             TAG_UNDO_WORKS_CHANGED = "Work identities changed. Review tag assignments instead.",
@@ -691,6 +697,24 @@ messages! {
             UNDO_HAS_PLAN = "Finish the existing approved file plan for this resource first.",
             REGROUP_HAS_PLAN = "Finish the approved or partially executed file plans for these resources before regrouping",
             REGROUP_UNFINISHED = "Finish restoring or moving these resource files before regrouping",
+        }
+        "care_source_fixed" {
+            CARE_SOURCE_FIXED = "Galroon keeps organized or quarantined files in this folder, so it cannot be removed.",
+        }
+        "care_source_quarantine" {
+            CARE_SOURCE_QUARANTINE = "Files of this source are still in quarantine. Restore them first, then remove the source.",
+        }
+        "care_plan_partial" {
+            CARE_PLAN_PARTIAL = "A file plan for these files was only partly executed. Finish it first.",
+        }
+        "care_missing_changed" {
+            CARE_MISSING_CHANGED = "The missing files changed since you looked. Review the list again.",
+        }
+        "care_all_missing" {
+            CARE_ALL_MISSING = "Every file of this source is missing. Change its location, or remove the source instead.",
+        }
+        "care_source_offline" {
+            CARE_SOURCE_OFFLINE = "This source is offline or empty, so nobody can tell which files are really gone. Reconnect it first.",
         }
         "source_plan_partial" {
             SOURCE_PLAN_PARTIAL = "A file plan for this source was only partly executed. Retry it until it completes before changing the source location.",
@@ -953,6 +977,9 @@ messages! {
         "match_done" {
             MATCH_DONE = "Matching complete. Uncertain resources remain Unmatched.",
         }
+        "match_turned_off" {
+            MATCH_TURNED_OFF = "Automatic matching was turned off",
+        }
         "match_superseded" {
             MATCH_SUPERSEDED = "Superseded by newer automatic matching run",
         }
@@ -973,6 +1000,9 @@ messages! {
         }
         "job_superseded" {
             JOB_SUPERSEDED = "Source mapping changed. Start a new task; previous staging is retained.",
+        }
+        "job_source_removed" {
+            JOB_SOURCE_REMOVED = "The source was removed from the collection.",
         }
         "job_stopped" {
             JOB_STOPPED = "Task stopped at a safe checkpoint",

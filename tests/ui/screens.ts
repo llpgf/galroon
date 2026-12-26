@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import type { DemoCore } from './demo/core.ts';
 import { answer, FAVOURITES as COMPARED, SETTINGS_ROUTES, SYNCED } from './settings-screens.ts';
@@ -39,12 +40,44 @@ const list = (name: string, then?: (page: Page) => Promise<void>) => async (page
   await page.waitForTimeout(1200);
   await then?.(page);
 };
-const tags = (then?: (page: Page) => Promise<void>) => async (page: Page) => {
-  await visit('#/library')(page);
-  await page.locator('.filter-toggle').click();
-  await page.locator('.facet').first().locator('header .btn').click();
-  await page.waitForTimeout(700);
+type Own = { id: string; name: string; revision: number };
+/** A tag's own page. Two characters and a studio have it as well. */
+const tag = (then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
+  const own = async () => (await core.api<Own[]>('/custom-tags')).find(each => each.name === '年度最愛')!;
+  const { id } = await own();
+  const { items } = await core.api<{ items: unknown[] }>(`/custom-tags/${id}/entities`);
+  await favour(core);
+  for (const entity of items.length ? [] : [...FAVOURITES.characters.slice(0, 2), FAVOURITES.companies[0]])
+    await core.api(`/entity-tags/${entity}`, {
+      tag_id: id,
+      revision: (await own()).revision,
+      assigned: true,
+      request_id: randomUUID(),
+    });
+  await visit('#/tags/' + id)(page);
+  await page.locator('.tag-people .favourite-tile').first().waitFor();
   await then?.(page);
+  await page.waitForTimeout(700);
+};
+/** The tag button of the collection, with one tag taken in and one left out. */
+const tagFilter = (then?: (page: Page) => Promise<void>) => async (page: Page) => {
+  await visit('#/library')(page);
+  await page.locator('.tag-filter > button').click();
+  const row = (n: number) => page.locator('.tag-filter-list li').nth(n);
+  await row(0).locator('button').first().click();
+  await row(1).locator('button').first().click();
+  await row(3).locator('button').last().click();
+  await then?.(page);
+  await page.waitForTimeout(700);
+};
+/** Four covers chosen: two that share a tag, two without. */
+const choosing = (then?: (page: Page) => Promise<void>) => async (page: Page) => {
+  await visit('#/library')(page);
+  const covers = page.locator('.work-grid .work-card-open');
+  await covers.nth(1).click({ button: 'right' });
+  for (const n of [0, 3, 4]) await covers.nth(n).click();
+  await then?.(page);
+  await page.waitForTimeout(400);
 };
 const press = (keys: string, then?: (page: Page) => Promise<void>) => async (page: Page) => {
   await visit('#/library')(page);
@@ -125,7 +158,32 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
       await page.locator('.library-bar .segmented button').last().click();
     },
   ],
+  ['library-select', choosing()],
+  [
+    'library-tags',
+    choosing(async page => {
+      await page.locator('.selection-bar .btn').first().click();
+      await page.locator('.pick-row').nth(1).waitFor();
+      await page.locator('.pick-row').nth(1).click();
+      await page.locator('.sheet input').fill('冬');
+      await page.locator('.pick-row').last().click();
+    }),
+  ],
   ['palette', press('Control+k', async page => page.keyboard.type('夏'))],
+  [
+    'palette-recent',
+    async (page, core) => {
+      const { library_id, device_id } = core.session;
+      const key = `galroon.${library_id || 'unidentified'}.${device_id || 'browser'}.search-history`;
+      const words = ['千恋', '佐藤 詩乃', 'Lumière Soft', '櫻之詩'];
+      await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, JSON.stringify(words)]);
+      await visit('#/library')(page);
+      await page.keyboard.press('Control+k');
+      await page.locator('.palette-heading .btn').waitFor();
+      await page.waitForTimeout(500);
+      await page.evaluate(k => localStorage.removeItem(k), key);
+    },
+  ],
   [
     'palette-online',
     press('Control+k', async page => {
@@ -218,12 +276,31 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
       await page.waitForTimeout(500);
     }),
   ],
-  ['tags', tags()],
+  ['library-tag-filter', tagFilter()],
   [
-    'tags-works',
-    tags(async page => {
-      await page.locator('.manage-name').first().click();
-      await page.waitForTimeout(700);
+    'library-tag-chips',
+    tagFilter(async page => {
+      await page.keyboard.press('Escape');
+      await page.locator('.tags-match button').last().click();
+    }),
+  ],
+  [
+    'library-save-list',
+    tagFilter(async page => {
+      await page.keyboard.press('Escape');
+      await page.locator('.filter-chips .btn').last().click();
+      await page.locator('.rule-preview').waitFor();
+    }),
+  ],
+  ['tags', visit('#/tags')],
+  ['tag', tag(), true],
+  ['tag-to-list', tag(page => page.locator('.tag-to-list > .btn').click())],
+  ['tag-menu', tag(page => page.locator('.list-actions .tag-menu > button').click())],
+  [
+    'tag-works',
+    tag(async page => {
+      await page.locator('.list-actions .tag-menu > button').click();
+      await page.locator('.tag-menu .menu-item').first().click();
     }),
   ],
   [
@@ -278,6 +355,15 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
   ],
   ['tasks', visit('#/tasks'), true],
   ['sources', visit('#/sources')],
+  [
+    'source-remove',
+    async page => {
+      await visit('#/sources')(page);
+      await page.locator('.source-actions .popover-anchor button').first().click();
+      await page.locator('.menu-item').last().click();
+      await page.locator('.remap-result').waitFor();
+    },
+  ],
   ['quarantine', visit('#/quarantine')],
   ...SETTINGS_ROUTES,
 ];
@@ -286,12 +372,18 @@ const LIGHT = [
     'home',
     'home-calendar',
     'library',
+    'library-select',
+    'library-tags',
+    'library-tag-filter',
+    'tags',
+    'tag',
     'work',
     'lists',
     'favourites',
     'favourites-synced',
     'favourite-profile',
     'settings-favourites-review',
+    'settings-care-clearing',
     'list',
     'side-lists',
     'list-rules',
@@ -307,6 +399,13 @@ const LIGHT = [
     'home',
     'home-calendar',
     'library',
+    'library-select',
+    'library-tags',
+    'library-tag-filter',
+    'tags',
+    'tag',
+    'tag-to-list',
+    'library-tag-chips',
     'work',
     'lists',
     'favourites',
@@ -315,6 +414,7 @@ const LIGHT = [
     'favourites-review',
     'favourite-profile',
     'settings-favourites-review',
+    'settings-care-clearing',
     'list',
     'list-covers',
     'list-rules',
@@ -328,18 +428,25 @@ const LIGHT = [
     'organize-all',
   ],
   ENGLISH = [
+    'library-select',
+    'library-tags',
     'favourites',
     'favourites-synced',
     'favourites-import',
     'settings-favourites',
     'settings-favourites-review',
+    'settings-care-clearing',
     'home',
     'work',
     'list',
     'list-smart',
     'list-rules',
     'stats',
+    'library-tag-chips',
+    'library-save-list',
     'tags',
+    'tag',
+    'tag-to-list',
     'organize',
     'settings',
     'settings-backup',

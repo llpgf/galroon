@@ -144,8 +144,10 @@ test('closed sheets and menus leave nothing behind', async () => {
   test.setTimeout(20_000);
   await go('#/library');
   await expect(cards().first()).toBeVisible();
-  await cards().first().locator('.work-card-art').hover();
-  await cards().first().locator('.work-card-tools button').first().click();
+  // Onto the button, as a hand would: it only takes clicks while the pointer is over the cover.
+  const status = cards().first().locator('.work-card-tools button').first();
+  await status.hover({ force: true });
+  await status.click();
   await expect(page.locator('.popover')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.popover')).toHaveCount(0);

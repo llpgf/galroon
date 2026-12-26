@@ -23,7 +23,7 @@ Written while the part was built, with the reasons and the evidence of that time
   [matching](features/MATCHING.md), [match history](features/MATCHING_HISTORY.md),
   [assistant suggestions](features/AI_SUGGESTIONS.md), [grouping files](features/MEMBERSHIP.md)
 - **Files:** [getting files](features/ACQUISITION.md), [undo](features/UNDO.md), [activity](features/TIMELINE.md),
-  [problems](features/ISSUES.md)
+  [problems](features/ISSUES.md), [library care](features/LIBRARY_CARE.md)
 - **Collection:** [library](features/LIBRARY.md), [lists](features/LISTS.md), [tags](features/TAG_MANAGEMENT.md),
   [preferences](features/PREFERENCES.md), [corrections](features/RELATIONSHIP_CORRECTIONS.md) and
   [overrides](features/RELATIONSHIP_OVERRIDES.md)

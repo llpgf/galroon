@@ -56,6 +56,7 @@ pub mod job_summary;
 pub mod lan_client;
 pub mod lan_proxy;
 pub mod lan_tls;
+pub mod library_care;
 pub mod lists;
 pub mod local_transfer;
 mod managed_root;
@@ -64,6 +65,7 @@ pub mod match_history;
 pub mod matching;
 pub mod membership;
 pub mod metadata;
+pub mod metadata_defaults;
 pub mod multipart;
 pub mod network;
 pub mod organize_batch;
@@ -100,6 +102,7 @@ pub mod split_private;
 pub mod steam;
 pub mod steam_links;
 pub mod suggestions;
+mod tag_batches;
 mod timeline;
 pub mod translation;
 pub mod trial;
@@ -368,6 +371,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/bangumi/vndb", post(bangumi::vndb::set))
         .route("/api/bangumi/vndb/{work_id}", get(bangumi::vndb::get))
         .route("/api/context", get(context::get).post(context::update))
+        .route("/api/context/device", post(context::update_device))
         .route("/api/release-calendar", get(release_calendar::get))
         .route("/api/updates", get(updates::get))
         .route("/api/updates/check", post(updates::check))
@@ -413,6 +417,11 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/roots/{id}/watch", get(watch_status).post(configure_watch))
         .route("/api/roots/{id}/remap/preview", post(preview_root_remap))
         .route("/api/roots/{id}/remap", post(remap_root))
+        .route("/api/roots/{id}/remove/preview", post(library_care::preview_removal))
+        .route("/api/roots/{id}/remove", post(library_care::remove_source))
+        .route("/api/files/missing", get(library_care::missing))
+        .route("/api/files/missing/clear", post(library_care::clear_missing))
+        .route("/api/files/skipped", get(library_care::skipped))
         .route("/api/scans", post(start_scan))
         .route("/api/jobs", get(job_history::list))
         .route("/api/jobs/{id}", get(job_history::detail))
@@ -477,9 +486,11 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/suggestions/batch-confirm", post(suggestions::batch_confirm))
         .route("/api/suggestions/{id}/confirm", post(suggestions::confirm))
         .route("/api/suggestions/{id}/dismiss", post(suggestions::dismiss))
-        .route("/api/matching", get(matching_status))
+        .route("/api/matching", get(matching_status).post(configure_matching))
         .route("/api/matching/start", post(start_matching))
         .route("/api/matching/refresh", post(refresh_matching))
+        .route("/api/metadata/defaults", get(metadata_defaults::current).post(metadata_defaults::choose))
+        .route("/api/metadata/defaults/preview", post(metadata_defaults::preview_choice))
         .route("/api/works/{id}/metadata", get(get_metadata).post(edit_metadata))
         .route("/api/works/{id}/metadata/fetch-source", post(fetch_metadata_source))
         .route(
@@ -505,8 +516,12 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/works/{id}/related-tags", get(entity_tags::work_reasons))
         .route("/api/entity-tags/{id}", get(entity_tags::read).post(entity_tags::edit))
         .route("/api/custom-tags", get(custom_tags::list).post(custom_tags::create))
+        .route("/api/custom-tags/assignments", post(tag_batches::assignments))
+        .route("/api/custom-tags/batch", post(tag_batches::batch))
+        .route("/api/custom-tags/batch/undo", post(tag_batches::undo))
         .route("/api/custom-tags/{id}", post(custom_tags::edit))
         .route("/api/custom-tags/{id}/membership", get(custom_tags::membership))
+        .route("/api/custom-tags/{id}/entities", get(entity_tags::tagged))
         .route("/api/smart-lists/options", get(smart_relations::options))
         .route("/api/smart-lists/preview", post(smart_snapshots::preview))
         .route("/api/smart-lists/{id}/to-manual", post(smart_snapshots::to_manual))
@@ -907,6 +922,15 @@ async fn edit_references(
 async fn matching_status(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;
     off_thread(move || Ok(Json(automatch::status(&a.db)?))).await
+}
+async fn configure_matching(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Result<Value> {
+    auth(&a, &h)?;
+    let on = v["enabled"].as_bool().ok_or(ApiError("enabled must be true or false".into()))?;
+    off_thread(move || {
+        automatch::configure(&a.db, on)?;
+        Ok(Json(automatch::status(&a.db)?))
+    })
+    .await
 }
 async fn start_matching(State(a): State<App>, h: HeaderMap) -> Result<Value> {
     auth(&a, &h)?;

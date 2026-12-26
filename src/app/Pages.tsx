@@ -19,9 +19,10 @@ const FavouritesPage = lazyPanel(() =>
   import('../features/favourites/FavouritesPage').then(m => m.FavouritesPage),
 );
 const ListsPage = lazyPanel(() => import('../features/lists/ListsPage').then(m => m.ListsPage));
+const TagsPage = lazyPanel(() => import('../features/tags/TagsPage').then(m => m.TagsPage));
 
 /**
- * The page for the current address. The collection and home stay mounted once seen, and lists and
+ * The page for the current address. The collection and home stay mounted once seen, and lists, tags and
  * favourites stay under a work opened from them, so returning is instant.
  */
 export function Pages() {
@@ -82,6 +83,11 @@ export function Pages() {
       {route.view === 'lists' && (
         <div hidden={covered}>
           <ListsPage active={!covered} />
+        </div>
+      )}
+      {route.view === 'tags' && (
+        <div hidden={covered}>
+          <TagsPage active={!covered} />
         </div>
       )}
       {route.view === 'favourites' && (

@@ -508,6 +508,10 @@
   font-size: 17px;
 }
 .palette-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 12px 18px 4px;
   color: var(--muted);
   font-size: 12.5px;
@@ -592,6 +596,25 @@
   gap: 10px;
   color: var(--muted);
   font-size: 12.5px;
+}
+.palette-source > span {
+  display: inline-flex;
+  align-items: center;
+}
+.palette-sites {
+  margin-right: -6px;
+}
+.palette-sites a {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 6px;
+  color: inherit;
+}
+.palette-sites a:hover {
+  background: var(--fill);
+  color: var(--text);
 }
 .palette-empty {
   margin: 0;
