@@ -18,7 +18,12 @@
 
 ## 開通
 
-前面三步只做一次。`scripts/nas/` 的指令在平常部署用的電腦上執行。
+前面三步只做一次。`scripts/nas/` 的指令在平常部署用的電腦上執行。手邊沒有那台電腦時，用 DSM 的管理員帳號 SSH 進 NAS，
+把 `scripts/nas/owner.sh <指令>` 換成：
+
+```bash
+sudo docker exec galroon /opt/galroon/entrypoint.sh owner <指令> --data-dir /data --control-dir /run/galroon/control
+```
 
 1. **NAS 裝 Tailscale。** [Tailscale 不再支援套件中心裡的版本](https://tailscale.com/docs/integrations/synology)，請從
    [pkgs.tailscale.com](https://pkgs.tailscale.com/stable/) 下載適合你機型的 SPK（DS920+ 是 `geminilake`，DSM 7），
@@ -43,6 +48,8 @@
    scripts/nas/owner.sh remote set --hostname nas.tail1234.ts.net --enable
    ssh galroon-dev@192.168.50.154 'sudo -n /usr/local/bin/docker restart -t 60 galroon'
    ```
+
+   第二行也可以在 Container Manager 裡把 `galroon` 重新啟動代替。
 
 5. **讓 Tailscale 把網址接到入口。** 用 DSM 的管理員帳號 SSH 進 NAS，選一行執行：
 

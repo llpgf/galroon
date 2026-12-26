@@ -21,7 +21,12 @@ Both use the same address, and you can change your mind later. Tailscale's
 
 ## Turn it on
 
-Steps 1 to 3 are done once. Run the `scripts/nas/` commands on the computer you deploy from.
+Steps 1 to 3 are done once. Run the `scripts/nas/` commands on the computer you deploy from. Without it, sign
+in to the NAS over SSH as a DSM administrator and write this in place of `scripts/nas/owner.sh <command>`:
+
+```bash
+sudo docker exec galroon /opt/galroon/entrypoint.sh owner <command> --data-dir /data --control-dir /run/galroon/control
+```
 
 1. **Install Tailscale on the NAS.** The version in Synology's Package Center is
    [no longer supported](https://tailscale.com/docs/integrations/synology). Get the SPK for your model from
@@ -44,6 +49,8 @@ Steps 1 to 3 are done once. Run the `scripts/nas/` commands on the computer you 
    scripts/nas/owner.sh remote set --hostname nas.tail1234.ts.net --enable
    ssh galroon-dev@192.168.50.154 'sudo -n /usr/local/bin/docker restart -t 60 galroon'
    ```
+
+   Restarting `galroon` in Container Manager does the same as the second line.
 
 5. **Let Tailscale lead the address to it.** Sign in to the NAS over SSH as a DSM administrator and run one of these.
    The first time it may give you an address to open and agree to HTTPS or Funnel:
