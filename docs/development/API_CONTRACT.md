@@ -272,6 +272,8 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/{id}/related-tags` | 原樣 | 無實體路徑欄位 |
 | `/api/entity-tags/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/custom-tags` | 原樣 | 無實體路徑欄位 |
+| `/api/custom-tags/assignments`、`/batch`、`/batch/undo` | 拒絕（403） | 需要完整寫入權限；無實體路徑欄位。`capabilities.tag_batches` 表示可用，見 `docs/features/TAG_MANAGEMENT.md` |
+| `/api/custom-tags/{id}/entities` | 原樣 | 無實體路徑欄位。貼有標籤的人物、角色和公司，只用已存的資料，不連 VNDB。`capabilities.tag_pages` 表示可用，`/api/custom-tags?summary=true` 也才有 `cover_keys` |
 | `/api/custom-tags/{id}/membership` | 拒絕（403） | 既有 desktop 編輯權限 |
 | `/api/smart-lists/options` | 原樣 | 無實體路徑欄位 |
 | `/api/smart-lists/{id}/results` | 投影 | 遮蔽背景計算 update_error 中的路徑 |

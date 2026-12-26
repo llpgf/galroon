@@ -22,11 +22,14 @@ const ORDERS = [
 /** Writes the rules of a smart list, counting what they find as they change. */
 export function SmartListDrawer({
   list,
+  start,
   onClose,
   onSaved,
 }: {
   /** Without a list, a new one is made. */
   list?: SmartList;
+  /** What a new list starts with. `dropped` names conditions of the page it comes from that rules can't say. */
+  start?: { name: string; definition: Definition; dropped?: string[] };
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
@@ -37,10 +40,10 @@ export function SmartListDrawer({
   const [draft, setDraft] = useState(() => ({
     id: list?.id || crypto.randomUUID(),
     revision: list?.revision || 0,
-    name: list?.name || '',
+    name: list?.name || start?.name || '',
     description: list?.description || '',
     pinned: !!list?.pinned,
-    definition: structuredClone(list?.definition) || newDefinition(),
+    definition: structuredClone(list?.definition || start?.definition) || newDefinition(),
   }));
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -114,6 +117,11 @@ export function SmartListDrawer({
           if (draft.name.trim() && complete) void save();
         }}
       >
+        {!!start?.dropped?.length && (
+          <Notice tone="warn">
+            {t('filterDropped', { conditions: start.dropped.join(t('listSeparator')) })}
+          </Notice>
+        )}
         <fieldset disabled={busy}>
           <div className="rule-names">
             <label>

@@ -1595,6 +1595,20 @@ fieldset.drawer-group:has(> label) {
   background: var(--accent-soft);
   font-size: 13px;
 }
+.entity-tags li > button:first-child:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  margin: 0 -11px;
+  padding: 0 11px;
+  border-radius: 99px;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.entity-tags li > button:first-child:not(.btn):hover {
+  background: var(--fill);
+}
 .entity-tags li .btn-icon {
   margin-right: -9px;
   border-radius: 50%;

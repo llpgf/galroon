@@ -27,6 +27,18 @@ describe('address-bar routes', () => {
     expect(parseRoute('#/lists/%E0')).toEqual({ view: 'lists', work: null });
     expect(parseRoute('#/library/a1')).toEqual({ view: 'library', work: null });
   });
+  it('gives a tag its own address, with a work open over it', () => {
+    for (const [hash, route] of [
+      ['#/tags', { view: 'tags', work: null }],
+      ['#/tags/a%2F1', { view: 'tags', work: null, tag: 'a/1' }],
+      ['#/tags/a1/work/w1', { view: 'tags', work: 'w1', tag: 'a1' }],
+      ['#/tags/work/w1', { view: 'tags', work: 'w1' }],
+    ] as const) {
+      expect(parseRoute(hash)).toEqual(route);
+      expect(formatRoute(route)).toBe(hash);
+    }
+    expect(parseRoute('#/tags/%E0')).toEqual({ view: 'tags', work: null });
+  });
   it('gives a favourite its own address, with a work open over it', () => {
     for (const [hash, route] of [
       ['#/favourites', { view: 'favourites', work: null }],

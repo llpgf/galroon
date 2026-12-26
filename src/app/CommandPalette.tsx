@@ -82,6 +82,7 @@ const PAGES: View[] = [
   'home',
   'library',
   'lists',
+  'tags',
   'favourites',
   'stats',
   'organize',

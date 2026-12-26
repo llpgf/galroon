@@ -35,8 +35,9 @@ sudo docker exec galroon /opt/galroon/entrypoint.sh owner <command> --data-dir /
 2. **Turn on MagicDNS and HTTPS certificates** in the [Tailscale admin console](https://login.tailscale.com/admin/dns).
    On its Machines page, note the full name of the NAS (such as `nas.tail1234.ts.net`) and choose **Disable key
    expiry**, or the NAS drops off when its sign-in runs out.
-3. **Set up sign-in codes on your phone** with any authenticator app. Scan the picture this shows, then enter the
-   6 digits from the app:
+3. **Set up an authenticator app on your phone,** any will do. Signing in takes the 6 digits it shows besides the
+   password. They are not text messages, and need neither a phone number nor a connection. Scan the
+   picture this shows, then enter the 6 digits from the app:
 
    ```bash
    scripts/nas/owner.sh second-factor start

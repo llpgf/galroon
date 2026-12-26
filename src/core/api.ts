@@ -563,6 +563,7 @@ async function request<T>(
   const readOnly =
     method === 'GET' ||
     path === '/smart-lists/preview' ||
+    path === '/custom-tags/assignments' ||
     /^\/resources\/[^/]+\/regroup\/preview(?:\/page)?$/.test(path);
   if (callerSignal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
   if (stopRequested && connection.phase === 'repair_required') throw new RepairRequiredError();
@@ -736,6 +737,8 @@ export interface Work {
   notes: string;
   revision: number;
   resources: number;
+  /** Your own tags. Only told with a single work, and not by an older Core. */
+  custom_tags?: { id: string; name: string }[];
   /** Set on a remake card: the VNDB release it was identified by. */ vndb_release?: string | null;
   /** Every local file bound to this work is bonus material. */ bonus_only?: boolean;
   /** Other local cards for the same VNDB work, such as an original and its remake. */ same_work?: {
@@ -883,6 +886,12 @@ export type CollectionContext = {
     edition_membership_edit?: boolean;
     work_scoped_reads?: boolean;
     collection_paging?: boolean;
+    /** Several tags on several works in one step, with one undo. */
+    tag_batches?: boolean;
+    /** The collection can be asked for works with every chosen tag. */
+    tag_match_all?: boolean;
+    /** Tags come with their covers and the people they are on. */
+    tag_pages?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;

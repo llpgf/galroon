@@ -65,7 +65,7 @@ async function picture(name: string) {
 }
 const signIn = async (at: Page, code: string) => {
   await at.getByLabel('擁有者密碼').fill(PASSWORD);
-  await at.getByLabel('手機上的驗證碼').fill(code);
+  await at.getByLabel('驗證器 App 的驗證碼').fill(code);
   await at.getByRole('button', { name: '登入' }).click();
 };
 const visit = async (hash: string) => {
@@ -75,7 +75,7 @@ const visit = async (hash: string) => {
 
 test('a phone outside signs in with the password and a code', async () => {
   await page.goto(HOME);
-  await expect(page.getByLabel('手機上的驗證碼')).toBeVisible();
+  await expect(page.getByLabel('驗證器 App 的驗證碼')).toBeVisible();
   // A pairing code gets nobody in out here, so the page must not send anyone looking for one.
   await expect(page.getByText('配對碼')).toHaveCount(0);
   await picture('sign-in');
@@ -83,7 +83,7 @@ test('a phone outside signs in with the password and a code', async () => {
   await expect(page.getByRole('alert')).toContainText('密碼或驗證碼不正確');
   await expect(page.getByLabel('擁有者密碼')).toHaveValue(PASSWORD);
   await picture('sign-in-refused');
-  await page.getByLabel('手機上的驗證碼').fill(codeFrom(outside.key));
+  await page.getByLabel('驗證器 App 的驗證碼').fill(codeFrom(outside.key));
   await page.getByRole('button', { name: '登入' }).click();
   await expect(page.locator('nav [data-view="library"]')).toBeVisible();
   await picture('home');
@@ -95,6 +95,7 @@ test('everything it shows out there works out there', async () => {
   for (const [name, hash] of [
     ['library', '#/library'],
     ['lists', '#/lists'],
+    ['tags', '#/tags'],
     ['organize', '#/organize'],
     ['tasks', '#/tasks'],
     ['sources', '#/sources'],
@@ -139,7 +140,7 @@ test('another phone can sign the lost one out', async () => {
     .click();
   await expect(other.getByRole('button', { name: '登出「iPhone」' })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByLabel('手機上的驗證碼')).toBeVisible();
+  await expect(page.getByLabel('驗證器 App 的驗證碼')).toBeVisible();
   await other.context().close();
 });
 

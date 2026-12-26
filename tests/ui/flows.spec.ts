@@ -388,11 +388,13 @@ test('opens a link to a work directly, also after a reload', async () => {
 test('keeps its place in the collection when returning from a work', async () => {
   await go('#/library');
   await expect(cards().first()).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 900));
+  // In the middle of the page, or Playwright scrolls a little itself to reach the card.
+  const card = cards().nth(16).locator('.work-card-open');
+  await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(200);
   const before = await page.evaluate(() => scrollY);
   expect(before).toBeGreaterThan(400);
-  await cards().nth(16).locator('.work-card-open').click();
+  await card.click();
   await expect(page.locator('.work-info h1')).toBeVisible();
   expect(await page.evaluate(() => scrollY)).toBe(0);
   await page.goBack();

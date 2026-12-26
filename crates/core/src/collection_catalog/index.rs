@@ -512,6 +512,7 @@ struct Wanted {
     status: Option<Facet>,
     excluded: Vec<Facet>,
     included: Vec<Facet>,
+    all_tags: bool,
     studio: Facet,
     year: Facet,
     language: Facet,
@@ -579,6 +580,7 @@ impl Wanted {
             status: (q.status != "all" && q.status != "favorite").then(|| Facet::key(terms, &q.status)),
             excluded: tags(excluded),
             included: tags(included),
+            all_tags: f.all_tags,
             studio: Facet::new(terms, &f.studio),
             year: Facet::new(terms, &f.year),
             language: Facet::new(terms, &f.language),
@@ -589,13 +591,21 @@ impl Wanted {
             also: q.also.clone(),
         }
     }
+    fn enough_tags(&self, work: &Work) -> bool {
+        let mut included = self.included.iter();
+        if self.all_tags {
+            included.all(|tag| tag.accepts_tags(work))
+        } else {
+            self.included.is_empty() || included.any(|tag| tag.accepts_tags(work))
+        }
+    }
     fn matches(&self, work: &Work) -> bool {
         if self.hide_bonus_only && work.bonus_only
             || self.favorites && !work.favorite
             || self.status.is_some_and(|status| !status.accepts(std::iter::once(work.status)))
             || self.state.is_some_and(|state| work.states & state == 0)
             || self.excluded.iter().any(|tag| tag.accepts_tags(work))
-            || !self.included.is_empty() && !self.included.iter().any(|tag| tag.accepts_tags(work))
+            || !self.enough_tags(work)
         {
             return false;
         }

@@ -30,7 +30,8 @@ sudo docker exec galroon /opt/galroon/entrypoint.sh owner <指令> --data-dir /d
    在套件中心按「手動安裝」，再打開它登入。
 2. **在 [Tailscale 管理頁](https://login.tailscale.com/admin/dns)開啟 MagicDNS 和 HTTPS 憑證。**
    在 Machines 頁找到 NAS，記下完整名稱（像 `nas.tail1234.ts.net`），並選 **Disable key expiry**，否則登入到期後會連不上。
-3. **綁定手機驗證碼。** 先在手機裝一個驗證器 App（Google Authenticator、1Password、密碼 App 都可以）。
+3. **綁定驗證器 App。** 登入時除了密碼，還要輸入驗證器 App 顯示的 6 位數字。它不是簡訊，不需要電話號碼，手機沒有網路也能用。
+   先在手機裝一個（Google Authenticator、1Password、密碼 App 都可以）。
 
    ```bash
    scripts/nas/owner.sh second-factor start
@@ -63,7 +64,7 @@ sudo docker exec galroon /opt/galroon/entrypoint.sh owner <指令> --data-dir /d
    NAS 的 443 已經被別的服務用掉時，加上 `--https=8443`，網址後面也要加 `:8443`。
    顯示找不到 `tailscale` 時，改用 `/var/packages/Tailscale/target/bin/tailscale`。
 
-6. **在手機關掉 Wi-Fi 試一次。** 打開 `https://nas.tail1234.ts.net/`，輸入擁有者密碼和驗證碼。這台手機會保持登入 14 天。
+6. **在手機關掉 Wi-Fi 試一次。** 打開 `https://nas.tail1234.ts.net/`，輸入擁有者密碼和驗證器 App 的 6 位數字。這台手機會保持登入 14 天。
 
 ## 檢查
 

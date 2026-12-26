@@ -7,6 +7,7 @@ import { api, isDesktop, type Resource, type Work } from '../../core/api';
 import { editWork } from '../../core/editWork';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Feedback';
+import { titleFor } from '../library/library';
 import type { DiscoveryQuery } from './discovery';
 import { FactPanel } from './Detail';
 import { EditionsPanel, languageNames } from './EditionsPanel';
@@ -22,6 +23,7 @@ import { transferPercent, useLocalTransfer } from './useLocalTransfer';
 import { useWorkAssets, type WorkEditionSummary } from './useWorkAssets';
 import { VndbPairing } from './VndbPairing';
 import { WorkActions } from './WorkActions';
+import { WorkTags } from './WorkTags';
 import { WorkExperience } from './WorkExperience';
 
 /** One work: what it is, your own record of it, its files, and everything VNDB knows around it. */
@@ -45,7 +47,16 @@ export function WorkPage({
 }) {
   const { t, i18n } = useTranslation(),
     toast = useToast();
-  const { act: change, busy, canFile, canWrite, refresh: refreshCatalog, roots, reportError } = useCatalog(),
+  const {
+      act: change,
+      busy,
+      canFile,
+      canWrite,
+      context,
+      refresh: refreshCatalog,
+      roots,
+      reportError,
+    } = useCatalog(),
     { open, previewMove } = useDialogs(),
     { safe, titleMode } = usePreferences();
   const assets = useWorkAssets(work);
@@ -210,6 +221,14 @@ export function WorkPage({
           />
           {canWrite && <SyncSection work={work} onChanged={refresh} onHidden={onBack} />}
         </>
+      }
+      tags={
+        <WorkTags
+          work={work}
+          title={titleFor(work, titleMode)}
+          canEdit={canWrite && !!context?.capabilities.tag_batches}
+          onChanged={refresh}
+        />
       }
       actions={({ spoilers, toggleSpoilers }) => (
         <WorkActions

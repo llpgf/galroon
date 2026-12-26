@@ -1,16 +1,20 @@
+import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { useDialogs } from '../../app/dialogs';
 import { useNavigation } from '../../app/navigation';
 import { usePreferences } from '../../app/preferences';
+import { useToast } from '../../ui/Feedback';
 import { useOpenFiles } from '../work/useOpenFiles';
 import { useQuickEdit } from '../work/useQuickEdit';
 import { LibraryBrowser } from './LibraryBrowser';
 
 export function LibraryPage({ active }: { active: boolean }) {
-  const { canFile, canWrite, generation } = useCatalog(),
+  const { canFile, canWrite, context, generation } = useCatalog(),
     { open } = useDialogs(),
-    { library, setLibrary, openWork } = useNavigation(),
+    { go, library, setLibrary, openList, openWork } = useNavigation(),
     { safe, titleMode, setTitleMode } = usePreferences();
+  const { t } = useTranslation(),
+    toast = useToast();
   const files = useOpenFiles(),
     edit = useQuickEdit();
   return (
@@ -24,8 +28,15 @@ export function LibraryPage({ active }: { active: boolean }) {
       setStatus={status => setLibrary({ status })}
       safe={safe}
       canWrite={canWrite}
+      canTag={canWrite && !!context?.capabilities.tag_batches}
+      canMatchAll={!!context?.capabilities.tag_match_all}
       onAdd={() => open({ kind: 'match' })}
       onSource={canFile ? () => open({ kind: 'addSource' }) : undefined}
+      onManageTags={() => go('tags')}
+      onListed={id => {
+        toast(t('listCreated'));
+        openList({ id, smart: true });
+      }}
       onSelect={openWork}
       onFiles={work => void files.open(work)}
       onStatus={canWrite ? (work, status) => edit(work, { status }) : undefined}

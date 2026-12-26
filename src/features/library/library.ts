@@ -10,10 +10,30 @@ export type Filters = {
   availability: string;
   tags?: string[];
   excludedTags?: string[];
+  /** Works need every included tag instead of any of them. */
+  allTags?: boolean;
   favorites?: boolean;
   hideBonusOnly?: boolean;
 };
 export const emptyFilters: Filters = { studio: '', year: '', language: '', tag: '', availability: '' };
+/** The chosen tags that works should have, without those they should not. */
+export const includedTags = ({ tags = [], excludedTags = [] }: Filters) =>
+  tags.filter(tag => !excludedTags.includes(tag));
+/** What is sent to Core. An older one refuses a field it does not know, so "all" is only named when it says anything. */
+export function filtersToSend({ allTags, ...filters }: Filters, canMatchAll: boolean): Filters {
+  return allTags && canMatchAll && includedTags(filters).length > 1 ? { ...filters, allTags } : filters;
+}
+/** A tag taken in, left out, or no longer asked about. */
+export function withTag(filters: Filters, tag: string, wish: 'in' | 'out' | null): Filters {
+  const { tags = [], excludedTags = [] } = filters;
+  const others = excludedTags.filter(value => value !== tag);
+  if (!wish) return { ...filters, tags: tags.filter(value => value !== tag), excludedTags: others };
+  return {
+    ...filters,
+    tags: tags.includes(tag) ? tags : [...tags, tag],
+    excludedTags: wish === 'out' ? [...others, tag] : others,
+  };
+}
 export type Entry = {
   work: Work;
   studio: string;
@@ -106,22 +126,11 @@ const valueMatches = (filter: string, values: string[]) =>
 export function matches(entry: Entry, filters: Filters, query: string, status: string): boolean {
   const w = entry.work;
   if (filters.favorites && !w.favorite) return false;
-  const selectedTags = filters.tags || [],
-    excludedTags = selectedTags.filter(tag => filters.excludedTags?.includes(tag)),
-    includedTags = selectedTags.filter(tag => !excludedTags.includes(tag));
-  if (
-    excludedTags.some(tag =>
-      tag.startsWith('custom:') ? entry.customTags?.includes(tag) : valueMatches(tag, entry.tags),
-    )
-  )
-    return false;
-  if (
-    includedTags.length &&
-    !includedTags.some(tag =>
-      tag.startsWith('custom:') ? entry.customTags?.includes(tag) : valueMatches(tag, entry.tags),
-    )
-  )
-    return false;
+  const tagged = (tag: string) =>
+    tag.startsWith('custom:') ? !!entry.customTags?.includes(tag) : valueMatches(tag, entry.tags);
+  const wanted = includedTags(filters);
+  if (filters.tags?.some(tag => filters.excludedTags?.includes(tag) && tagged(tag))) return false;
+  if (wanted.length && !(filters.allTags ? wanted.every(tagged) : wanted.some(tagged))) return false;
   if (status !== 'all' && !(status === 'favorite' ? w.favorite : w.status === status)) return false;
   if (!fuzzyIncludes(entry.search, query)) return false;
   return (
