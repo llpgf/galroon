@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from './Button';
@@ -36,7 +36,8 @@ export function Rail({
     observer.observe(node);
     return () => observer.disconnect();
   }, [measure]);
-  useEffect(() => {
+  // Before the row is painted, or it would show its beginning first and then jump.
+  useLayoutEffect(() => {
     const node = track.current;
     if (!node) return;
     const first = startAt ? node.querySelector<HTMLElement>(startAt) : null;

@@ -108,7 +108,13 @@ export function HomePanel({
             ))}
           </Rail>
         </section>
-        <ReleaseCalendar safe={safe} titleMode={titleMode} onSelect={onSelect} onReference={onReference} />
+        <ReleaseCalendar
+          generation={generation}
+          safe={safe}
+          titleMode={titleMode}
+          onSelect={onSelect}
+          onReference={onReference}
+        />
         {!!favorites.data?.items.length && (
           <section className="home-section" aria-labelledby="home-fav-title">
             <header>

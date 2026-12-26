@@ -4,7 +4,7 @@ import i18n from 'i18next';
 import type { Work } from '../../core/api';
 import type { CollectionQuery } from '../../core/useCollectionPage';
 import { HomePanel, savedSort, savedView, sortDate } from './HomePanel';
-import { releaseReference, type Release } from './ReleaseCalendar';
+import { releaseReference, type Release } from './releases';
 const seen = vi.hoisted(() => ({ requests: [] as CollectionQuery[] }));
 vi.mock('../../core/useCollectionPage', () => ({
   useCollectionPage: (request: CollectionQuery) => {
