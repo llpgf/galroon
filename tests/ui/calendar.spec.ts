@@ -58,6 +58,16 @@ const serve = (delay: number) =>
       },
     });
   });
+/**
+ * Core matches games and downloads pictures by itself, and Home counts that in a strip above the calendar. The strip
+ * can lose a line when such a task ends, which moves the page and is not what these tests are about.
+ */
+const withoutTasks = () =>
+  page.route(`${ORIGIN}/api/jobs?**`, async route => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch({ url: stage.core.session.url + url.pathname + url.search });
+    await route.fulfill({ response, json: { ...(await response.json()), items: [] } });
+  });
 const open = async (width: number, delay = 300) => {
   const height = width < 700 ? 800 : 860;
   const context = await page.context().browser()!.newContext({ viewport: { width, height } });
@@ -65,6 +75,7 @@ const open = async (width: number, delay = 300) => {
   page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
   await connect(page, stage.core, 'en');
+  await withoutTasks();
   await serve(delay);
   await page.goto(`${ORIGIN}/#/home`);
   await expect(
