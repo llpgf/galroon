@@ -500,7 +500,8 @@ where
                         let id = data["id"].as_str().unwrap_or("");
                         let data = illustrated(data.clone(), figure);
                         entity_favourites::illustrate(tx, id, &data)?;
-                        let kind = Side::of(id).ok_or_else(|| Error("Invalid entity identity".into()))?.kind();
+                        let kind =
+                            Side::of(id).ok_or_else(|| Error("Invalid entity identity".into()))?.kind();
                         tx.execute(
                             "INSERT OR IGNORE INTO bangumi_entity_links(entity_id,kind,remote_id,data) VALUES(?1,?2,?3,?4)",
                             params![id, kind.name(), figure.id, data.to_string()],
@@ -614,7 +615,9 @@ fn state(a: &App) -> Result<Value> {
     let (waiting, alone) = singles(&c)?;
     let named = |id: &str, data: &Value| -> Result<Value> {
         let name = crate::entity_overrides::read(&c, id).map_err(|e| Error(e.0))?.1.name;
-        Ok(json!({"id":id,"kind":entity_favourites::kind(id),"name":name.map_or(data["name"].clone(), Value::from),"original":data["original"]}))
+        Ok(
+            json!({"id":id,"kind":entity_favourites::kind(id),"name":name.map_or(data["name"].clone(), Value::from),"original":data["original"]}),
+        )
     };
     let mut rows = Vec::new();
     for change in &changes {
@@ -701,11 +704,7 @@ pub struct Confirm {
     fingerprint: String,
 }
 /// Agrees to the changes that were shown: the first comparison, or many removals at once.
-pub async fn confirm(
-    State(a): State<App>,
-    h: HeaderMap,
-    Json(input): Json<Confirm>,
-) -> crate::Result<Value> {
+pub async fn confirm(State(a): State<App>, h: HeaderMap, Json(input): Json<Confirm>) -> crate::Result<Value> {
     change(&a, &h, |tx, current| {
         if current.fetched.is_none() || (!current.confirmed && !singles(tx)?.0.is_empty()) {
             return Err(Error(crate::say::FAVOURITES_NOT_READY.into()));

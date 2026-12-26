@@ -198,10 +198,9 @@ impl Client {
             data: Option<Vec<Person>>,
         }
         let body = json!({"keyword":name,"filter":{"career":["seiyu"]}});
-        let found: Found = Self::json(
-            self.send(reqwest::Method::POST, "/v0/search/persons?limit=20", Some(body)).await?,
-        )
-        .await?;
+        let found: Found =
+            Self::json(self.send(reqwest::Method::POST, "/v0/search/persons?limit=20", Some(body)).await?)
+                .await?;
         Ok(found.data.unwrap_or_default())
     }
     pub async fn subject(&self, id: i64) -> Result<Subject> {
@@ -354,10 +353,11 @@ impl Client {
         if kind == Kind::Person {
             let voices: Vec<Voice> =
                 Self::json(self.send(reqwest::Method::GET, &list("characters"), None).await?).await?;
-            credits.extend(voices.into_iter().map(|v| Credit {
-                subject_id: v.subject_id,
-                names: [v.subject_name, v.subject_name_cn],
-            }));
+            credits.extend(
+                voices
+                    .into_iter()
+                    .map(|v| Credit { subject_id: v.subject_id, names: [v.subject_name, v.subject_name_cn] }),
+            );
         }
         Ok(credits)
     }

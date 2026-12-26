@@ -198,7 +198,8 @@ impl Fixture {
     }
 }
 fn entry(id: &str, original: &str, works: &[(&str, &str)]) -> Entry {
-    let list: Vec<_> = works.iter().map(|(id, title)| json!({"id":id,"title":"Latin","alttitle":title})).collect();
+    let list: Vec<_> =
+        works.iter().map(|(id, title)| json!({"id":id,"title":"Latin","alttitle":title})).collect();
     Entry {
         data: json!({"id":id,"name":"Latin","original":original,"image":null}),
         names: vec![original.into()],
@@ -402,7 +403,8 @@ fn a_person_is_shown_under_the_principal_name_whichever_was_searched_for() {
     let (card, names) = identity(found);
     assert_eq!((&card["name"], &card["original"]), (&json!("Nasu Kunihiro"), &json!("奈須 國広")));
     assert_eq!(names, ["奈須 國広", "奈須 きのこ", "DEKO"]);
-    let company = json!({"id":"p42","name":"NITRO PLUS","original":"ニトロプラス","aliases":["Nitro+","Nitroplus"]});
+    let company =
+        json!({"id":"p42","name":"NITRO PLUS","original":"ニトロプラス","aliases":["Nitro+","Nitroplus"]});
     assert_eq!(identity(company).1, ["ニトロプラス", "NITRO PLUS", "Nitro+"]);
 }
 /// VNDB lists somebody by a legal name, Bangumi by a pen name.
