@@ -1,35 +1,56 @@
 import { expect, it } from 'vitest';
 import type { Site } from '../ui/SiteLink';
-import { onlineSections, type OnlineAnswer } from './paletteOnline';
+import { onlineCounts, onlineSections, type OnlineAnswer } from './paletteOnline';
 
 const work = (vndb_id: string | null, more: object = {}) => ({ vndb_id, title: 'T', matched: null, ...more });
 const answer = (source: Site, items: object[], kind = 'work', more = false) =>
   ({ source, failed: null, groups: [{ kind, more, items }] }) as unknown as OnlineAnswer;
 
-it('keeps what several sites have in one place and adds the rest below', () => {
+it('keeps what several sites have in one place, with its page on each, and adds the rest below', () => {
   const first = answer('vndb', [work('v1'), work('v2')], 'work', true);
-  const before = onlineSections([first]);
-  expect(before).toMatchObject([{ source: 'vndb', first: 2, items: [{ sources: ['vndb'] }, {}] }]);
-  const after = onlineSections([
+  expect(onlineSections([first])).toMatchObject([
+    { kind: 'work', items: [{ pages: { vndb: 'https://vndb.org/v1' } }, {}] },
+  ]);
+  const answers = [
     first,
-    answer('steam', [work('v1', { steam_id: 10, page: 's' }), work(null, { page: 's2' })], 'work', true),
-    answer('bangumi', [work('v1', { bangumi_id: 5, matched: '夏空' }), work('v3'), work('v3')]),
+    answer('steam', [work('v1', { steam_id: 10, page: 's' }), work(null, { page: 's2' })]),
+    answer('bangumi', [
+      work('v1', { bangumi_id: 5, page: 'b', matched: '夏空' }),
+      work('v3', { page: 'b3' }),
+    ]),
+  ];
+  const sections = onlineSections(answers);
+  expect(sections).toHaveLength(1);
+  expect(sections[0].items.map(item => item.pages)).toEqual([
+    { vndb: 'https://vndb.org/v1', steam: 's', bangumi: 'b' },
+    { vndb: 'https://vndb.org/v2' },
+    { steam: 's2' },
+    { bangumi: 'b3' },
   ]);
-  expect(after.map(section => [section.source, section.items.length])).toEqual([
-    ['vndb', 2],
-    ['steam', 1],
-    ['bangumi', 1],
-  ]);
-  expect(after[0].items[0]).toMatchObject({
-    sources: ['vndb', 'steam', 'bangumi'],
-    steam_id: 10,
-    bangumi_id: 5,
-    matched: '夏空',
-  });
-  // "First eight" would be wrong of a list that others have been taken out of.
-  expect(after[1].first).toBeNull();
+  expect(sections[0].items[0]).toMatchObject({ steam_id: 10, bangumi_id: 5, matched: '夏空' });
   // The answers themselves stay as they were.
-  expect(first.groups[0].items[0]).not.toHaveProperty('sources');
+  expect(first.groups[0].items[0]).not.toHaveProperty('pages');
+  expect(onlineCounts(['vndb', 'bangumi', 'steam'], answers)).toEqual([
+    { site: 'vndb', count: 2, more: true },
+    { site: 'bangumi', count: 2, more: false },
+    { site: 'steam', count: 2, more: false },
+  ]);
+});
+it('puts what a later site adds with its own kind', () => {
+  const person = { id: 's1', name: '夏空', matched: null };
+  const both = { ...answer('vndb', [work('v1')]) };
+  both.groups = [...both.groups, ...answer('vndb', [person], 'person').groups];
+  const sections = onlineSections([both, answer('bangumi', [work('v2', { page: 'b2' })])]);
+  expect(sections.map(section => [section.kind, section.items.length])).toEqual([
+    ['work', 2],
+    ['person', 1],
+  ]);
+});
+it('tells a site that has nothing from one that did not answer', () => {
+  const failed = { ...answer('bangumi', []), failed: { error: 'No' } } as OnlineAnswer;
+  expect(
+    onlineCounts(['vndb', 'bangumi', 'steam'], [{ ...answer('steam', []), groups: [] }, failed]),
+  ).toEqual([{ site: 'steam', count: 0, more: false }]);
 });
 it('knows a work of the collection that only Bangumi has', () => {
   const owned = { id: 'local' };
@@ -50,8 +71,8 @@ it('keeps two works that are sold as one game', () => {
     answer('vndb', [work('v7771'), work('v16493')]),
   ]);
   expect(sections.map(section => section.items.length)).toEqual([2]);
-  expect(sections[0].items.map(item => item.sources)).toEqual([
-    ['steam', 'vndb'],
-    ['steam', 'vndb'],
+  expect(sections[0].items.map(item => item.pages)).toEqual([
+    { steam: page, vndb: 'https://vndb.org/v7771' },
+    { steam: page, vndb: 'https://vndb.org/v16493' },
   ]);
 });

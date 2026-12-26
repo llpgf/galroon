@@ -70,7 +70,8 @@ export function OfflineArtworkPanel() {
     }
   };
   const job = status?.job,
-    active = job && ['queued', 'running', 'pausing', 'cancelling'].includes(job.state);
+    active = job && ['queued', 'running', 'pausing', 'cancelling'].includes(job.state),
+    resting = job && ['paused', 'interrupted'].includes(job.state);
   return (
     <SettingsRow
       id="offline-artwork"
@@ -86,7 +87,7 @@ export function OfflineArtworkPanel() {
       }
       below={
         <>
-          {job && active && (
+          {job && (active || resting) && (
             <div className="set-job" role="status">
               {t('offlineArtworkProgress', {
                 state: t(job.state),
@@ -95,6 +96,7 @@ export function OfflineArtworkPanel() {
                 errors: job.errors,
               })}
               <progress className="set-progress" value={job.processed} max={job.discovered || 1} />
+              {active && <p className="hint">{t('offlineArtworkBackground')}</p>}
             </div>
           )}
           {!active && !!(status?.automatic?.pending || status?.automatic?.errors) && (
@@ -105,7 +107,7 @@ export function OfflineArtworkPanel() {
               })}
             </p>
           )}
-          {job && !active && job.errors > 0 && (
+          {job && !active && !resting && job.errors > 0 && (
             <Notice tone="warn">
               {t('offlineArtworkProgress', {
                 state: t(job.state),

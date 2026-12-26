@@ -110,6 +110,31 @@ impl Library {
         SAVED.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
+    /// Saves what differs from the library in one transaction. Rewriting equal rows costs a disk flush each and makes
+    /// search read them again.
+    pub(crate) fn save_changed_profiles(&self, profiles: &[(String, Value)]) -> R<()> {
+        let mut changed = vec![];
+        for (key, value) in profiles {
+            profile_key(key)?;
+            if self.profile(key)?.as_ref() != Some(value) {
+                changed.push((key, value));
+            }
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        let tx = self.connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        for (key, value) in &changed {
+            tx.execute(
+                "INSERT OR REPLACE INTO profiles(key,value) VALUES(?1,?2)",
+                params![key, value.to_string()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        SAVED.fetch_add(changed.len() as u64, Ordering::SeqCst);
+        Ok(())
+    }
     pub fn profiles(&self) -> R<Vec<(String, String)>> {
         let mut s = self
             .connection

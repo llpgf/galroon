@@ -98,6 +98,7 @@ const zhTW: Record<CoreCode, string> = {
   internal_error: 'Core 發生未預期的錯誤。請重試；如果一直出現，請到「設定 › 診斷」匯出紀錄。',
   job_action_unavailable: '這個工作目前不能進行這項操作。',
   job_crashed: '工作意外停止：{{reason}}',
+  download_interrupted: 'Core 停止過，重新啟動後會自動接著下載。',
   job_interrupted: 'Core 重新啟動過，準備好後可以繼續。',
   job_stopped: '工作已在安全的位置停止。',
   job_superseded: '來源位置已變更，請重新開始工作；先前的暫存檔仍保留。',

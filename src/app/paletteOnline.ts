@@ -3,7 +3,7 @@ import { ApiRequestError, readApi, type Work } from '../core/api';
 import type { CoreMessage } from '../core/coreText';
 import type { DiscoveryWork } from '../features/work/discovery';
 import type { Artwork } from '../features/work/exploration';
-import type { Site } from '../ui/SiteLink';
+import { pageOn, type Site } from '../ui/SiteLink';
 import type { EntityKind, FoundEntity } from './paletteSearch';
 
 type Elsewhere = {
@@ -52,43 +52,53 @@ export type Online = {
   errors: { source: Site; error: unknown }[];
 };
 
-/** A result, and everyone who has it. */
-export type Shared<T> = T & { sources: Site[] };
-export type OnlineSection = { source: Site; first: number | null } & (
-  | { kind: 'work'; items: Shared<OnlineWork>[] }
-  | { kind: EntityKind; items: Shared<OnlineEntity>[] }
-);
-/** What each has found, below one another. Whatever several have stays where it was first, and says so. */
+/** A result, and its page on each site that found it. */
+export type Shared<T> = T & { pages: Partial<Record<Site, string>> };
+export type OnlineSection =
+  { kind: 'work'; items: Shared<OnlineWork>[] } | { kind: EntityKind; items: Shared<OnlineEntity>[] };
+/**
+ * What all of them have found, one section for each kind. Whatever several have is there once, where it was first,
+ * and what a later one adds goes to the end of its section.
+ */
 export function onlineSections(answers: OnlineAnswer[]): OnlineSection[] {
   type Found = OnlineWork | OnlineEntity;
   const seen = new Map<string, Shared<Found>>();
-  const add = (source: Site, items: Found[]) => {
-    const fresh: Shared<Found>[] = [];
-    for (const item of items) {
-      const names = ['id' in item ? item.id : item.vndb_id, 'owned' in item && item.owned?.id];
-      const known_by = names.filter((key): key is string => !!key);
-      // A page elsewhere can belong to several works, so it only stands for what nothing else is known of.
-      const keys = known_by.length || !item.page ? known_by : [item.page];
-      const known = keys.map(key => seen.get(key)).find(Boolean);
-      const shown: Shared<Found> = known || { ...item, sources: [source] };
-      if (known) {
-        if (!known.sources.includes(source)) known.sources.push(source);
-        known.bangumi_id ??= item.bangumi_id;
-        known.steam_id ??= item.steam_id;
-        known.matched ??= item.matched;
-      } else fresh.push(shown);
-      for (const key of keys) seen.set(key, shown);
-    }
-    return fresh;
+  const sections = new Map<OnlineSection['kind'], Shared<Found>[]>();
+  const add = (source: Site, item: Found, items: Shared<Found>[]) => {
+    const id = 'id' in item ? item.id : item.vndb_id;
+    const known_by = [id, 'owned' in item && item.owned?.id].filter((key): key is string => !!key);
+    // A page elsewhere can belong to several works, so it only stands for what nothing else is known of.
+    const keys = known_by.length || !item.page ? known_by : [item.page];
+    const known = keys.map(key => seen.get(key)).find(Boolean);
+    const shown: Shared<Found> = known || { ...item, pages: {} };
+    if (known) {
+      known.bangumi_id ??= item.bangumi_id;
+      known.steam_id ??= item.steam_id;
+      known.matched ??= item.matched;
+    } else items.push(shown);
+    const page = item.page || (source === 'vndb' && id && pageOn.vndb(id));
+    if (page) shown.pages[source] ??= page;
+    for (const key of keys) seen.set(key, shown);
   };
-  const out: OnlineSection[] = [];
   for (const { source, groups } of answers)
-    for (const group of groups) {
-      const items = add(source, group.items);
-      const first = group.more && items.length === group.items.length ? items.length : null;
-      if (items.length) out.push({ source, first, kind: group.kind, items } as OnlineSection);
+    for (const { kind, items } of groups) {
+      if (!sections.has(kind)) sections.set(kind, []);
+      for (const item of items) add(source, item, sections.get(kind)!);
     }
-  return out;
+  return [...sections]
+    .filter(([, items]) => items.length)
+    .map(([kind, items]) => ({ kind, items }) as OnlineSection);
+}
+/** How many of the results each site has that has answered, in the order of `sites`. */
+export function onlineCounts(sites: readonly Site[], answers: OnlineAnswer[]) {
+  const found = onlineSections(answers).flatMap<Shared<OnlineWork | OnlineEntity>>(section => section.items);
+  return sites.flatMap(site => {
+    const answer = answers.find(({ source }) => source === site);
+    const count = found.filter(item => item.pages[site]).length;
+    // Nothing from a site that failed is not the same as nothing there.
+    if (!answer || (answer.failed && !count)) return [];
+    return { site, count, more: answer.groups.some(group => group.more) };
+  });
 }
 
 const NOTHING = { asking: [], answers: [], errors: [] };

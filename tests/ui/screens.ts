@@ -128,6 +128,20 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
   ],
   ['palette', press('Control+k', async page => page.keyboard.type('夏'))],
   [
+    'palette-recent',
+    async (page, core) => {
+      const { library_id, device_id } = core.session;
+      const key = `galroon.${library_id || 'unidentified'}.${device_id || 'browser'}.search-history`;
+      const words = ['千恋', '佐藤 詩乃', 'Lumière Soft', '櫻之詩'];
+      await page.evaluate(([k, v]) => localStorage.setItem(k, v), [key, JSON.stringify(words)]);
+      await visit('#/library')(page);
+      await page.keyboard.press('Control+k');
+      await page.locator('.palette-heading .btn').waitFor();
+      await page.waitForTimeout(500);
+      await page.evaluate(k => localStorage.removeItem(k), key);
+    },
+  ],
+  [
     'palette-online',
     press('Control+k', async page => {
       await page.keyboard.type('聖夜');
