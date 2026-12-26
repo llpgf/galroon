@@ -114,7 +114,7 @@ test('everything it shows out there works out there', async () => {
 test('a change made outside is there after coming back', async () => {
   await visit('#/library');
   await page.locator('.work-card-open:visible').first().click();
-  const favourite = page.locator('.favorite-toggle');
+  const favourite = page.locator('.work-actions .favorite-toggle');
   await favourite.waitFor();
   const before = await favourite.getAttribute('aria-pressed');
   await favourite.click();

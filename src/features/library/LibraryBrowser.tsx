@@ -89,7 +89,7 @@ export function LibraryBrowser({
   safe: boolean;
   canWrite: boolean;
   onAdd: () => void;
-  onSource: () => void;
+  onSource?: () => void;
   onSelect: (w: Work) => void;
   titleMode: 'display' | 'original';
   setTitleMode: (s: 'display' | 'original') => void;
@@ -432,7 +432,7 @@ export function LibraryBrowser({
             icon={<HardDrive size={28} />}
             title={t('emptyTitle')}
             action={
-              canWrite && (
+              onSource && (
                 <Button variant="primary" size="l" onClick={onSource}>
                   {t('addSource')}
                 </Button>

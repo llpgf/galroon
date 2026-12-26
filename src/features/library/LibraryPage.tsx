@@ -7,7 +7,7 @@ import { useQuickEdit } from '../work/useQuickEdit';
 import { LibraryBrowser } from './LibraryBrowser';
 
 export function LibraryPage({ active }: { active: boolean }) {
-  const { canWrite, generation } = useCatalog(),
+  const { canFile, canWrite, generation } = useCatalog(),
     { open } = useDialogs(),
     { library, setLibrary, openWork } = useNavigation(),
     { safe, titleMode, setTitleMode } = usePreferences();
@@ -25,7 +25,7 @@ export function LibraryPage({ active }: { active: boolean }) {
       safe={safe}
       canWrite={canWrite}
       onAdd={() => open({ kind: 'match' })}
-      onSource={() => open({ kind: 'addSource' })}
+      onSource={canFile ? () => open({ kind: 'addSource' }) : undefined}
       onSelect={openWork}
       onFiles={work => void files.open(work)}
       onStatus={canWrite ? (work, status) => edit(work, { status }) : undefined}
