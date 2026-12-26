@@ -152,7 +152,7 @@ test('looks elsewhere only when asked, below what the collection has', async () 
   await input.fill('佐藤 詩乃');
   await expect(works).toHaveCount(0);
   await page.keyboard.press('Shift+Enter');
-  const people = page.getByRole('group', { name: 'Voices and staff online · VNDB' }).getByRole('option');
+  const people = page.getByRole('group', { name: 'Voices and staff online' }).getByRole('option');
   await expect(people).toHaveCount(1);
   await expect(people).toContainText('Also known as 佐藤 詩乃');
   expect(asked).toEqual(['クラウンメイデン', '硝子の街', '佐藤 詩乃']);
@@ -187,7 +187,7 @@ test('says why VNDB did not answer and asks again', async () => {
   await expect(page.locator('.notice-danger')).toHaveCount(0);
   await page.unroute('**/api/search/online?**');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('group', { name: 'Studios online · VNDB' }).getByRole('option')).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Studios online' }).getByRole('option')).toHaveCount(1);
 });
 
 test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB has', async () => {
@@ -196,11 +196,14 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await page.getByRole('combobox').fill('圣夜');
   await expect(page.locator('.palette-empty')).toBeVisible();
   await page.keyboard.press('Shift+Enter');
-  const from = (site: string) =>
-    page.getByRole('group', { name: 'Works online · ' + site }).getByRole('option');
+  // One heading for all of them, whoever answered first. Each row has a link to every site that has it.
+  const works = page.getByRole('group', { name: 'Works online', exact: true }).getByRole('option');
+  const from = (site: string) => works.filter({ has: page.getByTitle('Open on ' + site) });
   await expect(from('Bangumi')).toHaveCount(2);
   await expect(from('Steam')).toHaveCount(2);
-  await expect(page.getByRole('option').first()).toContainText('without an account');
+  const said = page.getByRole('option').first();
+  await expect(said).toContainText(/^Found online: VNDB 0 · Bangumi 2 · Steam 2/);
+  await expect(said).toContainText('without an account');
   await expect(from('Bangumi').first()).toContainText('Seiya no Crown Maiden');
   await expect(from('Bangumi').first()).toContainText('圣夜的王冠少女');
 
@@ -215,6 +218,15 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await elsewhere.close();
   await expect(page.locator('dialog.palette')).toBeVisible();
 
+  // The icon opens that site instead of the page here, and typing goes on where it was.
+  const icon = from('Bangumi').first().getByTitle('Open on Bangumi');
+  const again = page.context().waitForEvent('page');
+  await icon.click();
+  const there = await again;
+  await there.waitForURL('https://bgm.tv/subject/7001');
+  await there.close();
+  await expect(page.locator('dialog.palette')).toBeVisible();
+
   // Its page here leads on to the others.
   await from('Bangumi').first().click();
   const links = page.locator('.reference-work .work-facts a');
@@ -227,6 +239,49 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await from('Steam').first().click();
   await expect(links).toHaveText([/VNDB/, /Steam/]);
   await expect(links.nth(1)).toHaveAttribute('href', 'https://store.steampowered.com/app/910021/');
+});
+
+test('keeps the row chosen when a slower site adds something above it', async () => {
+  await go('#/stats');
+  const work = (n: number, more: object) => ({
+    ...{ vndb_id: 'v90' + n, title: 'Work ' + n, alttitle: null, released: null, image: null },
+    ...{ developers: null, matched: null, owned: null, ...more },
+  });
+  const person = { id: 's9001', name: 'Someone', original: null, image: null, matched: null, works: 0 };
+  let release = () => {};
+  const held = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/api/search/online?**', async route => {
+    const source = new URL(route.request().url()).searchParams.get('source');
+    const groups =
+      source === 'vndb'
+        ? [
+            { kind: 'work', more: true, items: [work(1, {})] },
+            { kind: 'person', more: false, items: [person] },
+          ]
+        : source === 'bangumi'
+          ? [{ kind: 'work', more: false, items: [2, 3].map(n => work(n, { page: 'https://bgm.tv/' + n })) }]
+          : [];
+    if (source === 'bangumi') await held;
+    await route.fulfill({ json: { source, groups, failed: null } });
+  });
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('zzqqxx');
+  await expect(page.locator('.palette-empty')).toBeVisible();
+  await page.keyboard.press('Enter');
+  const said = page.getByRole('option').first(),
+    someone = page.getByRole('option', { name: 'Someone' });
+  await expect(said).toHaveText('VNDB 2+ · Steam 0 · Searching Bangumi…');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(someone).toHaveAttribute('aria-selected', 'true');
+  release();
+  await expect(said).toHaveText('Found online: VNDB 2+ · Bangumi 2 · Steam 0');
+  await expect(page.getByRole('option')).toHaveCount(5);
+  await expect(someone).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('option', { selected: true })).toHaveCount(1);
+  await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('option', { name: 'Work 3' })).toHaveAttribute('aria-selected', 'true');
+  await page.unroute('**/api/search/online?**');
 });
 
 test('links a work of the collection to its pages elsewhere', async () => {
