@@ -35,6 +35,10 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
     id: work.id,
     title: work.latin,
     alttitle: work.title,
+    titles: [
+      { lang: 'ja', title: work.title },
+      ...(work.title === '硝子の街のソナタ' ? [{ lang: 'zh-Hans', title: '玻璃之城奏鸣曲' }] : []),
+    ],
     aliases: [],
     // One work met on VNDB, too, has more to say than fits.
     description: crowded || n === 1 ? crowdedDescription : work.description,
@@ -186,7 +190,11 @@ function answer(endpoint: string, body: any): unknown[] {
         description: s.id === 's905' ? null : '虛構的製作人員。',
         lang: 'ja',
         gender: null,
-        aliases: [{ aid: Number(s.id.slice(1)), name: s.original, latin: s.name, ismain: true }],
+        aliases: [
+          { aid: Number(s.id.slice(1)), name: s.original, latin: s.name, ismain: true },
+          // The first voice works under another name as well.
+          ...(s.id === 's900' ? [{ aid: 1900, name: '佐藤 詩乃', latin: 'Satou Shino', ismain: false }] : []),
+        ],
         extlinks:
           s.id === 's905'
             ? [

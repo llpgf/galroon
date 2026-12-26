@@ -12,7 +12,7 @@ import {
 import type { Work } from '../core/api';
 import { emptyFilters, type Filters } from '../features/library/library';
 import type { DiscoveryQuery, DiscoveryWork } from '../features/work/discovery';
-import type { Artwork } from '../features/work/exploration';
+import type { Artwork, Character, Company, Person } from '../features/work/exploration';
 import { pass } from '../ui/motion';
 import { formatRoute, parseRoute, type ListAddress, type Route, type View } from './route';
 
@@ -23,6 +23,11 @@ const readHash = () => window.location.hash;
 export type OrganizeStage = 'unmatched' | 'to_file' | 'all';
 export type LibraryView = { status: string; query: string; seed: { filters: Filters; at: number } | null };
 type Entity = { id: string; name: string; original?: string; image?: Artwork };
+/** A person, a character or a studio, as far as the place that names them knows. */
+export type Profile =
+  | { kind: 'person'; entity: Person }
+  | { kind: 'character'; entity: Character }
+  | { kind: 'company'; entity: Company };
 type Navigation = {
   route: Route;
   go: (view: View) => void;
@@ -36,6 +41,9 @@ type Navigation = {
   /** A VNDB work outside the collection, such as a release-calendar entry. */
   openReference: (work: DiscoveryWork) => void;
   reference: DiscoveryWork | null;
+  /** Someone's page, over whatever is open. */
+  openProfile: (profile: Profile) => void;
+  profile: Profile | null;
   back: () => void;
   library: LibraryView;
   setLibrary: (change: Partial<LibraryView>) => void;
@@ -62,12 +70,13 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const [library, setLibraryState] = useState<LibraryView>({ status: 'all', query: '', seed: null });
   const [organizeStatus, setOrganizeStatus] = useState<OrganizeStage | ''>('');
   const [reference, setReference] = useState<DiscoveryWork | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const seeds = useRef(new Map<string, { work: Work; search?: DiscoveryQuery }>()).current;
   const entities = useRef(new Map<string, Entity>()).current;
   const positions = useRef(new Map<string, number>()).current;
   const shown = useRef(hash),
     depth = useRef(0);
-  /** Where the page was when a reference opened over it. The two share an address, so it is kept apart. */
+  /** Where the page was when a reference or a profile opened over it. They share an address, so it is kept apart. */
   const under = useRef<number | null>(null);
 
   // The page follows the address in one movement; a work's cover travels between its card and its page.
@@ -84,6 +93,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
         () => {
           under.current = null;
           setReference(null);
+          setProfile(null);
           setHash(next);
         },
         to.work || from.work || undefined,
@@ -122,7 +132,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     });
   }, [hash, positions]);
   useLayoutEffect(() => {
-    if (reference) {
+    if (reference || profile) {
       window.scrollTo(0, 0);
       return;
     }
@@ -135,13 +145,14 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       window.scrollTo(0, y);
       under.current = null;
     });
-  }, [reference]);
+  }, [reference, profile]);
 
   const push = useCallback((next: Route) => {
     const target = formatRoute(next);
     if (target === window.location.hash) {
       under.current = null;
       setReference(null);
+      setProfile(null);
       window.scrollTo(0, 0);
       return;
     }
@@ -177,6 +188,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     [push, seeds, view, list, entity],
   );
   const back = useCallback(() => {
+    if (profile) {
+      pass('close', () => setProfile(null));
+      return;
+    }
     if (reference) {
       pass('close', () => setReference(null), reference.id);
       return;
@@ -187,7 +202,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     } else {
       window.location.hash = formatRoute({ view, work: null, ...(route.work && { list, entity }) });
     }
-  }, [reference, view, list, entity, route.work]);
+  }, [profile, reference, view, list, entity, route.work]);
   const setLibrary = useCallback(
     (change: Partial<LibraryView>) => setLibraryState(old => ({ ...old, ...change })),
     [],
@@ -204,6 +219,11 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       pass('open', () => setReference(work), work.id);
     },
     reference: route.work ? null : reference,
+    openProfile: next => {
+      under.current ??= window.scrollY;
+      pass('open', () => setProfile(next));
+    },
+    profile,
     back,
     library,
     setLibrary,

@@ -26,6 +26,9 @@ pub struct Query {
     pub sort: String,
     pub title_mode: String,
     pub locale: String,
+    /// Works that Core finds by other names, such as who voices them (`finder`). They match besides `query`.
+    #[serde(skip_deserializing, skip_serializing_if = "BTreeSet::is_empty")]
+    pub also: BTreeSet<String>,
 }
 impl Default for Query {
     fn default() -> Self {
@@ -36,6 +39,7 @@ impl Default for Query {
             sort: "added".into(),
             title_mode: "display".into(),
             locale: "en".into(),
+            also: BTreeSet::new(),
         }
     }
 }
@@ -261,7 +265,7 @@ pub fn matches(e: &Entry, q: &Query, folded_query: &str) -> bool {
     if !included.is_empty() && !included.iter().any(|tag| tagged(tag)) {
         return false;
     }
-    fuzzy_folded(&e.search, folded_query)
+    (fuzzy_folded(&e.search, folded_query) || q.also.contains(&e.id))
         && value_matches(&f.studio, (!e.studio.is_empty()).then_some(e.studio.as_str()))
         && value_matches(&f.year, (!e.year.is_empty()).then_some(e.year.as_str()))
         && value_matches(&f.language, e.languages.iter().map(String::as_str))

@@ -5,6 +5,7 @@ pub struct Services {
     backups: crate::backup_schedule::Worker,
     vndb_sync: crate::vndb_sync::Worker,
     bangumi: crate::bangumi::Worker,
+    titles: crate::finder::Worker,
     downloads: crate::collection_download::Worker,
     updates: crate::updates::Worker,
     smart: smart_updates::Worker,
@@ -16,11 +17,13 @@ pub struct Services {
 impl Services {
     pub fn start(app: App) -> Result<Self, String> {
         let watching = watching::start(app.clone())?;
+        crate::finder::warm(app.clone());
         let matching = automatch::start(app.db.clone());
         let auto_fill = crate::auto_fill::start(app.db.clone());
         let smart = smart_updates::start(app.db.clone());
         let vndb_sync = crate::vndb_sync::start(app.clone());
         let bangumi = crate::bangumi::start(app.clone());
+        let titles = crate::finder::start(app.clone());
         let updates = crate::updates::start(app.updates.clone());
         let backups = crate::backup_schedule::start(app.clone());
         let translation_batch = app.translation_batch.clone();
@@ -29,6 +32,7 @@ impl Services {
             backups,
             vndb_sync,
             bangumi,
+            titles,
             downloads,
             watching,
             matching,
@@ -43,6 +47,7 @@ impl Services {
         self.backups.request_stop();
         self.vndb_sync.request_stop();
         self.bangumi.request_stop();
+        self.titles.request_stop();
         self.downloads.request_stop();
         self.updates.request_stop();
         self.watching.request_stop();

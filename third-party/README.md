@@ -6,7 +6,7 @@
 
 `sources/` contains unmodified source archives for the MPL-2.0 crates and 7-Zip 26.03, with URLs and SHA-256 hashes in `sources/manifest.json`. A `.crate` file is a gzip-compressed tar archive. These sources remain governed by their upstream licenses. You may unpack and modify them under those licenses. The archive includes its build files. Galroon uses unmodified upstream 7-Zip executable/DLL files as a separate helper; it does not incorporate a modified 7-Zip build.
 
-`supplemental/` preserves the full 7-Zip LGPL and unRAR texts from its source distribution, and SQLite's source notice. The unRAR restriction is included in the upstream notice; this package does not grant rights beyond the upstream terms.
+`supplemental/` preserves the full 7-Zip LGPL and unRAR texts from its source distribution, SQLite's source notice and the Apache-2.0 license of OpenCC, whose character tables `crates/core/src/finder/han.txt` is made from. The unRAR restriction is included in the upstream notice; this package does not grant rights beyond the upstream terms.
 
 To regenerate from the project checkout, use Python 3.11+, installed npm dependencies and the fetched Cargo registry:
 

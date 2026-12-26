@@ -19,5 +19,10 @@
     "file": "NSIS-3.11-COPYING.txt",
     "sha256": "dc0f74a312c08ffc900548a67ae9a3670ed28ad25a3afda1fe0504da16f89361",
     "source": "NSIS 3.11 bundled by Tauri, COPYING (includes LZMA exception)"
+  },
+  {
+    "file": "OpenCC-LICENSE.txt",
+    "sha256": "b534e465949558eec2597b04f5092b5e161236a68dfbfd04d547592ac3964308",
+    "source": "OpenCC 1.1.9 character tables, reduced to crates/core/src/finder/han.txt"
   }
 ]

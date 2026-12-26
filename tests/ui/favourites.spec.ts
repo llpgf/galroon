@@ -52,6 +52,27 @@ test('marks a character on its page and finds it among the favourites', async ()
   expect(character.id).toMatch(/^c\d+$/);
 });
 
+test('someone found by search opens over a favourite and closes back onto it', async () => {
+  await favour(stage.core);
+  const [id] = FAVOURITES.characters;
+  await page.goto(`${ORIGIN}/#/favourites/${id}`);
+  await expect(heart()).toHaveAttribute('aria-pressed', 'true', { timeout: 20_000 });
+  const name = page.locator('.exploration-frame:not([hidden]) .profile-head h1:visible');
+  const before = await name.innerText();
+  const studios = page.getByRole('group', { name: 'Studios' }).getByRole('option');
+  await expect(async () => {
+    if (!(await page.getByRole('combobox').isVisible())) await page.keyboard.press('Control+k');
+    await page.getByRole('combobox').fill('');
+    await page.getByRole('combobox').fill('Clover Garden');
+    await expect(studios).toHaveCount(1, { timeout: 1500 });
+  }).toPass({ timeout: 60_000 });
+  await studios.click();
+  await expect(page.locator('.profile-head h1:visible')).toContainText('Clover Garden');
+  await expect(page).toHaveURL(new RegExp(`#/favourites/${id}$`));
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await expect(name).toHaveText(before);
+});
+
 test('shows one kind at a time, opens a page with its own address, and comes back to each', async () => {
   await favour(stage.core);
   await page.goto(`${ORIGIN}/#/favourites`);

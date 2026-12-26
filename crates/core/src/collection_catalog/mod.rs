@@ -410,6 +410,18 @@ async fn run_observed(
     .map_err(|e| ApiError(e.to_string()))??;
     Ok(Json(result))
 }
+/// Let the collection show what the search everywhere finds: a voice, a character, a translated title.
+async fn with_names(app: &App, mut query: Query) -> Result<Query, ApiError> {
+    if query.query.trim().is_empty() {
+        return Ok(query);
+    }
+    let app = app.clone();
+    crate::off_thread(move || {
+        query.also = crate::finder::works(&app, &query.query)?;
+        Ok(query)
+    })
+    .await
+}
 pub async fn get(
     State(app): State<App>,
     headers: HeaderMap,
@@ -425,6 +437,7 @@ pub async fn get(
         Query::default()
     };
     query.validate().map_err(ApiError)?;
+    let query = with_names(&app, query).await?;
     // Filesystem checks and collation run off the async executor.
     let (instance, db) = (app.instance_id.clone(), app.db.clone());
     run_observed(app, move |c, roots, cancelled| {
@@ -501,9 +514,11 @@ fn members_from(
 pub async fn selection(
     State(app): State<App>,
     headers: HeaderMap,
-    Json(request): Json<Selection>,
+    Json(mut request): Json<Selection>,
 ) -> crate::Result<Value> {
     crate::auth(&app, &headers)?;
+    request.query.validate().map_err(ApiError)?;
+    request.query = with_names(&app, request.query).await?;
     let (instance, db) = (app.instance_id.clone(), app.db.clone());
     run_observed(app, move |c, roots, cancelled| {
         let reuse = Reuse { instance: &instance, index: Some(db.collection()) };

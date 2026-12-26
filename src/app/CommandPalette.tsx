@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { CornerDownLeft, FolderOpen, LibraryBig, Search } from 'lucide-react';
+import { Building2, CornerDownLeft, FolderOpen, LibraryBig, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isDesktop, readApi, type Work } from '../core/api';
-import type { CollectionPage } from '../core/useCollectionPage';
-import { emptyFilters, titleFor } from '../features/library/library';
+import type { TFunction } from 'i18next';
+import { ApiRequestError, AuthenticationError, isDesktop } from '../core/api';
+import { titleFor } from '../features/library/library';
+import { Avatar } from '../features/work/ProfileVisuals';
 import { useOpenFiles } from '../features/work/useOpenFiles';
+import { Button } from '../ui/Button';
 import { Cover, titleLang } from '../ui/Cover';
+import { useNames } from '../ui/display';
 import { PaletteContext, shortcut } from '../ui/SearchPill';
 import { StatusLabel } from '../ui/Status';
 import { useCatalog } from './catalog';
 import { useNavigation } from './navigation';
+import {
+  usePaletteSearch,
+  type EntityKind,
+  type FoundEntity,
+  type FoundWork,
+  type Why,
+} from './paletteSearch';
 import { usePreferences } from './preferences';
 import type { View } from './route';
 
@@ -54,71 +64,123 @@ const PAGES: View[] = [
   'quarantine',
   'settings',
 ];
-type Row = { kind: 'work'; work: Work } | { kind: 'all'; count: number } | { kind: 'page'; view: View };
+type Row =
+  | ({ kind: 'work' } & FoundWork)
+  | { kind: EntityKind; entity: FoundEntity }
+  | { kind: 'all' }
+  | { kind: 'page'; view: View };
+type Section = { key: string; title: string; rows: Row[] };
 
-/** Find a work and act on it without leaving the keyboard: Enter opens it, Ctrl/⌘ Enter opens its folder. */
+function reason(t: TFunction, why: Why | null) {
+  // The studio is on the line already.
+  if (!why || why.kind === 'studio') return '';
+  const name = why.by ? t('paletteAlso', { name: why.name, also: why.by }) : why.name;
+  const line = t('paletteWhy_' + why.kind, { name });
+  if (!why.characters?.length) return line;
+  return t('paletteAs', { voice: line, characters: why.characters.slice(0, 2).join(t('listSeparator')) });
+}
+function WorkRow({ work, why }: FoundWork) {
+  const { t } = useTranslation();
+  const { safe, titleMode } = usePreferences();
+  const title = titleFor(work, titleMode);
+  return (
+    <>
+      <Cover id={work.id} title={work.original_title || work.title} source={work.cover} hidden={safe} />
+      <span className="palette-text">
+        <strong lang={titleLang(title)}>{title}</strong>
+        <small>
+          {[reason(t, why), work.developer, work.released?.slice(0, 7)].filter(Boolean).join(' · ')}
+        </small>
+      </span>
+      <StatusLabel status={work.status} quiet />
+    </>
+  );
+}
+function EntityRow({ kind, entity }: { kind: EntityKind; entity: FoundEntity }) {
+  const { t } = useTranslation();
+  const { safe } = usePreferences();
+  const names = useNames();
+  const shown = { name: entity.name, original: entity.original || undefined };
+  const about =
+    kind === 'character'
+      ? [entity.title]
+      : [
+          ...(kind === 'person'
+            ? entity.roles.slice(0, 3).map(role => t('staff_' + role, { defaultValue: role }))
+            : []),
+          t('paletteFound', { count: entity.works }),
+        ];
+  return (
+    <>
+      {kind === 'company' ? (
+        <Building2 size={18} aria-hidden="true" />
+      ) : (
+        <Avatar name={names.name(shown)} image={entity.image || undefined} hidden={safe} />
+      )}
+      <span className="palette-text">
+        <strong lang={titleLang(names.name(shown))}>{names.name(shown)}</strong>
+        <small>
+          {[
+            entity.matched ? t('paletteAlias_' + kind, { name: entity.matched }) : names.altName(shown),
+            ...about,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </small>
+      </span>
+    </>
+  );
+}
+
+/** Find a work, or anyone behind it, without leaving the keyboard: Enter opens it, Ctrl/⌘ Enter its folder. */
 function Palette({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { canWrite, reportError } = useCatalog(),
-    { openWork, openLibrary, go } = useNavigation(),
-    { safe, titleMode } = usePreferences();
+    { openWork, openLibrary, openProfile, go } = useNavigation(),
+    { titleMode } = usePreferences();
   const files = useOpenFiles();
-  const dialog = useRef<HTMLDialogElement>(null),
-    list = useRef<HTMLUListElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState(''),
-    [found, setFound] = useState<{ query: string; works: Work[]; count: number } | null>(null),
     [active, setActive] = useState(0);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   const words = query.trim();
+  const { found, error, retry } = usePaletteSearch(words, titleMode, i18n.language);
+  useEffect(() => setActive(0), [found?.query]);
   useEffect(() => {
-    const controller = new AbortController();
-    const request = {
-      filters: emptyFilters,
-      query: words,
-      status: 'all',
-      sort: words ? 'title' : 'added',
-      titleMode,
-      locale: i18n.language,
-    };
-    const timer = setTimeout(
-      () => {
-        readApi<CollectionPage>(
-          '/collection?' + new URLSearchParams({ limit: '7', query: JSON.stringify(request) }),
-          controller.signal,
-        )
-          .then(page => {
-            setFound({ query: words, works: page.items, count: page.filtered });
-            setActive(0);
-          })
-          .catch(error => {
-            if (!controller.signal.aborted) reportError(error);
-          });
-      },
-      words ? 60 : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [words, titleMode, i18n.language, reportError]);
+    // Everything else is said right here; signing in again is the app's to handle.
+    if (error instanceof AuthenticationError) reportError(error);
+  }, [error, reportError]);
 
-  const rows = useMemo<Row[]>(() => {
+  const sections = useMemo<Section[]>(() => {
+    const out = (found?.groups || []).map<Section>(group => {
+      if (group.kind === 'work') {
+        const rows: Row[] = group.items.map(item => ({ kind: 'work', ...item }));
+        if (found?.query && group.total > rows.length) rows.push({ kind: 'all' });
+        const title = found?.query ? t('paletteFound', { count: group.total }) : t('homeRecent');
+        return { key: 'work', title, rows };
+      }
+      const { kind, items, total } = group;
+      const title = t('palette_' + kind) + (total > items.length ? ' · ' + total.toLocaleString() : '');
+      return { key: kind, title, rows: items.map(entity => ({ kind, entity })) };
+    });
+    const typed = words.toLowerCase();
     const pages = PAGES.filter(
       view =>
         (canWrite || !['organize', 'quarantine'].includes(view)) &&
-        words &&
-        (t(view).toLowerCase().includes(words.toLowerCase()) || view.startsWith(words.toLowerCase())),
+        typed &&
+        (t(view).toLowerCase().includes(typed) || view.startsWith(typed)),
     );
-    return [
-      ...(found?.works || []).map(work => ({ kind: 'work', work }) as const),
-      ...(words && found && found.count > found.works.length
-        ? [{ kind: 'all', count: found.count } as const]
-        : []),
-      ...pages.map(view => ({ kind: 'page', view }) as const),
-    ];
+    if (pages.length)
+      out.push({
+        key: 'page',
+        title: t('palettePages'),
+        rows: pages.map(view => ({ kind: 'page', view })),
+      });
+    return out;
   }, [found, words, canWrite, t]);
+  const rows = sections.flatMap(section => section.rows);
 
   const run = (row: Row | undefined, folder: boolean) => {
     if (!row) return;
@@ -130,8 +192,13 @@ function Palette({ onClose }: { onClose: () => void }) {
     }
     onClose();
     if (row.kind === 'work') openWork(row.work);
-    else if (row.kind === 'all') openLibrary('all', undefined, words);
-    else go(row.view);
+    else if (row.kind === 'all') openLibrary('all', undefined, found?.query);
+    else if (row.kind === 'page') go(row.view);
+    else {
+      const { id, name, original, image } = row.entity;
+      const entity = { id, name, original: original || undefined, image: image || undefined };
+      openProfile({ kind: row.kind, entity });
+    }
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
@@ -140,12 +207,14 @@ function Palette({ onClose }: { onClose: () => void }) {
       event.preventDefault();
       const next = (active + step + rows.length) % rows.length;
       setActive(next);
-      list.current?.children[next]?.scrollIntoView({ block: 'nearest' });
-    } else if (event.key === 'Enter') {
+      document.getElementById('palette-' + next)?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'BUTTON') {
       event.preventDefault();
       run(rows[active], event.metaKey || event.ctrlKey);
     }
   };
+  let index = -1;
+  const nothing = !!words && found?.query === words && !rows.length && !error;
   return (
     <dialog
       ref={dialog}
@@ -167,60 +236,73 @@ function Palette({ onClose }: { onClose: () => void }) {
             aria-expanded="true"
             aria-controls="palette-results"
             aria-activedescendant={rows.length ? 'palette-' + active : undefined}
-            placeholder={t('search')}
+            placeholder={t('palettePlaceholder')}
             maxLength={200}
             autoComplete="off"
             value={query}
             onChange={event => setQuery(event.target.value)}
           />
         </label>
-        <p className="palette-heading">
-          {words ? t('paletteFound', { count: found?.count ?? 0 }) : t('homeRecent')}
-        </p>
-        <ul ref={list} id="palette-results" role="listbox" aria-label={t('paletteResults')}>
-          {rows.map((row, index) => (
-            <li
-              key={row.kind === 'work' ? row.work.id : row.kind === 'page' ? row.view : 'all'}
-              id={'palette-' + index}
-              role="option"
-              aria-selected={index === active}
-              onPointerMove={() => setActive(index)}
-              onClick={event => run(row, event.metaKey || event.ctrlKey)}
-            >
-              {row.kind === 'work' ? (
-                <>
-                  <Cover
-                    id={row.work.id}
-                    title={row.work.original_title || row.work.title}
-                    source={row.work.cover}
-                    hidden={safe}
-                  />
-                  <span className="palette-text">
-                    <strong lang={titleLang(titleFor(row.work, titleMode))}>
-                      {titleFor(row.work, titleMode)}
-                    </strong>
-                    <small>
-                      {[row.work.developer, row.work.released?.slice(0, 7)].filter(Boolean).join(' · ')}
-                    </small>
-                  </span>
-                  <StatusLabel status={row.work.status} quiet />
-                </>
-              ) : row.kind === 'all' ? (
-                <>
-                  <LibraryBig size={18} aria-hidden="true" />
-                  <span className="palette-text">{t('paletteShowAll', { count: row.count })}</span>
-                </>
-              ) : (
-                <>
-                  <CornerDownLeft size={18} aria-hidden="true" />
-                  <span className="palette-text">{t('paletteGo', { page: t(row.view) })}</span>
-                </>
-              )}
-            </li>
+        {!!error && (
+          <p className="palette-notice" role="alert">
+            {error instanceof ApiRequestError ? error.message : t('paletteFailed')}
+            <Button onClick={retry}>{t('retry')}</Button>
+          </p>
+        )}
+        {found?.guess && <p className="palette-notice">{t('paletteGuess', { query: found.query })}</p>}
+        <div id="palette-results" className="palette-list" role="listbox" aria-label={t('paletteResults')}>
+          {sections.map(section => (
+            <div key={section.key} role="group" aria-labelledby={'palette-in-' + section.key}>
+              <p id={'palette-in-' + section.key} className="palette-heading">
+                {section.title}
+              </p>
+              <ul role="presentation">
+                {section.rows.map(row => {
+                  index++;
+                  const at = index;
+                  return (
+                    <li
+                      key={
+                        row.kind === 'work'
+                          ? row.work.id
+                          : row.kind === 'all'
+                            ? 'all'
+                            : row.kind === 'page'
+                              ? row.view
+                              : row.entity.id
+                      }
+                      id={'palette-' + at}
+                      role="option"
+                      aria-selected={at === active}
+                      onPointerMove={() => setActive(at)}
+                      onClick={event => run(row, event.metaKey || event.ctrlKey)}
+                    >
+                      {row.kind === 'work' ? (
+                        <WorkRow work={row.work} why={row.why} />
+                      ) : row.kind === 'all' ? (
+                        <>
+                          <LibraryBig size={18} aria-hidden="true" />
+                          <span className="palette-text">{t('paletteShowAll')}</span>
+                        </>
+                      ) : row.kind === 'page' ? (
+                        <>
+                          <CornerDownLeft size={18} aria-hidden="true" />
+                          <span className="palette-text">{t('paletteGo', { page: t(row.view) })}</span>
+                        </>
+                      ) : (
+                        <EntityRow kind={row.kind} entity={row.entity} />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ))}
-        </ul>
-        {words && found?.query === words && !rows.length && (
-          <p className="palette-empty">{t('paletteNone', { query: words })}</p>
+        </div>
+        {nothing && (
+          <p className="palette-empty" role="status">
+            {t(found.pending ? 'palettePending' : 'paletteNone', { query: words })}
+          </p>
         )}
         <footer>
           <span>

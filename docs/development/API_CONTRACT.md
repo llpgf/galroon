@@ -1,3 +1,9 @@
+## Search everywhere (2026-12-26)
+
+`GET /api/search?q=` (any authenticated role, `WebAccess::Unchanged`, at most 200 UTF-16 units) returns `{groups, guess, pending}`. `groups` holds up to four `{kind, total, items}`, most likely meant first and without empty ones. `work` items are `{work, why}`: `work` as in `/works/{id}`, `why` null when the title matched, else `{kind, name, by?, characters?}` with kind `alias|translation|studio|tag|voice|staff|character|company`; `by` is the name that was looked for when the work credits another one of the same person. `person`, `character` and `company` items are `{id, name, original, image, matched, roles, works, title}`; `matched` is the alias that fit, null when a shown name did. `guess` says that nothing fits and these are only alike. `pending` says that names are still being read after a start; ask again shortly. An empty query returns no groups. It reads local data only.
+
+`GET /collection` and `POST /collection/selection` include the works the same search finds. A client that meets a Core without this route (404) falls back to `/collection`.
+
 ## Release update notices (2026-10-12)
 
 All three endpoints return `{current, install_kind, enabled, checking, last_checked, last_error, update_available, latest}`. `current` is the Core version; `install_kind` is `docker`, `desktop` (Windows) or `standalone`. `last_checked` is nullable Unix seconds for the last completed attempt, including failures; `last_error` is nullable text. `checking` indicates an in-flight check. `latest` is null unless a newer full release is available; otherwise it is `{version, name, url, notes, published_at}`, with nullable ISO timestamp `published_at`. Notes are plain text, capped at 20,000 characters; the URL is restricted to the project's GitHub releases pages.
@@ -187,6 +193,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/lookup` | 原樣 | 無實體路徑欄位 |
 | `/api/works/{id}/assets` | 投影 | resources 移除 root_path |
 | `/api/collection` | 原樣 | 無實體路徑欄位 |
+| `/api/search` | 原樣 | 無實體路徑欄位 |
 | `/api/issues` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/diagnostics` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/vns/{id}/relationship-decisions` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
