@@ -26,6 +26,7 @@ import { StatusLabel } from '../ui/Status';
 import { useCatalog } from './catalog';
 import { useNavigation } from './navigation';
 import {
+  onlineCounts,
   onlineSections,
   refused,
   useOnlineSearch,
@@ -171,8 +172,8 @@ function EntityRow({ kind, entity }: { kind: EntityKind; entity: FoundEntity }) 
   );
 }
 
-/** Who has a result, whether it is in the collection already, and whether it opens somewhere else. */
-function Sources({ sources, owned, away }: { sources: Site[]; owned?: boolean; away: boolean }) {
+/** Whether a result is in the collection already, its page on each site that has it, and whether it opens there. */
+function Sources({ pages, owned, away }: { pages: Shared<object>['pages']; owned?: boolean; away: boolean }) {
   const { t } = useTranslation();
   return (
     <span className="palette-source">
@@ -182,18 +183,30 @@ function Sources({ sources, owned, away }: { sources: Site[]; owned?: boolean; a
           {t('tileOwned')}
         </span>
       )}
-      {sources.map(site => (
-        <span key={site} title={SITE_NAMES[site]}>
-          <SiteIcon site={site} />
-          <span className="visually-hidden">{SITE_NAMES[site]}</span>
-        </span>
-      ))}
       {away && (
         <span title={t('paletteOnlineAway')}>
           <ExternalLink size={13} aria-hidden="true" />
           <span className="visually-hidden">{t('paletteOnlineAway')}</span>
         </span>
       )}
+      <span className="palette-sites">
+        {SITES.filter(site => pages[site]).map(site => (
+          // For the pointer only: a row is one stop for the keyboard, and what it opens has these links too.
+          <a
+            key={site}
+            href={pages[site]}
+            target="_blank"
+            rel="noreferrer"
+            tabIndex={-1}
+            title={t('paletteOnlineOpen', { site: SITE_NAMES[site] })}
+            onMouseDown={event => event.preventDefault()}
+            onClick={event => event.stopPropagation()}
+          >
+            <SiteIcon site={site} size={16} />
+            <span className="visually-hidden">{SITE_NAMES[site]}</span>
+          </a>
+        ))}
+      </span>
     </span>
   );
 }
@@ -224,7 +237,7 @@ function OnlineWorkRow({ found }: { found: Shared<OnlineWork> }) {
             .join(' · ')}
         </small>
       </span>
-      <Sources sources={found.sources} owned={!!owned} away={!owned && !found.vndb_id} />
+      <Sources pages={found.pages} owned={!!owned} away={!owned && !found.vndb_id} />
     </>
   );
 }
@@ -252,7 +265,7 @@ function OnlineEntityRow({ kind, entity }: { kind: EntityKind; entity: Shared<On
             .join(' · ')}
         </small>
       </span>
-      <Sources sources={entity.sources} away={!entity.id} />
+      <Sources pages={entity.pages} away={!entity.id} />
     </>
   );
 }
@@ -260,8 +273,12 @@ const named = (t: TFunction, sites: Site[]) => sites.map(site => SITE_NAMES[site
 /** What the row that asks them says: the offer, and then how it went. */
 function onlineText(t: TFunction, words: string, sites: Site[], online: Online | null) {
   if (!online) return t('paletteOnline', { query: words, sites: named(t, sites) });
-  if (online.asking.length) return t('paletteOnlineAsking', { sites: named(t, online.asking) });
   const { answers, errors } = online;
+  const counts = onlineCounts(sites, answers).map(
+    ({ site, count, more }) => SITE_NAMES[site] + ' ' + count.toLocaleString() + (more ? '+' : ''),
+  );
+  if (online.asking.length)
+    return [...counts, t('paletteOnlineAsking', { sites: named(t, online.asking) })].join(' · ');
   if (!answers.length && errors.every(({ error }) => refused(error))) return t('paletteOnlineOld');
   const because = (site: Site, reason: string) =>
     t('paletteOnlineBecause', { site: SITE_NAMES[site], reason });
@@ -276,7 +293,7 @@ function onlineText(t: TFunction, words: string, sites: Site[], online: Online |
       ),
   ];
   const limited = answers.some(answer => answer.limited) && t('paletteOnlineLimited');
-  if (said.length) return [...said, limited].filter(Boolean).join(' · ');
+  if (said.length) return [...counts, ...said, limited].filter(Boolean).join(' · ');
   const found = answers.some(answer => answer.groups.length);
   const none = {
     query: words,
@@ -285,7 +302,10 @@ function onlineText(t: TFunction, words: string, sites: Site[], online: Online |
       answers.map(answer => answer.source),
     ),
   };
-  return [found ? t('paletteOnlineFound') : t('paletteOnlineNone', none), limited]
+  return [
+    found ? t('paletteOnlineFound', { counts: counts.join(' · ') }) : t('paletteOnlineNone', none),
+    limited,
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -317,7 +337,8 @@ function Palette({ onClose }: { onClose: () => void }) {
   const files = useOpenFiles();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState(''),
-    [active, setActive] = useState(0);
+    /** The row chosen, or none for the first, whichever that is. */
+    [chosen, setChosen] = useState<{ at: number; key: string } | null>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -328,7 +349,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const signedOut = [error, ...(online?.errors.map(failure => failure.error) || [])].find(
     failure => failure instanceof AuthenticationError,
   );
-  useEffect(() => setActive(0), [found?.query]);
+  useEffect(() => setChosen(null), [found?.query]);
   useEffect(() => {
     // Everything else is said right here; signing in again is the app's to handle.
     if (signedOut) reportError(signedOut);
@@ -366,22 +387,21 @@ function Palette({ onClose }: { onClose: () => void }) {
   // Below what is here, and the results below it, so that nothing moves while the sites are asked.
   if (words && !unfinished(words)) sections.push({ key: 'online', title: '', rows: [{ kind: 'online' }] });
   const beyond = useMemo(() => onlineSections(online?.answers || []), [online?.answers]);
-  for (const { source, first, kind, items } of beyond)
+  for (const { kind, items } of beyond)
     sections.push({
-      key: ['online', source, kind].join('-'),
-      title: [
-        t('paletteOnline_' + kind),
-        SITE_NAMES[source],
-        first && t('paletteOnlineFirst', { count: first }),
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      key: 'online-' + kind,
+      title: t('paletteOnline_' + kind),
       rows:
         kind === 'work'
           ? items.map(found => ({ kind: 'online-work', found }))
           : items.map(entity => ({ kind: 'online-entity', of: kind, entity })),
     });
   const rows = sections.flatMap(section => section.rows);
+  const keys = sections.flatMap(section => section.rows.map(row => section.key + ':' + keyOf(row)));
+  // What a later site adds can come in above the row chosen, which stays the one chosen.
+  const active =
+    chosen && keys[chosen.at] !== chosen.key ? Math.max(keys.indexOf(chosen.key), 0) : chosen?.at || 0;
+  const setActive = (at: number) => setChosen({ at, key: keys[at] });
   const answered = beyond.length > 0;
   useEffect(() => {
     // Whoever still waits at the row that asked gets to see what is below it.
@@ -389,6 +409,10 @@ function Palette({ onClose }: { onClose: () => void }) {
       document.getElementById('palette-' + here)?.scrollIntoView({ block: 'start' });
     // Only when the answer arrives.
   }, [answered]);
+  useEffect(() => {
+    if (active > here) document.getElementById('palette-' + active)?.scrollIntoView({ block: 'nearest' });
+    // Only when a site has added something, not for whoever scrolls on.
+  }, [beyond]);
 
   const askOnline = () => {
     setActive(here);
@@ -522,7 +546,7 @@ function Palette({ onClose }: { onClose: () => void }) {
                       id={'palette-' + at}
                       role="option"
                       aria-selected={at === active}
-                      onPointerMove={() => setActive(at)}
+                      onPointerMove={() => at !== active && setActive(at)}
                       onClick={event => run(row, event.metaKey || event.ctrlKey)}
                     >
                       {row.kind === 'work' ? (

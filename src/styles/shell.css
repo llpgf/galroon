@@ -446,6 +446,25 @@
   color: var(--muted);
   font-size: 12.5px;
 }
+.palette-source > span {
+  display: inline-flex;
+  align-items: center;
+}
+.palette-sites {
+  margin-right: -6px;
+}
+.palette-sites a {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 6px;
+  color: inherit;
+}
+.palette-sites a:hover {
+  background: var(--fill);
+  color: var(--text);
+}
 .palette-empty {
   margin: 0;
   padding: 18px 18px 8px;
