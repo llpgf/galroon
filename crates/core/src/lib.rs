@@ -98,6 +98,7 @@ pub mod smart_updates;
 mod source_issues;
 pub mod split_private;
 pub mod steam;
+pub mod steam_links;
 pub mod suggestions;
 mod timeline;
 pub mod translation;
@@ -425,6 +426,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/works/{id}/assets", get(work_catalog::assets))
         .route("/api/collection", get(collection_catalog::get))
         .route("/api/search", get(finder::get))
+        .route("/api/search/online", get(finder::online::get))
         .route("/api/collection/selection", post(collection_catalog::selection))
         .route("/api/issues", get(issues::list))
         .route("/api/issues/{id}", post(issues::edit))
@@ -496,6 +498,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/artwork/cache", get(artwork::stats).post(artwork::clear))
         .route("/api/artwork/offline", get(artwork_offline::status).post(artwork_offline::start))
         .route("/api/vns/{id}/exploration", get(exploration::reference_work))
+        .route("/api/vns/{id}/steam", get(steam_links::get))
         .route("/api/lists", get(lists::index))
         .route("/api/lists/{id}", get(lists::read).post(lists::edit))
         .route("/api/vns/{id}/related-tags", get(entity_tags::reference_reasons))

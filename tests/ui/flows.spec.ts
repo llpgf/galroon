@@ -101,6 +101,158 @@ test('says that a search did not arrive instead of finding nothing', async () =>
   await expect(page.locator('.palette-empty')).toContainText('遺');
 });
 
+test('looks elsewhere only when asked, below what the collection has', async () => {
+  await go('#/stats');
+  const asked: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/search/online' && url.searchParams.get('source') === 'vndb')
+      asked.push(url.searchParams.get('q')!);
+  });
+  const input = page.getByRole('combobox'),
+    offer = page.getByRole('option', { name: 'VNDB, Bangumi, Steam' });
+  await page.keyboard.press('Control+k');
+  // One key at a time, as people type.
+  await input.pressSequentially('クラウンメイデン', { delay: 60 });
+  await expect(page.locator('.palette-empty')).toContainText('クラウンメイデン');
+  await expect(offer).toHaveText(/Search VNDB, Bangumi, Steam for “クラウンメイデン”/);
+  await expect(offer).toHaveAttribute('aria-selected', 'true');
+  expect(asked).toEqual([]);
+
+  // Nothing here has that name, so Enter is enough.
+  await page.keyboard.press('Enter');
+  const works = page.getByRole('group', { name: /^Works online/ }).getByRole('option');
+  // Whoever answers first shows them, and the others only what is new.
+  const maidens = works.filter({ hasText: 'Seiya no Crown Maiden' });
+  await expect(offer).toHaveCount(0);
+  await expect(maidens).toHaveCount(2);
+  await expect(maidens.first()).not.toContainText('In collection');
+  // A second Enter does not open what has come up meanwhile, nor ask again.
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog.palette')).toBeVisible();
+  expect(asked).toEqual(['クラウンメイデン']);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await expect(page.locator('.reference-work h1')).toContainText('Crown Maiden');
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await expect(page.locator('.page-bar h1')).toHaveText('Statistics');
+
+  // With results here, Enter opens them and Shift Enter asks. What is here stays as it is.
+  await page.keyboard.press('Control+k');
+  await input.fill('硝子の街');
+  const here = page.getByRole('group', { name: '1 work' }).getByRole('option');
+  await expect(here).toHaveCount(1);
+  await page.keyboard.press('Shift+Enter');
+  await expect(works).toHaveCount(1);
+  await expect(works).toContainText('In collection');
+  await expect(here).toHaveCount(1);
+  await expect(page.getByRole('option').first()).toContainText('硝子の街のソナタ');
+  // Other words, and what was found for the old ones is gone.
+  await input.fill('佐藤 詩乃');
+  await expect(works).toHaveCount(0);
+  await page.keyboard.press('Shift+Enter');
+  const people = page.getByRole('group', { name: 'Voices and staff online · VNDB' }).getByRole('option');
+  await expect(people).toHaveCount(1);
+  await expect(people).toContainText('Also known as 佐藤 詩乃');
+  expect(asked).toEqual(['クラウンメイデン', '硝子の街', '佐藤 詩乃']);
+  await people.click();
+  await expect(page.locator('dialog.palette')).toHaveCount(0);
+  await expect(page.locator('.page:visible h1')).toBeVisible();
+});
+
+test('says why VNDB did not answer and asks again', async () => {
+  await go('#/stats');
+  await page.route('**/api/search/online?**', route =>
+    route.fulfill({
+      status: 502,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'VNDB returned 429 Too Many Requests. Try again later.',
+        code: 'vndb_refused',
+        params: { status: '429 Too Many Requests' },
+      }),
+    }),
+  );
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Clover');
+  await expect(page.getByRole('option').first()).toContainText('Clover Garden');
+  const shown = await page.getByRole('option').count();
+  await page.keyboard.press('Shift+Enter');
+  const offer = page.getByRole('option').last();
+  await expect(offer).toContainText('VNDB returned 429');
+  // The search of the collection is none the worse for it.
+  await expect(page.getByRole('option')).toHaveCount(shown);
+  await expect(page.locator('.palette [role="alert"]')).toHaveCount(0);
+  await expect(page.locator('.notice-danger')).toHaveCount(0);
+  await page.unroute('**/api/search/online?**');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('group', { name: 'Studios online · VNDB' }).getByRole('option')).toHaveCount(1);
+});
+
+test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB has', async () => {
+  await go('#/stats');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('圣夜');
+  await expect(page.locator('.palette-empty')).toBeVisible();
+  await page.keyboard.press('Shift+Enter');
+  const from = (site: string) =>
+    page.getByRole('group', { name: 'Works online · ' + site }).getByRole('option');
+  await expect(from('Bangumi')).toHaveCount(2);
+  await expect(from('Steam')).toHaveCount(2);
+  await expect(page.getByRole('option').first()).toContainText('without an account');
+  await expect(from('Bangumi').first()).toContainText('Seiya no Crown Maiden');
+  await expect(from('Bangumi').first()).toContainText('圣夜的王冠少女');
+
+  // What VNDB does not have opens where it was found, and the search stays.
+  const alone = from('Bangumi').nth(1);
+  await expect(alone).toContainText('Opens in the browser');
+  await page.context().route(/bgm\.tv/, route => route.fulfill({ body: 'elsewhere' }));
+  const opened = page.context().waitForEvent('page');
+  await alone.click();
+  const elsewhere = await opened;
+  await elsewhere.waitForURL('https://bgm.tv/subject/7003');
+  await elsewhere.close();
+  await expect(page.locator('dialog.palette')).toBeVisible();
+
+  // Its page here leads on to the others.
+  await from('Bangumi').first().click();
+  const links = page.locator('.reference-work .work-facts a');
+  await expect(links).toHaveText([/VNDB/, /Bangumi/]);
+  await expect(links.nth(1)).toHaveAttribute('href', 'https://bgm.tv/subject/7001');
+  await page.getByRole('button', { name: 'Back' }).first().click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('圣夜');
+  await page.keyboard.press('Shift+Enter');
+  await from('Steam').first().click();
+  await expect(links).toHaveText([/VNDB/, /Steam/]);
+  await expect(links.nth(1)).toHaveAttribute('href', 'https://store.steampowered.com/app/910021/');
+});
+
+test('links a work of the collection to its pages elsewhere', async () => {
+  // Paired in the background, soon after Core has started.
+  await expect
+    .poll(async () => (await byTitle('夏空のアステリズム')).steam_id, { timeout: 40_000 })
+    .toBe(910001);
+  const { id } = await byTitle('夏空のアステリズム');
+  // Known only with an account, which the demo has not.
+  await page.route(`**/api/works/${id}`, async route =>
+    route.fulfill({ json: { ...(await stage.core.api<Work>('/works/' + id)), bangumi_page: 7000 } }),
+  );
+  await go('#/library/work/' + id);
+  const links = page.locator('.work-facts a');
+  await expect(links).toHaveText([/VNDB/, /Bangumi/, /Steam/]);
+  expect(await links.evaluateAll(all => all.map(link => (link as HTMLAnchorElement).href))).toEqual([
+    'https://vndb.org/v900001',
+    'https://bgm.tv/subject/7000',
+    'https://store.steampowered.com/app/910001/',
+  ]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(() => links.evaluateAll(all => new Set(all.map(link => link.getBoundingClientRect().top)).size))
+    .toBeLessThan(3);
+});
+
 test('opens a link to a work directly, also after a reload', async () => {
   const work = await byTitle('夏空のアステリズム');
   await go(`#/library/work/${work.id}`);

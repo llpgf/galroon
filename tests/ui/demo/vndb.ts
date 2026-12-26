@@ -120,6 +120,26 @@ const persons = [
   infobox: [],
   images: { medium: image },
 }));
+/** The Steam page of some works, and what the store calls a game that is no visual novel. */
+const steam: Record<string, number> = {
+  [works.find(w => w.title === '夏空のアステリズム')!.id]: 910001,
+  v800021: 910021,
+};
+const store = [
+  { id: 910021, name: '圣夜的王冠少女' },
+  { id: 910099, name: '圣夜 Golf' },
+];
+/** What Bangumi has: two that VNDB has too, and one that only it knows. */
+const subjects = [
+  { id: 7001, name: '聖夜のクラウンメイデン', name_cn: '圣夜的王冠少女', date: '2026-12-25' },
+  {
+    id: 7002,
+    name: '硝子の街のソナタ',
+    name_cn: '玻璃之城奏鸣曲',
+    date: works.find(w => w.title === '硝子の街のソナタ')!.released,
+  },
+  { id: 7003, name: '聖夜の小さな同人誌', name_cn: '圣夜的小小同人志', date: '2015-08-14' },
+].map(subject => ({ ...subject, type: 4, images: {}, infobox: [], nsfw: false }));
 type Filter = [string, string, unknown] | ['and' | 'or', ...Filter[]];
 function match(filter: Filter, test: (field: string, value: unknown) => boolean): boolean {
   if (!Array.isArray(filter)) return true;
@@ -133,6 +153,10 @@ const folded = (s: string) =>
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\s！!？?～~。、,:：]/g, '');
+const called = (words: unknown, ...names: string[]) =>
+  names.some(name => folded(name).includes(folded(String(words))));
+/** Another name of the first voice. */
+const ALIAS = { aid: 1900, name: '佐藤 詩乃', latin: 'Satou Shino', ismain: false };
 
 function answer(endpoint: string, body: any): unknown[] {
   const filters = body.filters as Filter;
@@ -177,14 +201,23 @@ function answer(endpoint: string, body: any): unknown[] {
       .filter(w => !w.bare)
       .flatMap(w => charactersOf(w).map(c => ({ w, c })))
       .filter(({ w, c }) =>
-        match(filters, (field, value) =>
-          field === 'vn' ? w.id === idOf(value) : field === 'id' ? c.id === value : true,
-        ),
+        match(filters, (field, value) => {
+          if (field === 'vn') return w.id === idOf(value);
+          if (field === 'id') return c.id === value;
+          return field !== 'search' || called(value, c.name, c.original);
+        }),
       )
       .map(({ c }) => character(c.id)!);
   if (endpoint === 'staff')
     return staff
-      .filter(s => match(filters, (field, value) => field !== 'id' || s.id === value))
+      .filter(s =>
+        match(filters, (field, value) =>
+          field === 'id'
+            ? s.id === value
+            : field !== 'search' ||
+              called(value, s.name, s.original, ...(s.id === 's900' ? [ALIAS.name, ALIAS.latin] : [])),
+        ),
+      )
       .map(s => ({
         ...s,
         description: s.id === 's905' ? null : '虛構的製作人員。',
@@ -193,7 +226,7 @@ function answer(endpoint: string, body: any): unknown[] {
         aliases: [
           { aid: Number(s.id.slice(1)), name: s.original, latin: s.name, ismain: true },
           // The first voice works under another name as well.
-          ...(s.id === 's900' ? [{ aid: 1900, name: '佐藤 詩乃', latin: 'Satou Shino', ismain: false }] : []),
+          ...(s.id === 's900' ? [ALIAS] : []),
         ],
         extlinks:
           s.id === 's905'
@@ -205,7 +238,11 @@ function answer(endpoint: string, body: any): unknown[] {
       }));
   if (endpoint === 'producer')
     return [...new Set(works.map(w => w.studio))]
-      .filter(n => match(filters, (field, value) => field !== 'id' || studioId(n) === value))
+      .filter(n =>
+        match(filters, (field, value) =>
+          field === 'id' ? studioId(n) === value : field !== 'search' || called(value, n),
+        ),
+      )
       .map(n => ({
         ...developer(n),
         description: '虛構的品牌。',
@@ -214,6 +251,36 @@ function answer(endpoint: string, body: any): unknown[] {
         type: 'co',
         extlinks: [],
       }));
+  if (endpoint === 'release' && JSON.stringify(filters).includes('"steam"')) {
+    const all = [...works.map(w => ({ ...w, title: w.latin, alttitle: w.title })), ...unowned];
+    return all
+      .filter(w => steam[w.id])
+      .filter(w =>
+        match(filters, (field, value) =>
+          field === 'vn'
+            ? w.id === idOf(value)
+            : value === 'steam' || (value as unknown[])[1] === steam[w.id],
+        ),
+      )
+      .map(({ id, title, alttitle, released, studio }) => ({
+        id: 'r' + steam[id],
+        official: true,
+        patch: false,
+        released,
+        extlinks: [{ name: 'steam', id: String(steam[id]) }],
+        vns: [
+          {
+            id,
+            rtype: 'complete',
+            title,
+            alttitle,
+            released,
+            image: image(coverUrl(id)),
+            developers: [developer(studio)],
+          },
+        ],
+      }));
+  }
   if (endpoint === 'release') {
     let from = '';
     match(filters, (field, value) => {
@@ -258,6 +325,19 @@ export class DemoVndb {
         return void res
           .writeHead(200, { 'Content-Type': 'application/json' })
           .end(JSON.stringify({ data: persons }));
+      if (req.url!.startsWith('/v0/search/')) {
+        const data = req.url!.startsWith('/v0/search/subjects')
+          ? subjects.filter(s => called(body.keyword, s.name, s.name_cn))
+          : [];
+        return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ data }));
+      }
+      if (req.url!.startsWith('/api/storesearch/')) {
+        const asked = new URL(req.url!, this.at).searchParams;
+        const items = asked.get('cc') === 'US' ? store.filter(g => called(asked.get('term'), g.name)) : [];
+        return void res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ items: items.map(g => ({ type: 'app', ...g })) }));
+      }
       const all = answer(req.url!.split('/').pop()!, body);
       const size = body.results || 10,
         from = ((body.page || 1) - 1) * size;
@@ -274,8 +354,8 @@ export class DemoVndb {
   get url() {
     return this.at + '/kana';
   }
-  /** Where Bangumi is stood in for, which knows one of the voices. */
-  get bangumi() {
+  /** Where Bangumi and Steam's store are stood in for. */
+  get others() {
     return this.at;
   }
   async stop() {

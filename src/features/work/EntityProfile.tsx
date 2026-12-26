@@ -9,6 +9,7 @@ import { Notice, Skeleton } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { Segmented } from '../../ui/Segmented';
 import { useNames } from '../../ui/display';
+import { SiteIcon } from '../../ui/SiteLink';
 import { FavouriteToggle } from '../favourites/FavouriteToggle';
 import { titleFor } from '../library/library';
 import { Description } from './Description';
@@ -372,11 +373,14 @@ export function EntityProfile({
           t('profileLinks'),
           <span key="links" className="profile-links">
             {[
-              { label: 'VNDB', url: `https://vndb.org/${entity.id}` },
-              ...(portrait?.source ? [{ label: 'Bangumi', url: portrait.source }] : []),
-              ...links,
+              { label: 'VNDB', url: `https://vndb.org/${entity.id}`, site: 'vndb' as const },
+              ...(portrait?.source
+                ? [{ label: 'Bangumi', url: portrait.source, site: 'bangumi' as const }]
+                : []),
+              ...links.map(link => ({ ...link, site: undefined })),
             ].map(link => (
               <a key={link.url} href={safeExternalUrl(link.url)!} target="_blank" rel="noreferrer">
+                {link.site && <SiteIcon site={link.site} />}
                 {link.label} <ExternalLink size={12} aria-hidden="true" />
               </a>
             ))}

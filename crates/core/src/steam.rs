@@ -86,6 +86,10 @@ fn text(v: &Value, limit: usize) -> Option<String> {
 
 /// Store search for `term` (Japanese store names first). Apps only.
 pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
+    search_in(base, term, "japanese", "JP").await
+}
+/// The same with the titles of one language, among what is sold in one country.
+pub async fn search_in(base: &str, term: &str, language: &str, country: &str) -> Result<Vec<Hit>, String> {
     let term = term.trim();
     if term.is_empty() || term.len() > 256 {
         return Ok(vec![]);
@@ -93,7 +97,7 @@ pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
     let base = validate_base_url(base)?;
     let mut url = reqwest::Url::parse(&format!("{base}/api/storesearch/"))
         .map_err(|_| "Invalid Steam API URL".to_string())?;
-    url.query_pairs_mut().append_pair("term", term).append_pair("l", "japanese").append_pair("cc", "JP");
+    url.query_pairs_mut().append_pair("term", term).append_pair("l", language).append_pair("cc", country);
     Ok(parse_hits(&get_json(url).await?))
 }
 fn parse_hits(v: &Value) -> Vec<Hit> {
@@ -185,6 +189,11 @@ pub fn parse_date(raw: &str) -> Option<String> {
         return out(&c[3], month(&c[1])?, c[2].parse().ok());
     }
     None
+}
+
+/// The wide picture of the store page, which most games have at this address.
+pub fn header(id: u64) -> String {
+    format!("{CDN}/{id}/header.jpg")
 }
 
 /// The tall library cover when the CDN has one, else `None` (the caller keeps the header image).

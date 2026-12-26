@@ -61,6 +61,7 @@ async fn known(a: &App, url: &str) -> Result<bool, ApiError> {
     .map_err(|e| ApiError(e.to_string()))?
     .map_err(ApiError)?;
     Ok(stored
+        || a.finder.shows(url)
         || crate::artwork_library::contains(&a.state_dir, url)?
         || crate::release_calendar::references(&a.state_dir, url).map_err(ApiError)?
         || crate::matching::known_artwork(url).await)

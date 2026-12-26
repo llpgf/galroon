@@ -55,9 +55,9 @@ export async function setStage(browser: Browser, name: string): Promise<Stage> {
   const vndb = await new DemoVndb().start();
   const core = await DemoCore.start(state, {
     GALROON_VNDB_API: vndb.url,
-    GALROON_BANGUMI_API: vndb.bangumi,
+    GALROON_BANGUMI_API: vndb.others,
     GALROON_DLSITE_API: 'http://127.0.0.1:9',
-    GALROON_STEAM_API: 'http://127.0.0.1:9',
+    GALROON_STEAM_API: vndb.others,
   });
   return {
     core,
