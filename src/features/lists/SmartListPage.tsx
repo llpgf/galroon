@@ -188,6 +188,7 @@ export function SmartListPage({
         {...(summary?.cover
           ? faceOf(summary, works)
           : { works: rows.flatMap(row => row.work || []).slice(0, 4) })}
+        waiting={!known}
         progress={result.computed && complete && known ? progressOf(rows, result.total || 0) : null}
         safe={safe}
         facts={

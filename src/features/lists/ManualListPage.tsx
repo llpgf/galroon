@@ -373,6 +373,7 @@ export function ManualListPage({
         {...(summary?.cover
           ? faceOf(summary, works)
           : { works: rows.flatMap(row => row.work || []).slice(0, 4) })}
+        waiting={!known}
         progress={complete && known ? progressOf(rows, list.total) : null}
         safe={safe}
         actions={

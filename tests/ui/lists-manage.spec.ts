@@ -120,6 +120,26 @@ test('removes several works at once, chosen with the mouse and Shift', async () 
   expect(await titles(id)).toEqual(before.filter((_, index) => index !== 1 && index !== 3));
 });
 
+test('keeps the works in place while the covers above them are still coming', async () => {
+  const id = await makeList('Slow covers', 4);
+  let release = () => {};
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/works/lookup*', async route => {
+    await held;
+    await route.fallback();
+  });
+  await go(`#/lists/${id}`);
+  await rows().nth(3).waitFor();
+  const top = async () => (await rows().first().boundingBox())!.y;
+  const before = await top();
+  await expect(page.locator('.list-head img.cover-art')).toHaveCount(0);
+  release();
+  await expect(page.locator('.list-head .list-mosaic .cover-frame').first()).toBeVisible();
+  expect(Math.abs((await top()) - before)).toBeLessThan(1);
+});
+
 test('chooses with the keyboard alone and gives the focus back', async () => {
   const id = await makeList('Keys', 3);
   await go(`#/lists/${id}`);
