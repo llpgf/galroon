@@ -1000,6 +1000,7 @@ messages! {
             VNDB_PREVIEW_CHANGED = "VNDB preview changed. Preview again.",
             VNDB_STATE_CHANGED = "VNDB or local state changed. Preview again.",
             VNDB_PAGES_CHANGED = "VNDB list changed during pagination",
+            FAVOURITES_CHANGED = "The favourites to sync changed. Look through them again.",
         }
         "sync_other_account" {
             BANGUMI_OTHER_ACCOUNT = "Disconnect the current Bangumi account before switching accounts",
@@ -1007,9 +1008,13 @@ messages! {
         }
         "sync_review_first" {
             BANGUMI_REVIEW_FIRST = "Review the first sync before enabling automatic sync",
+            FAVOURITES_NOT_READY = "Bangumi favourites are still being compared. Review them when that is done.",
         }
         "sync_restore_first" {
             SYNC_RESTORE_FIRST = "Restore this hidden card before syncing",
+        }
+        "favourite_pair_taken" {
+            FAVOURITE_PAIR_TAKEN = "This Bangumi entry already belongs to {name}",
         }
         "sync_card_exists" {
             BANGUMI_CARD_EXISTS = "This Bangumi subject already has a card. Use Group works to attach the local resources to that card.",
@@ -1065,6 +1070,9 @@ messages! {
             BANGUMI_LINK_NEEDED = "Enter a Bangumi subject URL or numeric ID",
             BANGUMI_LINK_INVALID = "Enter a Bangumi subject URL",
             BANGUMI_ID_INVALID = "Invalid Bangumi subject ID",
+        }
+        "favourite_pair_invalid" {
+            FAVOURITE_PAIR_INVALID = "A VNDB character goes with a Bangumi character page, and a person or company with a person page",
         }
         "vndb_link_invalid" {
             VNDB_LINK_NEEDED = "Enter a VNDB URL or v ID",

@@ -8,7 +8,8 @@ import { editWork } from '../../core/editWork';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Feedback';
 import type { DiscoveryQuery } from './discovery';
-import { EditionsPanel } from './EditionsPanel';
+import { FactPanel } from './Detail';
+import { EditionsPanel, languageNames } from './EditionsPanel';
 import { FolderMapping } from './FolderMapping';
 import { LocalCopyPanel } from './LocalCopyPanel';
 import { transferRunning } from './localCopy';
@@ -18,7 +19,7 @@ import { QuickFiles } from './QuickFiles';
 import { RefreshConflicts, type Conflict } from './RefreshConflicts';
 import { SyncSection } from './SyncRows';
 import { transferPercent, useLocalTransfer } from './useLocalTransfer';
-import { useWorkAssets } from './useWorkAssets';
+import { useWorkAssets, type WorkEditionSummary } from './useWorkAssets';
 import { VndbPairing } from './VndbPairing';
 import { WorkActions } from './WorkActions';
 import { WorkExperience } from './WorkExperience';
@@ -42,13 +43,19 @@ export function WorkPage({
   /** Shows a change at once; the reload that follows confirms or corrects it. */
   onPatched: (work: Work) => void;
 }) {
-  const { t } = useTranslation(),
+  const { t, i18n } = useTranslation(),
     toast = useToast();
   const { act: change, busy, canWrite, refresh: refreshCatalog, roots, reportError } = useCatalog(),
     { open, previewMove } = useDialogs(),
     { safe, titleMode } = usePreferences();
   const assets = useWorkAssets(work);
   const files = (assets.data?.resources || []).filter(r => r.bindings.some(b => b.work_id === work.id));
+  /** What the editions here have between them, each named once. */
+  const allOf = (values: (edition: WorkEditionSummary) => string[] | undefined) => [
+    ...new Set(
+      (assets.data?.editions || []).filter(e => e.work_id === work.id).flatMap(e => values(e) || []),
+    ),
+  ];
   const refresh = async () => {
     await Promise.all([refreshCatalog(), onReload()]);
   };
@@ -134,7 +141,6 @@ export function WorkPage({
       extraAnchors={[
         { id: 'work-files', label: t('editionsFiles') },
         ...(canWrite || work.notes ? [{ id: 'work-notes', label: t('notes') }] : []),
-        ...(canWrite ? [{ id: 'work-sync', label: t('syncTitle') }] : []),
       ]}
       identify={
         canWrite &&
@@ -174,7 +180,7 @@ export function WorkPage({
           {conflicts && <RefreshConflicts items={conflicts.items} busy={busy} onResolve={resolve} />}
         </>
       }
-      aside={
+      files={
         <QuickFiles
           key={mapVersion}
           work={work}
@@ -185,6 +191,25 @@ export function WorkPage({
           copyState={copyState}
           onAll={showFiles}
         />
+      }
+      facts={
+        <>
+          <FactPanel
+            title={t('detailsTitle')}
+            facts={[
+              [t('knownNames'), work.aliases?.filter(Boolean).join('、')],
+              [
+                t('editionLanguages'),
+                languageNames(
+                  allOf(e => e.languages),
+                  i18n.language,
+                ),
+              ],
+              [t('editionPlatforms'), allOf(e => e.platforms).join('、')],
+            ]}
+          />
+          {canWrite && <SyncSection work={work} onChanged={refresh} onHidden={onBack} />}
+        </>
       }
       actions={({ spoilers, toggleSpoilers }) => (
         <WorkActions
@@ -215,7 +240,6 @@ export function WorkPage({
         onOrganize={previewMove}
       />
       <NotesSection key={'notes:' + work.id} work={work} canWrite={canWrite} busy={busy} act={act} />
-      {canWrite && <SyncSection work={work} onChanged={refresh} onHidden={onBack} />}
       {copying && (
         <LocalCopyPanel
           work={work}

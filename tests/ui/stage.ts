@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Browser, Page } from '@playwright/test';
 import { coverSvg, portraitSvg } from './demo/art.ts';
-import { calendarTitles, charactersOf, works } from './demo/catalog.ts';
+import { calendarTitles, charactersOf, VOICE_WITH_PHOTO, works } from './demo/catalog.ts';
 import { DemoCore } from './demo/core.ts';
 import { seed } from './demo/seed.ts';
 import { DemoVndb } from './demo/vndb.ts';
@@ -55,6 +55,7 @@ export async function setStage(browser: Browser, name: string): Promise<Stage> {
   const vndb = await new DemoVndb().start();
   const core = await DemoCore.start(state, {
     GALROON_VNDB_API: vndb.url,
+    GALROON_BANGUMI_API: vndb.bangumi,
     GALROON_DLSITE_API: 'http://127.0.0.1:9',
     GALROON_STEAM_API: 'http://127.0.0.1:9',
   });
@@ -65,6 +66,16 @@ export async function setStage(browser: Browser, name: string): Promise<Stage> {
       await vndb.stop();
     },
   };
+}
+
+/** Marks a few characters, voices, staff and studios of the demo collection. Repeating it changes nothing. */
+export const FAVOURITES = {
+  characters: [0, 1, 4, 6, 9, 12].map(i => charactersOf(works[i])[0].id),
+  people: ['s902', 's903', VOICE_WITH_PHOTO, 's951'],
+  companies: ['p500', 'p502'],
+};
+export async function favour(core: DemoCore, ids = Object.values(FAVOURITES).flat()) {
+  for (const id of ids) await core.api(`/favourites/${id}`, { favourite: true });
 }
 
 /** Points a page at the stage as the desktop app would, with covers served from the painted ones. */
@@ -85,8 +96,11 @@ export async function connect(page: Page, core: DemoCore, language: string) {
   await page.route(`${ORIGIN}/api/**`, async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/artwork') {
-      const [, kind, id] =
-        /t\.vndb\.org\/(cv|ch)\/\d+\/(\d+)\.jpg/.exec(url.searchParams.get('url') || '') || [];
+      const wanted = url.searchParams.get('url') || '';
+      // The photograph of a voice is one of the painted portraits.
+      const [, kind, id] = wanted.startsWith('https://lain.bgm.tv/')
+        ? ['', 'ch', '23']
+        : /t\.vndb\.org\/(cv|ch)\/\d+\/(\d+)\.jpg/.exec(wanted) || [];
       const file = join(
         ART,
         Number(id) >= 800000 && Number(id) < 900000 ? `calendar${Number(id) % 100}.jpg` : `${kind}${id}.jpg`,

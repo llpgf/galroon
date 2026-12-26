@@ -38,44 +38,6 @@
 .section-more {
   margin-top: 14px;
 }
-.explore-art {
-  overflow: hidden;
-  border-radius: 12px;
-  background: var(--surface-2);
-  display: grid;
-  place-items: center;
-  min-width: 0;
-}
-.explore-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.explore-art > span {
-  color: var(--muted);
-  display: grid;
-  place-items: center;
-  min-height: 100px;
-  opacity: 0.5;
-}
-.person-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--surface-3);
-  color: var(--text-2);
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  flex: 0 0 auto;
-  overflow: hidden;
-}
-.person-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 .entity-tags .pill {
   gap: 6px;
   font-size: 13px;
@@ -134,6 +96,9 @@
 
 :where(
   .cast button,
+  :is(.cast-large, .cast-small) button,
+  .role-card button,
+  .profile-voices button,
   .credits button,
   .work-tile-open,
   .work-tile-parts button,
@@ -220,9 +185,10 @@
   object-fit: cover;
   object-position: top;
 }
-.portrait b {
-  font-size: 26px;
-  font-weight: 560;
+.portrait > svg {
+  width: 44%;
+  height: auto;
+  opacity: 0.55;
 }
 .person-avatar {
   display: grid;
@@ -241,20 +207,8 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-.explore-art {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 5 / 7;
-  overflow: hidden;
-  border-radius: var(--radius-cover);
-  background: var(--surface-2);
-  color: var(--muted);
-}
-.explore-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  /* Photographs are upright, with the face near the top. */
+  object-position: center 12%;
 }
 
 /* Characters */
@@ -299,6 +253,111 @@
   text-decoration-color: var(--line-hover);
   text-underline-offset: 3px;
 }
+/* The cast of a work: the main characters large, everyone else small, both reading left to right */
+:is(.cast-large, .cast-small) {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cast-large {
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  gap: 20px 24px;
+}
+.cast-small {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px 24px;
+}
+.cast-large + .cast-small {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+:is(.cast-large, .cast-small) > li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 14px;
+  min-width: 0;
+}
+.cast-small > li {
+  grid-template-columns: 46px minmax(0, 1fr);
+  column-gap: 12px;
+}
+/* The picture and the name are one button; the voices, which lead elsewhere, stand in the space it leaves. */
+:is(.cast-large, .cast-small) .cast-character {
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  grid-template: subgrid / subgrid;
+  column-gap: inherit;
+}
+:is(.cast-large, .cast-small) .portrait {
+  grid-row: 1 / -1;
+  align-self: start;
+}
+.cast-small .portrait {
+  border-radius: 6px;
+}
+.cast-name {
+  min-width: 0;
+  padding-top: 4px;
+}
+.cast-small .cast-name {
+  padding-top: 1px;
+}
+:is(.cast-large, .cast-small) .cast-character strong {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.cast-small .cast-character strong {
+  font-size: 13.5px;
+  -webkit-line-clamp: 1;
+}
+.cast-alt {
+  display: block;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cast-small .cast-alt {
+  display: none;
+}
+.cast-large .cast-character small {
+  margin-top: 5px;
+}
+.cast-voices {
+  z-index: 1;
+  grid-area: 2 / 2;
+  align-self: start;
+  min-width: 0;
+  /* Only the names are for clicking; the rest of the card still opens the character. */
+  pointer-events: none;
+}
+:is(.cast-voices, .work-tile[data-row] .work-tile-parts) button {
+  pointer-events: auto;
+}
+.cast-large .cast-voices {
+  margin-top: 6px;
+}
+:is(.cast-large, .cast-small) .cast-voice {
+  margin: 0;
+}
+.cast-large .cast-voice {
+  white-space: normal;
+}
+.cast-voice small,
+.work-tile-parts small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cast-skeleton {
+  height: 134px;
+  border-radius: var(--radius-cover);
+}
+
 .cast-voice {
   margin: 2px 0 0;
   overflow: hidden;
@@ -311,51 +370,70 @@
 :is(.cast-voice, .work-tile-parts) button {
   color: var(--text-2);
   font-size: inherit;
+  font-weight: 540;
 }
-:is(.cast-voice, .work-tile-parts, .credits) button:hover {
+:is(.cast-voice, .work-tile-parts, .credits, .profile-voices, .role-card)
+  button:hover
+  :is(strong, span[lang]),
+:is(.cast-voice, .work-tile-parts, .credits, .profile-voices) button:hover {
   color: var(--text);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-/* Staff, one role to a line */
+/* Staff: a role and its people, two short roles to a line and a crowd in columns */
 .credits {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 2px 32px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 40px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
 }
 .credits > div {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 14px;
-  padding: 7px 0;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 16px;
+  padding: 11px 0;
   border-top: 1px solid var(--line);
+}
+.credits > [data-wide] {
+  grid-column: 1 / -1;
 }
 .credits dt {
   color: var(--muted);
   font-size: 13px;
+  line-height: 20px;
 }
 .credits dd {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px 20px;
+  min-width: 0;
+  margin: 0;
+}
+.credits dd > span {
   min-width: 0;
 }
 .credits button {
+  max-width: 100%;
   font-size: 13.5px;
-  font-weight: 540;
+  font-weight: 560;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }
 .credits small {
-  margin-left: 6px;
+  display: block;
+  overflow: hidden;
   color: var(--muted);
+  line-height: 1.45;
+  text-overflow: ellipsis;
 }
 
 /* Works as covers */
 .work-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  gap: 22px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 24px 18px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -392,6 +470,10 @@
   font-size: 12.5px;
   line-height: 1.5;
 }
+.work-tile-facts > * + *::before {
+  content: "·";
+  margin-right: 8px;
+}
 .work-tile-owned {
   display: inline-flex;
   align-items: center;
@@ -399,6 +481,169 @@
   color: var(--ok);
   font-weight: 560;
 }
+.work-tile-cover {
+  position: relative;
+  display: block;
+}
+.work-tile-name {
+  display: block;
+  min-width: 0;
+}
+.owned-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ok);
+  color: var(--bg);
+}
+.work-tile-cover .owned-mark {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35);
+}
+
+/* Works as rows, a small cover and the words beside it */
+.work-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+  gap: 18px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row-skeleton {
+  height: 106px;
+  border-radius: var(--radius-cover);
+}
+.work-tile[data-row] {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  column-gap: 14px;
+}
+.work-tile[data-row] .work-tile-open {
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  grid-template: subgrid / subgrid;
+  column-gap: inherit;
+}
+.work-tile[data-row] .work-tile-cover {
+  grid-row: 1 / -1;
+  align-self: start;
+}
+.work-tile[data-row] .work-tile-name {
+  padding-top: 2px;
+}
+.work-tile[data-row] :is(.work-tile-facts, .work-tile-parts) {
+  z-index: 1;
+  grid-column: 2;
+  align-self: start;
+  margin-top: 3px;
+  /* The button behind opens the work from here too. */
+  pointer-events: none;
+}
+.work-tile[data-row] .work-tile-facts {
+  grid-row: 2;
+}
+.work-tile[data-row] .work-tile-parts {
+  grid-row: 3;
+}
+.work-tile-name small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.work-tile[data-row] strong {
+  margin-top: 1px;
+  font-size: 14px;
+}
+
+/* A character someone gave a voice, and the work it was in */
+.role-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(276px, 1fr));
+  gap: 22px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.role-card {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  column-gap: 14px;
+}
+.role-character {
+  display: grid;
+  grid-area: 1 / 1 / -1 / -1;
+  grid-template: subgrid / subgrid;
+  column-gap: inherit;
+}
+.role-character .portrait {
+  grid-row: 1 / -1;
+  align-self: start;
+}
+.role-character strong {
+  padding-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.36;
+  overflow-wrap: anywhere;
+}
+.role-note {
+  grid-area: 2 / 2;
+  margin: 1px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.role-card .role-work {
+  z-index: 1;
+  display: grid;
+  grid-area: 3 / 2;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.role-work .cover-frame {
+  border-radius: 4px;
+}
+.role-work-text {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.role-work-text > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.role-work-text small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+.role-work-text .owned-mark {
+  width: 14px;
+  height: 14px;
+}
+.role-work-text .owned-mark svg {
+  width: 9px;
+}
+.role-character:focus-visible,
+.role-work:focus-visible {
+  outline-offset: 4px;
+  border-radius: var(--radius-cover);
+}
+
 .work-tile-parts {
   margin: 2px 0 0;
   padding: 0;
@@ -538,7 +783,7 @@
 .work-notes {
   display: block;
   width: 100%;
-  min-height: 92px;
+  min-height: 76px;
   max-height: 60vh;
   padding: 12px 14px;
   field-sizing: content;
@@ -563,14 +808,15 @@
   min-height: 46px;
 }
 .link-row strong {
-  flex: 0 0 84px;
+  flex: 0 0 72px;
   font-size: 13.5px;
   font-weight: 560;
 }
 .sync-state {
   display: flex;
   flex: 1;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 0 14px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -582,10 +828,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 0 0 14px 98px;
+  padding: 0 0 14px;
 }
 .sync-link input {
-  flex: 0 1 380px;
+  flex: 1 1 100%;
   min-width: 0;
 }
 .sync-link .hint {
@@ -1158,8 +1404,11 @@ fieldset.drawer-group:has(> label) {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
+  /* Runs on, so that no line of the few is spent on a gap between paragraphs. */
+  white-space: normal;
 }
 .description-toggle {
+  justify-self: start;
   margin: 4px 0 0 -4px;
 }
 .translation-bar {
@@ -1177,13 +1426,12 @@ fieldset.drawer-group:has(> label) {
 /* Characters, people and studios */
 .trail-ambient {
   height: 520px;
-  opacity: 0.5;
 }
 .profile-head {
   display: flex;
   align-items: flex-start;
-  gap: 36px;
-  padding: 14px 0 12px;
+  gap: 32px;
+  padding: 0 0 20px;
 }
 .profile-head > .portrait {
   flex: none;
@@ -1192,9 +1440,30 @@ fieldset.drawer-group:has(> label) {
   box-shadow: var(--shadow-cover);
 }
 .profile-head > .person-avatar {
-  width: 88px;
-  height: 88px;
-  font-size: 28px;
+  width: 104px;
+  height: 104px;
+  border-radius: 24px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  font-size: 34px;
+  font-weight: 600;
+}
+.profile-head > .person-avatar svg {
+  width: 40px;
+  height: 40px;
+}
+.profile-tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.favourite-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--pink);
 }
 .profile-info {
   flex: 1;
@@ -1207,27 +1476,66 @@ fieldset.drawer-group:has(> label) {
 }
 :is(.profile-info, .discovery-head) h1 {
   margin: 0;
-  font-size: clamp(24px, 2.2vw, 34px);
-  font-weight: 680;
-  line-height: 1.24;
+  font-size: clamp(24px, 2.1vw, 34px);
+  font-weight: 690;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
   outline: none;
 }
 .profile-alt {
   margin: 4px 0 0;
   font-size: 15px;
 }
-.profile-facts {
+.profile-voices {
+  margin: 10px 0 0;
+  color: var(--muted);
+}
+.profile-voices button {
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 560;
+}
+/* What there is of them, in figures */
+.profile-figures {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 32px;
-  margin: 18px 0;
+  gap: 14px 36px;
+  margin: 16px 0 0;
 }
-.profile-facts dt {
+.profile-figures > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.profile-figures dt {
   color: var(--text-2);
   font-size: 12.5px;
 }
-.profile-facts dd {
-  max-width: 60ch;
+.profile-figures dd {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+.traits {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.traits > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.traits dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.traits dd {
+  margin: 0;
 }
 .profile-links {
   display: flex;
@@ -1241,7 +1549,7 @@ fieldset.drawer-group:has(> label) {
   text-underline-offset: 4px;
 }
 .profile-text {
-  margin-bottom: 18px;
+  margin-top: 14px;
 }
 .work-tags li.trait {
   max-width: 100%;
@@ -1262,7 +1570,7 @@ fieldset.drawer-group:has(> label) {
   white-space: nowrap;
 }
 .entity-tags {
-  margin: 0 0 16px;
+  margin: 18px 0 0;
 }
 .entity-tags ul {
   display: flex;
@@ -1342,19 +1650,11 @@ fieldset.drawer-group:has(> label) {
 .discovery-bar > span:first-child {
   margin-right: auto;
 }
-.reference-work .work-head {
-  grid-template-columns: 268px minmax(0, 1fr);
-}
 .reference-state {
   color: var(--muted);
   font-size: 13.5px;
 }
 
-@media (max-width: 1320px) {
-  .reference-work .work-head {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
-}
 @media (max-width: 1100px) {
   .part-row {
     grid-template-columns: 28px minmax(0, 1fr) auto 84px auto;
@@ -1387,8 +1687,26 @@ fieldset.drawer-group:has(> label) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px 12px;
   }
+  :is(.cast-large, .cast-small, .work-rows, .role-cards) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cast-large > li {
+    grid-template-columns: 84px minmax(0, 1fr);
+  }
+  .role-card {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
   .credits {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .credits > div {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+  .credits dd {
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  }
+  .traits > div {
+    grid-template-columns: 96px minmax(0, 1fr);
   }
   .edition > header {
     flex-wrap: wrap;
@@ -1431,12 +1749,6 @@ fieldset.drawer-group:has(> label) {
   .check-rows .part-size {
     grid-row: auto;
   }
-  .sync-link {
-    padding-left: 0;
-  }
-  .sync-link input {
-    flex-basis: 100%;
-  }
   .field-grid,
   .exact-comparison,
   .metadata-form,
@@ -1462,24 +1774,29 @@ fieldset.drawer-group:has(> label) {
     grid-template-columns: 112px minmax(0, 1fr) auto;
     gap: 16px;
   }
-  .profile-person .profile-head {
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-  }
-  .profile-company .profile-head {
-    grid-template-columns: minmax(0, 1fr) auto;
+  :is(.profile-person, .profile-company) .profile-head {
+    grid-template-columns: 60px minmax(0, 1fr) auto;
   }
   .profile-head > .portrait {
     width: 112px;
   }
   .profile-head > .person-avatar {
-    width: 56px;
-    height: 56px;
-    font-size: 19px;
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    font-size: 21px;
+  }
+  .profile-head > .person-avatar svg {
+    width: 26px;
+    height: 26px;
+  }
+  .profile-figures {
+    gap: 12px 20px;
+  }
+  .profile-figures dd {
+    font-size: 17px;
   }
   .discovery-head {
     flex-wrap: wrap;
-  }
-  .reference-work .work-head {
-    grid-template-columns: 112px minmax(0, 1fr);
   }
 }

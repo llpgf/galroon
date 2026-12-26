@@ -21,7 +21,9 @@ const at =
     await then?.(page);
   };
 const ONE = '夏空のアステリズム',
-  TWO = '千年桜と狐の嫁入り';
+  TWO = '千年桜と狐の嫁入り',
+  // A long cast, a crowd of staff and dozens of tags, as a big release has.
+  CROWDED = 'ルナティック・ガーデン';
 /** The desktop app again, now with folders and copies that work. */
 const onPc =
   (title: string, paired: boolean, then: Then): Go =>
@@ -42,8 +44,9 @@ const copy = async (page: Page) => {
 const files = (page: Page) => page.locator('.quick-files .btn-link').click();
 
 /** Name, how to get there, whether to take the whole page, and the other looks worth keeping an eye on. */
-const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en')[]][] = [
+const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en' | 'wide')[]][] = [
   ['work-editions', at(TWO), true, ['light', 'phone', 'en']],
+  ['work-crowded', at(CROWDED), true, ['light', 'phone', 'en', 'wide']],
   [
     'work-file-menu',
     at(ONE, async page => {
@@ -135,17 +138,31 @@ const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en')[]][] = [
   ],
   [
     'work-character',
-    at(ONE, page => page.locator('.cast-character').first().click()),
+    at(ONE, page => page.locator('.cast-character strong').first().click()),
     true,
     ['light', 'phone', 'en'],
   ],
   ['work-person', at(ONE, page => page.locator('.credits button').first().click()), true, ['phone']],
+  [
+    // A voice with a few roles and nothing written about them.
+    'work-voice',
+    at(CROWDED, page => page.locator('.cast-voice button', { hasText: 'Moriya' }).click()),
+    true,
+    ['light', 'phone', 'en', 'wide'],
+  ],
+  [
+    // The other way round: a voice with many roles, a photograph, and songs.
+    'work-voice-many',
+    at(ONE, page => page.locator('.cast-voice button').first().click()),
+    true,
+    ['light', 'phone', 'wide'],
+  ],
   ['work-studio', at(ONE, page => page.locator('.work-facts button').first().click()), true, []],
   ['work-released', at(ONE, page => page.locator('.work-facts button').nth(1).click()), true, []],
   [
     'work-trait',
     at(ONE, async page => {
-      await page.locator('.cast-character').first().click();
+      await page.locator('.cast-character strong').first().click();
       await page.locator('.trait button').first().click();
     }),
     true,
@@ -154,7 +171,7 @@ const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en')[]][] = [
   [
     'work-reference',
     at(ONE, async page => {
-      await page.locator('.cast-character').first().click();
+      await page.locator('.cast-character strong').first().click();
       await page.locator('.trait button').first().click();
       await page.locator('.discovery .cast-voice button').nth(6).click();
       await page.locator('.reference-work .cast-character').first().waitFor();
@@ -170,9 +187,9 @@ export const WORK_SCREENS: Screen[] = LOOKS.flatMap(([name, go, full, also]) => 
       name: `${name}-${look}`,
       theme: look === 'light' ? 'light' : 'dark',
       language: look === 'en' ? 'en' : 'zh-TW',
-      width: look === 'phone' ? 390 : look === 'en' ? 1280 : 1600,
+      width: look === 'phone' ? 390 : look === 'en' ? 1280 : look === 'wide' ? 2000 : 1600,
       height: look === 'phone' ? 844 : look === 'en' ? 800 : 900,
-      full: full && look === 'phone',
+      full: full && (look === 'phone' || look === 'wide'),
       go,
     }),
   ),

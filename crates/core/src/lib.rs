@@ -41,6 +41,7 @@ pub mod dlsite;
 pub mod edition_membership;
 pub mod edition_options;
 pub mod editions;
+pub mod entity_favourites;
 pub mod entity_overrides;
 pub mod entity_tags;
 pub mod exploration;
@@ -357,6 +358,12 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/bangumi/settings", post(bangumi::settings))
         .route("/api/bangumi/link", post(bangumi::link))
         .route("/api/bangumi/hide", post(bangumi::hide))
+        .route("/api/bangumi/favourites", get(bangumi::favourites::get))
+        .route("/api/bangumi/favourites/settings", post(bangumi::favourites::settings))
+        .route("/api/bangumi/favourites/confirm", post(bangumi::favourites::confirm))
+        .route("/api/bangumi/favourites/skip", post(bangumi::favourites::skip))
+        .route("/api/bangumi/favourites/link", post(bangumi::favourites::link))
+        .route("/api/bangumi/favourites/check", post(bangumi::favourites::check))
         .route("/api/bangumi/vndb", post(bangumi::vndb::set))
         .route("/api/bangumi/vndb/{work_id}", get(bangumi::vndb::get))
         .route("/api/context", get(context::get).post(context::update))
@@ -437,6 +444,8 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         )
         .route("/api/vns/{id}/relationship-corrections/history", get(relation_editor::history))
         .route("/api/relationship-candidates/{id}", get(relation_editor::candidate))
+        .route("/api/favourites", get(entity_favourites::list))
+        .route("/api/favourites/{id}", get(entity_favourites::get).post(entity_favourites::set))
         .route("/api/entities/{id}/manual-works", get(manual_profile::get))
         .route("/api/entities/{id}/field-decisions", get(entity_overrides::get).post(entity_overrides::edit))
         .route("/api/entities/{id}/field-history", get(entity_overrides::history))
@@ -478,6 +487,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/works/{id}/refresh", post(refresh_metadata))
         .route("/api/works/{id}/exploration", get(exploration::work))
         .route("/api/people/{id}", get(exploration::person))
+        .route("/api/people/{id}/portrait", get(bangumi::person::portrait))
         .route("/api/characters/{id}", get(exploration::character))
         .route("/api/companies/{id}", get(exploration::company))
         .route("/api/discover", get(discovery::search))

@@ -1,5 +1,13 @@
 /* Lists, the pickers they share with tags, and the tag sheets. */
-:where(.list-tile, .list-entry-note, .list-entry-grip, .pick-row, .rule-value, .manage-name) {
+:where(
+  .list-tile,
+  .favourite-tile,
+  .list-entry-note,
+  .list-entry-grip,
+  .pick-row,
+  .rule-value,
+  .manage-name
+) {
   min-height: 0;
   padding: 0;
   gap: 0;
@@ -19,6 +27,89 @@
   align-items: center;
   gap: 4px;
   color: var(--accent);
+}
+
+/* Favourite characters, people and companies */
+.favourites > section + section {
+  margin-top: 34px;
+}
+.favourites h2 small {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.favourite-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 22px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.favourite-grid > li {
+  min-width: 0;
+}
+.favourite-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  border-radius: var(--radius-cover);
+  text-align: left;
+}
+.favourite-tile:focus-visible {
+  outline-offset: 5px;
+}
+.favourite-tile > :is(strong, small) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.favourite-tile > strong {
+  margin-top: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.favourite-tile > small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.favourite-tile :is(.portrait, .person-avatar) {
+  transition: filter 0.16s var(--ease);
+}
+.favourite-tile:hover :is(.portrait, .person-avatar) {
+  filter: brightness(1.08);
+}
+:is(.favourite-person, .favourite-company) .favourite-tile {
+  align-items: center;
+  text-align: center;
+}
+.favourite-tile > .person-avatar {
+  width: 96px;
+  height: 96px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 28px;
+}
+.favourite-company .person-avatar {
+  border-radius: 24px;
+}
+.favourite-tile > .person-avatar svg {
+  width: 36px;
+  height: 36px;
+}
+.skeleton-heading {
+  display: block;
+  width: 96px;
+  height: 1.35em;
+}
+.skeleton-portrait {
+  aspect-ratio: 5 / 7;
+  border-radius: var(--radius-cover);
 }
 
 /* The overview */

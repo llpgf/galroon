@@ -229,6 +229,12 @@
   "entity_name_length": [
     "Name must contain 1–300 characters without control characters"
   ],
+  "favourite_pair_invalid": [
+    "A VNDB character goes with a Bangumi character page, and a person or company with a person page"
+  ],
+  "favourite_pair_taken": [
+    "This Bangumi entry already belongs to {name}"
+  ],
   "file_in_use": [
     "{name} is open in another program. Close it there and try again."
   ],
@@ -732,13 +738,15 @@
     "Values are no longer equal",
     "VNDB preview changed. Preview again.",
     "VNDB or local state changed. Preview again.",
-    "VNDB list changed during pagination"
+    "VNDB list changed during pagination",
+    "The favourites to sync changed. Look through them again."
   ],
   "sync_restore_first": [
     "Restore this hidden card before syncing"
   ],
   "sync_review_first": [
-    "Review the first sync before enabling automatic sync"
+    "Review the first sync before enabling automatic sync",
+    "Bangumi favourites are still being compared. Review them when that is done."
   ],
   "sync_status_ambiguous": [
     "VNDB has no unambiguous play status. Choose the local status explicitly."

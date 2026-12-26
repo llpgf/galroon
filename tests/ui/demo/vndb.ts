@@ -1,6 +1,19 @@
 // A tiny offline stand-in for api.vndb.org/kana that knows only the demo collection.
 import { createServer, type Server } from 'node:http';
-import { calendarTitles, charactersOf, staff, traits, unowned, works, type DemoWork } from './catalog.ts';
+import {
+  calendarTitles,
+  charactersOf,
+  CROWDED,
+  crowdedDescription,
+  crowdedStaff,
+  crowdedTags,
+  staff,
+  traits,
+  unowned,
+  VOICE_WITH_PHOTO,
+  works,
+  type DemoWork,
+} from './catalog.ts';
 
 export const coverUrl = (id: string) => `https://t.vndb.org/cv/${id.slice(-2)}/${id.replace(/\D/g, '')}.jpg`;
 export const portraitUrl = (id: string) =>
@@ -9,8 +22,14 @@ const image = (url: string) => ({ url, sexual: 0, violence: 0 });
 const studioId = (name: string) => `p${500 + [...new Set(works.map(w => w.studio))].indexOf(name)}`;
 const developer = (name: string) => ({ id: studioId(name), name, original: null });
 
+const singer = (() => {
+  const { id, name, original } = staff.find(s => s.id === VOICE_WITH_PHOTO)!;
+  return { id, aid: Number(id.slice(1)), name, original, role: 'songs', eid: null, note: 'Ending' };
+})();
+
 function vn(work: DemoWork, n = works.indexOf(work)) {
-  const cast = charactersOf(work);
+  const cast = charactersOf(work),
+    crowded = work.id === CROWDED;
   const related = [works[(n + 9) % 36], works[(n + 17) % 36]];
   return {
     id: work.id,
@@ -21,12 +40,18 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
       ...(work.title === '硝子の街のソナタ' ? [{ lang: 'zh-Hans', title: '玻璃之城奏鸣曲' }] : []),
     ],
     aliases: [],
-    description: work.description,
+    // One work met on VNDB, too, has more to say than fits.
+    description: crowded || n === 1 ? crowdedDescription : work.description,
     released: work.released,
     image: image(coverUrl(work.id)),
     developers: [developer(work.studio)],
-    tags: work.tags.map((name, i) => ({ id: `g${100 + i}`, name, spoiler: 0, lie: false })),
-    staff: staff
+    tags: (crowded ? crowdedTags : work.tags).map((name, i) => ({
+      id: `g${100 + i}`,
+      name,
+      spoiler: 0,
+      lie: false,
+    })),
+    staff: (crowded ? crowdedStaff : staff)
       .filter(s => s.role !== 'voice')
       .map(s => ({
         id: s.id,
@@ -36,12 +61,14 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
         role: s.role,
         eid: null,
         note: s.note || null,
-      })),
+      }))
+      // One of the voices also sings now and then.
+      .concat(n % 7 === 3 ? [singer] : []),
     va: cast.map(c => {
       const s = staff.find(x => x.id === c.staff)!;
       return {
         staff: { id: s.id, aid: Number(s.id.slice(1)), name: s.name, original: s.original },
-        note: null,
+        note: c.voiceNote || null,
         character: character(c.id)!,
       };
     }),
@@ -66,7 +93,7 @@ function character(id: string) {
         name: c.name,
         original: c.original,
         description: '總是笑著說「沒關係」的人。',
-        image: image(portraitUrl(c.id)),
+        image: c.faceless ? null : image(portraitUrl(c.id)),
         aliases: [],
         birthday: [4, 7],
         age: 18,
@@ -77,6 +104,22 @@ function character(id: string) {
       };
   }
 }
+/** Bangumi's search gives whoever is near, so the answer is the same whoever is asked for. */
+const persons = [
+  { id: 9002, name: '森夜さとみ', image: '' },
+  {
+    id: 9001,
+    name: staff.find(s => s.id === VOICE_WITH_PHOTO)!.original.replace(/\s/g, ''),
+    image: 'https://lain.bgm.tv/r/400/pic/crt/l/00/01/9001_prsn_demo1.jpg?r=1',
+  },
+].map(({ image, ...person }) => ({
+  ...person,
+  type: 1,
+  career: ['seiyu'],
+  gender: null,
+  infobox: [],
+  images: { medium: image },
+}));
 type Filter = [string, string, unknown] | ['and' | 'or', ...Filter[]];
 function match(filter: Filter, test: (field: string, value: unknown) => boolean): boolean {
   if (!Array.isArray(filter)) return true;
@@ -144,7 +187,7 @@ function answer(endpoint: string, body: any): unknown[] {
       .filter(s => match(filters, (field, value) => field !== 'id' || s.id === value))
       .map(s => ({
         ...s,
-        description: '虛構的製作人員。',
+        description: s.id === 's905' ? null : '虛構的製作人員。',
         lang: 'ja',
         gender: null,
         aliases: [
@@ -152,7 +195,13 @@ function answer(endpoint: string, body: any): unknown[] {
           // The first voice works under another name as well.
           ...(s.id === 's900' ? [{ aid: 1900, name: '佐藤 詩乃', latin: 'Satou Shino', ismain: false }] : []),
         ],
-        extlinks: [],
+        extlinks:
+          s.id === 's905'
+            ? [
+                { url: 'https://example.com/utane', label: 'ErogameScape' },
+                { url: 'https://example.org/utane', label: 'Official website' },
+              ]
+            : [],
       }));
   if (endpoint === 'producer')
     return [...new Set(works.map(w => w.studio))]
@@ -204,8 +253,12 @@ export class DemoVndb {
       if (this.offline) return void res.writeHead(503).end('{}');
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
-      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}'),
-        all = answer(req.url!.split('/').pop()!, body);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      if (req.url!.startsWith('/v0/search/persons'))
+        return void res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ data: persons }));
+      const all = answer(req.url!.split('/').pop()!, body);
       const size = body.results || 10,
         from = ((body.page || 1) - 1) * size;
       res
@@ -215,8 +268,15 @@ export class DemoVndb {
     await new Promise<void>(ok => this.server.listen(port, '127.0.0.1', ok));
     return this;
   }
+  private get at() {
+    return `http://127.0.0.1:${(this.server.address() as { port: number }).port}`;
+  }
   get url() {
-    return `http://127.0.0.1:${(this.server.address() as { port: number }).port}/kana`;
+    return this.at + '/kana';
+  }
+  /** Where Bangumi is stood in for, which knows one of the voices. */
+  get bangumi() {
+    return this.at;
   }
   async stop() {
     this.server.closeAllConnections();

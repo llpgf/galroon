@@ -22,6 +22,7 @@ pub const TABLES: &[&str] = &[
     "relation_overrides",
     "relation_corrections",
     "entity_overrides",
+    "entity_favourites",
     "roots",
     "issues",
     "plans",

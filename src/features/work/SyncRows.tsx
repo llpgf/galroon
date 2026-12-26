@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ExternalLink, EyeOff, Eye, Link2, MoreHorizontal, Unlink } from 'lucide-react';
+import { ExternalLink, EyeOff, Eye, Link2, MoreHorizontal, RefreshCw, Unlink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, type Work } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
-import { WorkSection } from './WorkSection';
+import { SidePanel } from './Detail';
 
 type Provider = {
   key: 'vndb' | 'bangumi';
@@ -16,8 +16,8 @@ type Provider = {
   placeholder: string;
   read: (work: Work) => { id?: number | null; hidden?: boolean };
   page: (id: number) => string;
-  /** What to suggest when linking. */
-  known: (work: Work) => string;
+  /** The entry this work is already identified as, which can be synced without asking for it again. */
+  known: (work: Work) => number | null;
 };
 const PROVIDERS: Provider[] = [
   {
@@ -28,7 +28,7 @@ const PROVIDERS: Provider[] = [
     placeholder: 'https://vndb.org/v…',
     read: work => ({ id: work.vndb_sync_id, hidden: work.vndb_sync_hidden }),
     page: id => `https://vndb.org/v${id}`,
-    known: work => work.vndb_id || '',
+    known: work => Number(/^v(\d+)$/.exec(work.vndb_id || '')?.[1]) || null,
   },
   {
     key: 'bangumi',
@@ -38,7 +38,7 @@ const PROVIDERS: Provider[] = [
     placeholder: 'https://bgm.tv/subject/…',
     read: work => ({ id: work.bangumi_id, hidden: work.bangumi_hidden }),
     page: id => `https://bgm.tv/subject/${id}`,
-    known: () => '',
+    known: () => null,
   },
 ];
 
@@ -51,7 +51,7 @@ export function SyncSection(props: {
 }) {
   const { t } = useTranslation();
   return (
-    <WorkSection id="work-sync" title={t('syncTitle')}>
+    <SidePanel title={t('syncTitle')}>
       <ul className="link-rows">
         {PROVIDERS.map(provider => (
           <SyncRow
@@ -61,7 +61,7 @@ export function SyncSection(props: {
           />
         ))}
       </ul>
-    </WorkSection>
+    </SidePanel>
   );
 }
 function SyncRow({
@@ -76,10 +76,12 @@ function SyncRow({
   onHidden: () => void;
 }) {
   const { t } = useTranslation();
-  const { id, hidden } = provider.read(work);
+  const { id, hidden } = provider.read(work),
+    known = id ? null : provider.known(work),
+    entry = id || known;
   const text = (key: string) => t(provider.texts + key);
   const [linking, setLinking] = useState(false),
-    [subject, setSubject] = useState(() => provider.known(work)),
+    [subject, setSubject] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   async function run(path: string, body: object, leaves = false) {
@@ -100,13 +102,13 @@ function SyncRow({
     <li>
       <div className="link-row">
         <strong>{provider.name}</strong>
-        {id ? (
-          <span className="sync-state" data-linked={!hidden || undefined}>
-            <a href={provider.page(id)} target="_blank" rel="noreferrer">
+        {entry ? (
+          <span className="sync-state" data-linked={(!!id && !hidden) || undefined}>
+            <a href={provider.page(entry)} target="_blank" rel="noreferrer">
               {provider.key === 'vndb' ? 'v' : '#'}
-              {id} <ExternalLink size={12} aria-hidden="true" />
+              {entry} <ExternalLink size={12} aria-hidden="true" />
             </a>
-            {t(hidden ? 'syncPaused' : 'syncOn')}
+            {t(!id ? 'syncIdle' : hidden ? 'syncPaused' : 'syncOn')}
           </span>
         ) : (
           <span className="sync-state">{t('syncOff')}</span>
@@ -141,6 +143,16 @@ function SyncRow({
               </>
             )}
           </Popover>
+        ) : known ? (
+          <Button
+            size="s"
+            variant="quiet"
+            icon={<RefreshCw size={14} />}
+            loading={busy}
+            onClick={() => void link(`v${known}`)}
+          >
+            {t('syncStart')}
+          </Button>
         ) : (
           !linking && (
             <Button size="s" variant="quiet" icon={<Link2 size={14} />} onClick={() => setLinking(true)}>
@@ -149,7 +161,7 @@ function SyncRow({
           )
         )}
       </div>
-      {!id && linking && (
+      {!entry && linking && (
         <form
           className="sync-link"
           onSubmit={e => {

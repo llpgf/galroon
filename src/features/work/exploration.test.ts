@@ -26,7 +26,8 @@ describe('exploration presentation boundaries', () => {
   it('builds Unicode name avatars without inventing photos', () => {
     expect(initials(' Asami Imai ')).toBe('AI');
     expect(initials('huke')).toBe('HU');
-    expect(initials('今井麻美')).toBe('今井');
+    expect(initials('今井麻美')).toBe('今');
+    expect(initials('森谷 うたね')).toBe('森');
     expect(initials('')).toBe('?');
   });
   it('keeps work-specific spoiler relations separate', () => {

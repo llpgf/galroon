@@ -9,6 +9,10 @@ export type DemoCharacter = {
   role: string;
   staff: string;
   hair: string;
+  /** VNDB has no picture of this one. */
+  faceless?: boolean;
+  /** What VNDB adds to the voice credit. */
+  voiceNote?: string;
 };
 export type DemoWork = {
   id: string;
@@ -327,13 +331,24 @@ const NAMES: [string, string][] = [
   ['Amamiya Nono', '雨宮 のの'],
   ['Shirakawa Iori', '白河 伊織'],
 ];
+const MORE_NAMES: [string, string][] = [
+  ['Shimada Jinpachi', '島田 陣八'],
+  ['Soga Munemitsu', '曾我 宗光'],
+  ['Takashima Hisami', '高島 久美'],
+];
+const UTANE = 's905';
+/** The first of the voices, the only one Bangumi has a picture of. */
+export const VOICE_WITH_PHOTO = 's900';
 const VOICES: [string, string][] = [
   ['Kanzaki Mio', '神崎 澪'],
   ['Tachibana Yui', '橘 結衣'],
   ['Sakuraba Rin', '桜庭 凛'],
   ['Kujou Haruka', '九条 遥'],
   ['Mizuki Aoi', '水城 葵'],
+  ['Moriya Utane', '森夜 うたね'],
 ];
+/** The one work with as much around it as a big real release: a long cast, a crowd of staff, dozens of tags. */
+export const CROWDED = 'v900036';
 export const staff: { id: string; name: string; original: string; role: string; note?: string }[] = [
   ...VOICES.map(([name, original], i) => ({ id: `s${900 + i}`, name, original, role: 'voice' })),
   { id: 's950', name: 'Aizawa Kei', original: '相沢 圭', role: 'scenario' },
@@ -344,16 +359,73 @@ export const staff: { id: string; name: string; original: string; role: string; 
   { id: 's955', name: 'Nishikawa Emi', original: '西川 恵美', role: 'scenario', note: '共通ルート' },
   { id: 's956', name: 'Fujisaki Yuu', original: '藤崎 悠', role: 'staff', note: '背景' },
 ];
+const HELPERS: [string, string, string][] = [
+  ['Nishizawa Kenji', '西沢 健司', 'CG supervision'],
+  ['Tada Hiroshi', '多田 浩', 'Special thanks'],
+  ['Suga Munemitsu', '須賀 宗光', 'Special thanks'],
+  ['Morioka Tadaaki', '森岡 忠明', 'Program'],
+  ['Yokota Shigeru', '横田 茂', 'Program'],
+  ['Asakawa Shouichi', '浅川 正一', 'Program'],
+  ['Spirit Orchard', '', 'Main theme lyrics'],
+  ['Shimoda Atsushi', '下田 敦', 'CG supervision'],
+  ['Aizawa Kei', '相沢 圭', 'Planning, game design'],
+  ['Oguchi Kazuhito', '小口 和仁', 'Special thanks'],
+];
+export const crowdedStaff: typeof staff = [
+  ...staff.filter(s => ['s950', 's952'].includes(s.id)),
+  { id: 's951', name: 'Mochizuki Ran', original: '望月 蘭', role: 'chardesign' },
+  { id: 's960', name: 'Ueda Metao', original: '上田 メタヲ', role: 'chardesign' },
+  { id: 's951', name: 'Mochizuki Ran', original: '望月 蘭', role: 'art' },
+  { id: 's960', name: 'Ueda Metao', original: '上田 メタヲ', role: 'art' },
+  { id: 's961', name: 'Tomaru Ryouta', original: '都丸 椋太', role: 'music', note: 'Main theme' },
+  {
+    id: 's953',
+    name: 'Hanamori Sora',
+    original: '花守 そら',
+    role: 'songs',
+    note: 'Main theme "THE LAST TRAIN"',
+  },
+  ...HELPERS.map(([name, original, note], i) => ({
+    id: name === 'Aizawa Kei' ? 's950' : `s${970 + i}`,
+    name,
+    original,
+    role: 'staff',
+    note,
+  })),
+];
+export const crowdedTags =
+  `ADV,School,Kuudere Heroine,Male Protagonist,Murder Mystery,Life and Death Drama,Teacher Heroine,
+Multiple Endings,Bad Endings,Enclosed Space,Puzzle,Item Search,Protagonist with a Face,Student Heroine,Ensemble Cast,
+Ghosts,Greenhouse,Moon,Night Setting,Amnesia,Unreliable Narrator,Twins,Locked Room,Library,Piano,Detective Work,Rivalry,
+Friendship,Coming of Age,Rural Setting,Festival,Rain,Secret Passage,Diary,Photography,Letters,Time Limit,Route Lock,
+Nonlinear Plot,Voiced Protagonist,Low Fantasy,Tragic Past`
+    .split(',')
+    .map(tag => tag.trim());
+export const crowdedDescription = `Unlike the stories that follow it, you take on the role of Kenta, a student trapped on the top floor of an abandoned botanical institute together with his classmates and a teacher.
+
+The aim of the game is to lead everyone out of the locked greenhouse before the moon sets. Rooms have to be searched, notes compared and doors opened in the right order, and whoever is left behind stays behind.
+
+Each night the garden changes its shape. What was found yesterday may be gone, and what was lost may be waiting on a table as though nobody had ever moved it. Only the head gardener seems to know why, and he is not telling.`;
 export function charactersOf(work: DemoWork): DemoCharacter[] {
   const n = Number(work.id.slice(1)) - 900001;
-  return [0, 1, 2, 3, 4].map(k => {
-    const [name, original] = NAMES[(n + k) % NAMES.length];
+  const crowded = work.id === CROWDED;
+  const cast = crowded ? [...NAMES, ...MORE_NAMES] : NAMES;
+  return Array.from({ length: crowded ? 10 : 5 }, (_, k) => {
+    const [name, original] = cast[(crowded ? k : n + k) % cast.length];
     return {
       id: `c${(n + 1) * 10 + k}`,
       name,
       original,
       role: k < 1 ? 'main' : k < 4 ? 'primary' : 'side',
-      staff: `s${900 + ((n + k) % VOICES.length)}`,
+      // One of the voices has only a few roles.
+      staff:
+        (crowded && k === 1) || (n % 13 === 6 && k === 4)
+          ? UTANE
+          : `s${900 + ((n + k) % (VOICES.length - 1))}`,
+      ...(crowded && {
+        faceless: k === 0,
+        voiceNote: k % 3 === 1 ? 'Remake' : k % 3 === 2 ? 'uncredited' : '',
+      }),
       hair: `hsl(${(work.hue + k * 67) % 360} 45% ${38 + k * 7}%)`,
     };
   });

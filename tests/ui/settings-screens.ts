@@ -76,6 +76,54 @@ export const VNDB = {
     row(8, 'same', 'status', 2, 2),
   ],
 };
+const someone = (id: string, kind: string, name: string, original: string) => ({ id, kind, name, original });
+const change = (entity: ReturnType<typeof someone>, action: string, page: string, skipped = false) => ({
+  entity,
+  action,
+  skipped,
+  page: 'https://bgm.tv/' + page,
+});
+/** The first comparison of favourites, read and waiting for a yes. */
+export const FAVOURITES = {
+  connected: true,
+  enabled: true,
+  confirmed: false,
+  fetched: now() - 120,
+  comparing: 0,
+  making: 0,
+  held: 0,
+  fingerprint: 'f1',
+  changes: [
+    change(someone('c2001', 'character', 'Hoshino Mio', '星野 澪'), 'add_there', 'character/7001'),
+    change(someone('s903', 'person', 'Fujisaki Yuu', '藤崎 悠'), 'add_there', 'person/7002', true),
+    change(someone('c2010', 'character', 'Kurosaki Rin', '黒崎 凛'), 'add_here', 'character/7003'),
+    change(someone('p500', 'company', 'Lunaria', 'Lunaria'), 'add_here', 'person/7004'),
+  ],
+  alone: {
+    here: [someone('c2044', 'character', 'Shirayuki', '白雪')],
+    there: [
+      { kind: 'character', name: '青い猫のロボット', page: 'https://bgm.tv/character/7005' },
+      { kind: 'person', name: '架空太郎', page: 'https://bgm.tv/person/7006' },
+    ],
+  },
+  error: '',
+};
+export const BANGUMI = {
+  account: { ...account, user: { id: 9, username: 'hoshizora', nickname: '星空' } },
+  running: false,
+  preview: 'p1',
+  rows: [],
+};
+const favourites =
+  (state: object, then?: (page: Page) => Promise<unknown>): Go =>
+  async (page, core) => {
+    await answer(page, '/bangumi(/preview)?', BANGUMI);
+    await answer(page, '/bangumi/favourites', { ...FAVOURITES, ...state });
+    await section('sync', async page => {
+      await page.locator('#setting-favourite-sync').scrollIntoViewIfNeeded();
+      await then?.(page);
+    })(page, core);
+  };
 const ACCESS = {
   '/access/status': { configured: true },
   '/access/devices': [
@@ -297,6 +345,16 @@ export const SETTINGS_ROUTES: [string, Go, boolean?][] = [
   ['settings-sync', section('sync'), true],
   ['settings-sync-review', section('sync', press('.set-attention .btn'))],
   ['settings-sync-connect', section('sync', press('.sync-account:nth-of-type(2) .set-control .btn'))],
+  ['settings-favourites', favourites({}), true],
+  ['settings-favourites-off', favourites({ enabled: false })],
+  ['settings-favourites-comparing', favourites({ comparing: 14, changes: [] })],
+  [
+    'settings-favourites-review',
+    favourites(
+      {},
+      press('.set-row:has(#setting-favourite-sync) + .set-row .btn, #setting-favourite-sync + .set-row .btn'),
+    ),
+  ],
   ['settings-translation', section('translation'), true],
   ['settings-translation-service', section('translation', press('#setting-translation .btn'))],
   ['settings-devices', section('devices'), true],

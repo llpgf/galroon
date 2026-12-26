@@ -3,6 +3,7 @@ import type { DemoCore } from './demo/core.ts';
 import { SETTINGS_ROUTES } from './settings-screens.ts';
 import { WORK_SCREENS } from './screens.work.ts';
 import { ACTIVITY_SCREENS } from './activity.screens.ts';
+import { favour, FAVOURITES } from './stage.ts';
 
 export type Screen = {
   name: string;
@@ -73,6 +74,11 @@ const rowMenu = (action: number) => async (page: Page) => {
   await page.locator('dialog.sheet[open]').waitFor();
   await page.waitForTimeout(1500);
   await page.locator('.finder-best[aria-busy]').waitFor({ state: 'detached' });
+};
+/** The other pictures share this Core and its favourites, so the empty answer is given in the page. */
+const favouritesEmpty = async (page: Page) => {
+  await page.route(/\/api\/favourites$/, route => route.fulfill({ json: { items: [] } }));
+  await visit('#/favourites')(page);
 };
 const ROUTES: [string, Screen['go'], boolean?][] = [
   ['home', async () => {}, true],
@@ -169,6 +175,25 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
       await page.waitForTimeout(700);
     }),
   ],
+  [
+    'favourites',
+    async (page, core) => {
+      await favour(core);
+      await visit('#/favourites')(page);
+      await page.locator('.favourite-tile').first().waitFor();
+    },
+    true,
+  ],
+  ['favourites-empty', favouritesEmpty],
+  [
+    'favourite-profile',
+    async (page, core) => {
+      await favour(core);
+      await visit('#/favourites/' + FAVOURITES.characters[0])(page);
+      await page.locator('.profile-head .favorite-toggle[aria-pressed="true"]').waitFor();
+      await page.waitForTimeout(1500);
+    },
+  ],
   ['stats', visit('#/stats'), true],
   ['organize', organize('unmatched', inboxItem('硝子の街'))],
   ['organize-choose', organize('unmatched', inboxItem('クラウンメイデン DL'))],
@@ -208,6 +233,9 @@ const LIGHT = [
     'library',
     'work',
     'lists',
+    'favourites',
+    'favourite-profile',
+    'settings-favourites-review',
     'list',
     'list-rules',
     'stats',
@@ -224,6 +252,9 @@ const LIGHT = [
     'library',
     'work',
     'lists',
+    'favourites',
+    'favourite-profile',
+    'settings-favourites-review',
     'list',
     'list-rules',
     'stats',
@@ -236,6 +267,9 @@ const LIGHT = [
     'organize-all',
   ],
   ENGLISH = [
+    'favourites',
+    'settings-favourites',
+    'settings-favourites-review',
     'home',
     'work',
     'list-smart',

@@ -4,6 +4,7 @@ import {
   Archive,
   ChartColumn,
   Folder,
+  Heart,
   House,
   Inbox,
   Layers,
@@ -36,6 +37,7 @@ const GROUPS = [
     ['home', House],
     ['library', LibraryBig],
     ['lists', Layers],
+    ['favourites', Heart],
     ['stats', ChartColumn],
   ],
   [

@@ -27,6 +27,19 @@ describe('address-bar routes', () => {
     expect(parseRoute('#/lists/%E0')).toEqual({ view: 'lists', work: null });
     expect(parseRoute('#/library/a1')).toEqual({ view: 'library', work: null });
   });
+  it('gives a favourite its own address, with a work open over it', () => {
+    for (const [hash, route] of [
+      ['#/favourites', { view: 'favourites', work: null }],
+      ['#/favourites/c553', { view: 'favourites', work: null, entity: 'c553' }],
+      ['#/favourites/s5/work/w1', { view: 'favourites', work: 'w1', entity: 's5' }],
+      ['#/favourites/work/w1', { view: 'favourites', work: 'w1' }],
+    ] as const) {
+      expect(parseRoute(hash)).toEqual(route);
+      expect(formatRoute(route)).toBe(hash);
+    }
+    expect(parseRoute('#/favourites/v5')).toEqual({ view: 'favourites', work: null });
+    expect(parseRoute('#/library/c553')).toEqual({ view: 'library', work: null });
+  });
   it('ignores unknown or broken addresses', () => {
     expect(parseRoute('')).toBeNull();
     expect(parseRoute('#/nope')).toBeNull();

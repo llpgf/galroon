@@ -2,6 +2,7 @@
 export const VIEWS = [
   'home',
   'lists',
+  'favourites',
   'stats',
   'library',
   'organize',
@@ -13,8 +14,17 @@ export const VIEWS = [
 export type View = (typeof VIEWS)[number];
 /** A list's own page: `#/lists/<id>`, or `#/lists/smart/<id>` for one filled by rules. */
 export type ListAddress = { id: string; smart: boolean };
-/** `section` is a page's own subdivision, such as one group of settings. */
-export type Route = { view: View; work: string | null; list?: ListAddress; section?: string };
+/**
+ * `section` is a page's own subdivision, such as one group of settings. `entity` is a character, person or company
+ * by its VNDB id, opened from the favourites: `#/favourites/c1`.
+ */
+export type Route = {
+  view: View;
+  work: string | null;
+  list?: ListAddress;
+  entity?: string;
+  section?: string;
+};
 
 const decoded = (part: string | undefined) => {
   if (!part) return null;
@@ -29,7 +39,8 @@ export function parseRoute(hash: string): Route | null {
   const view = parts[0] as View;
   if (!(VIEWS as readonly string[]).includes(view)) return null;
   let rest = parts.slice(1),
-    list: ListAddress | undefined;
+    list: ListAddress | undefined,
+    entity: string | undefined;
   if (view === 'lists' && rest[0] && rest[0] !== 'work') {
     const smart = rest[0] === 'smart';
     const id = decoded(rest[smart ? 1 : 0]);
@@ -37,18 +48,23 @@ export function parseRoute(hash: string): Route | null {
     list = { id, smart };
     rest = rest.slice(smart ? 2 : 1);
   }
+  if (view === 'favourites' && /^[csp]\d{1,12}$/.test(rest[0] || '')) {
+    entity = rest[0];
+    rest = rest.slice(1);
+  }
   if (view === 'settings' && rest.length === 1 && /^[a-z]+$/.test(rest[0]))
     return { view, work: null, section: rest[0] };
   const work = rest.length === 2 && rest[0] === 'work' ? decoded(rest[1]) : null;
-  return list ? { view, work, list } : { view, work };
+  return { view, work, ...(list && { list }), ...(entity && { entity }) };
 }
 
-export function formatRoute({ view, work, list, section }: Route) {
+export function formatRoute({ view, work, list, entity, section }: Route) {
   if (section) return `#/${view}/${section}`;
   return (
     '#/' +
     view +
     (list ? (list.smart ? '/smart/' : '/') + encodeURIComponent(list.id) : '') +
+    (entity ? '/' + entity : '') +
     (work ? '/work/' + encodeURIComponent(work) : '')
   );
 }

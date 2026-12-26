@@ -15,6 +15,7 @@ pub enum WebAccess {
 }
 pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/bangumi", WebAccess::Deny),
+    ("/api/bangumi/favourites", WebAccess::Deny),
     ("/api/bangumi/vndb/{work_id}", WebAccess::Deny),
     ("/api/vndb_sync", WebAccess::Deny),
     ("/api/health", WebAccess::Unchanged),
@@ -57,6 +58,8 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/vns/{id}/relationship-corrections", WebAccess::Deny),
     ("/api/vns/{id}/relationship-corrections/history", WebAccess::Deny),
     ("/api/relationship-candidates/{id}", WebAccess::Deny),
+    ("/api/favourites", WebAccess::Unchanged),
+    ("/api/favourites/{id}", WebAccess::Unchanged),
     ("/api/entities/{id}/manual-works", WebAccess::Unchanged),
     ("/api/entities/{id}/field-decisions", WebAccess::Deny),
     ("/api/entities/{id}/field-history", WebAccess::Deny),
@@ -77,6 +80,7 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/works/{id}/cover", WebAccess::Deny),
     ("/api/works/{id}/exploration", WebAccess::Unchanged),
     ("/api/people/{id}", WebAccess::Unchanged),
+    ("/api/people/{id}/portrait", WebAccess::Unchanged),
     ("/api/characters/{id}", WebAccess::Unchanged),
     ("/api/companies/{id}", WebAccess::Unchanged),
     ("/api/discover", WebAccess::Unchanged),

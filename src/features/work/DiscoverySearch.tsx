@@ -233,7 +233,7 @@ function Results({
             return (
               <li key={character.id}>
                 <button type="button" className="cast-character" onClick={() => onCharacter(character)}>
-                  <Portrait image={character.image} name={character.name} hidden={safe} />
+                  <Portrait image={character.image} hidden={safe} />
                   <strong>{names.name(character)}</strong>
                 </button>
                 {works.slice(0, 2).map(v => (
