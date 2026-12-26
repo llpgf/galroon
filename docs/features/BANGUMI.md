@@ -36,7 +36,34 @@
 
 刪除或移除本機資源不影響 Bangumi 收藏。解除帳號綁定保留作品與條目對應，但移除權杖與遠端暫存；重新連接時重新建立同步基準。
 
+## 聲優照片
+
+VNDB 沒有人物照片，因此聲優頁向 Bangumi 查詢；不需要連接帳號。只傳送聲優的公開姓名，不傳送收藏內容。
+
+Bangumi 的人物搜尋是模糊比對，第一筆常常是別人，所以只有確定是同一人時才顯示照片：
+
+- 主名忽略空白、標點與全形半形後完全相同，或雙方都把對方的主名列為別名；
+- 兩邊都有性別時必須一致；
+- 符合條件的只有一人。同名者有兩位以上時不猜測。
+
+只查有配音紀錄的人物，避免同名的劇本家或畫師套用聲優照片。找不到時顯示姓名縮寫。找到的結果保留 30 天，找不到的保留 7 天；圖片與封面使用同一個快取。人物頁的連結會列出對應的 Bangumi 條目，方便核對。
+
+## 同步最愛的角色、人物與公司
+
+「設定 → 帳號同步 → Bangumi → 同步最愛」預設關閉。Bangumi 的角色收藏與人物收藏沒有私密選項，任何人都看得到；公司在 Bangumi 也算人物（公司、組合）。VNDB 的 API 只能修改作品清單，沒有這類收藏，因此不同步。
+
+1. 開啟後讀取兩份清單，逐一尋找對應，這時不寫入任何一邊。
+2. 比對完列出差異供檢查。第一次只會加入，不會移除；不想同步的可以取消勾選。按下同步才開始寫入。
+3. 之後任一邊的加入與取消都會帶到另一邊。本機的變更在數秒內送出，Bangumi 每 5 分鐘檢查一次。
+4. 一次有超過 10 個要移除時先暫停，等使用者確認。Bangumi 的清單少了某一項時，會再直接查詢那一項，確定已取消才移除本機的最愛。
+
+VNDB 與 Bangumi 沒有共用的 ID。只有名稱相同、至少有一部共同作品，而且兩邊都沒有第二個符合的條目時，才視為同一個。共同作品以標題（忽略標點、空白與全形半形）或既有的作品關聯判斷。角色只比對主名；人物與公司先比對主名，再比對 VNDB 的其他名義，因為 VNDB 常以本名為主名，Bangumi 則用筆名。VNDB 上同一角色有兩個版本時（例如續作另立條目）不自動選擇。
+
+對不到的列在「在 Bangumi 找不到」與「在 VNDB 找不到」，可以貼上另一邊的網址自行配對。找不到的 30 天後再試，「重新檢查」則立即重試。關閉後保留兩邊的最愛與已知的對應，但清除遠端快照與同步基準；解除帳號或改接其他帳號時也一樣。再次開啟時視為第一次同步，要重新確認，也只會加入。
+
 ## 儲存與 API
+
+Schema 57 增加 `entity_favourites`（本機最愛，含顯示用的名稱與圖片），以及 `bangumi_entity_links`（對應、同步基準、略過）、`bangumi_entity_remote`（遠端快照）、`bangumi_entity_missed`（下次再找的時間）。最愛與對應會進入備份。
 
 Schema 53 將未曾同步成想玩的 `backlog` 作品遷移為 `none`，移除其狀態覆寫並遞增 revision；Bangumi 基準為 `1` 或 VNDB 基準為 `5` 的作品保留 `backlog`。新作品預設為 `none`。
 
@@ -52,11 +79,18 @@ Schema 49 增加 `bangumi_links`（作品對應、同步基準、隱藏狀態）
 - `POST /api/bangumi/apply`：`{preview, choices: [{subject_id, fingerprint, action, work_id}]}`；action 為 `local`、`remote`、`import`、`match`、`skip` 或 `same`。每筆獨立保留成功結果，遇到失敗停止，其餘保持待處理。
 - `POST /api/bangumi/link`：`{work_id, revision, subject}`；空 subject 解除關聯。
 - `POST /api/bangumi/hide`：`{work_id, hidden}`。
+- `GET /api/bangumi/favourites`：最愛的同步狀態、差異、對不到的項目。
+- `POST /api/bangumi/favourites/settings`：`{enabled}`。
+- `POST /api/bangumi/favourites/confirm`：`{fingerprint}`；同意目前列出的差異，內容已變時拒絕。
+- `POST /api/bangumi/favourites/skip`：`{entity_id, skipped}`。
+- `POST /api/bangumi/favourites/link`：`{vndb, bangumi}`；兩邊的 ID 或網址。
+- `POST /api/bangumi/favourites/check`：重新讀取清單並重試對不到的項目。
+- `GET /api/people/{id}/portrait`：`{image: {url} | null, source}`；`id` 為 VNDB 人物 ID，唯讀瀏覽器也可使用。
 
 自動同步由 Core 的 Services 管理，與前端視窗無關。API 同步操作及背景同步共用同一個鎖；本機作品編輯仍可繼續，同步期間的後續修改會保留為下一次待同步狀態。
 
 ## 驗證範圍
 
-Rust 測試以本機模擬 Bangumi HTTP 服務驗證雙向往返、衝突、分頁、預覽失效、同步途中本機編輯、部分失敗、無資源卡、隱藏、合併與備份遷移。前端測試涵蓋雙向選項、首次與衝突預設不覆蓋、隱藏恢復與繁體中文；瀏覽器驗收使用產生的 Bangumi 回應及隔離 Core。這些測試不使用真實帳號，不代表真實 Bangumi 授權或 Windows 憑證儲存的端到端驗收。
+Rust 測試以本機模擬 Bangumi HTTP 服務驗證雙向往返、衝突、分頁、預覽失效、同步途中本機編輯、部分失敗、無資源卡、隱藏、合併與備份遷移。前端測試涵蓋雙向選項、首次與衝突預設不覆蓋、隱藏恢復與繁體中文；瀏覽器驗收使用產生的 Bangumi 回應及隔離 Core。最愛的同步以同樣方式驗證首次確認、雙向增減、大量移除、清單不完整、同名與筆名、手動配對。對應規則另以公開資料抽查過，只讀取、不登入。這些測試不使用真實帳號，不代表真實 Bangumi 授權或 Windows 憑證儲存的端到端驗收。
 
 官方契約：https://github.com/bangumi/api/blob/master/open-api/v0.yaml

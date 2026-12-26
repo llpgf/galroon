@@ -5,7 +5,7 @@ import { api, type Work } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
-import { WorkSection } from './WorkSection';
+import { SidePanel } from './Detail';
 
 type Provider = {
   key: 'vndb' | 'bangumi';
@@ -51,7 +51,7 @@ export function SyncSection(props: {
 }) {
   const { t } = useTranslation();
   return (
-    <WorkSection id="work-sync" title={t('syncTitle')}>
+    <SidePanel title={t('syncTitle')}>
       <ul className="link-rows">
         {PROVIDERS.map(provider => (
           <SyncRow
@@ -61,7 +61,7 @@ export function SyncSection(props: {
           />
         ))}
       </ul>
-    </WorkSection>
+    </SidePanel>
   );
 }
 function SyncRow({

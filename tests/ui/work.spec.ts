@@ -130,6 +130,69 @@ test('explores from a character to a voice and into another work, and back the s
   await expect(character).toBeFocused();
 });
 
+test('opens what a card shows from anywhere on it that is not another link', async () => {
+  await openWork(ONE);
+  const shown = page.locator('.exploration-frame:not([hidden])'),
+    back = () => button('Back', shown.locator('.page-bar')).click();
+  /** A press on the words themselves, wherever the button behind them ends. */
+  const press = async (words: ReturnType<Page['locator']>, x: number) => {
+    await words.scrollIntoViewIfNeeded();
+    const box = (await words.boundingBox())!;
+    await page.mouse.click(box.x + x, box.y + box.height / 2);
+  };
+  const cast = page.locator('.cast-large > li').first(),
+    name = (await cast.locator('strong').textContent())!;
+  await press(cast.locator('.cast-voice'), 4);
+  await expect(shown.locator('h1')).toHaveText(name);
+  // The work of a character, by its row: the one we came from, so its page is back as it was.
+  await press(shown.locator('.work-tile[data-row] .work-tile-facts').first(), 4);
+  await expect(shown.locator('.work-info h1')).toHaveText(ONE);
+  await cast.locator('.cast-voice button').click();
+  await expect(shown.locator('.role-card').first()).toBeVisible({ timeout: 20_000 });
+  const role = shown.locator('.role-card').first(),
+    part = (await role.locator('.role-character strong').textContent())!;
+  await role.locator('.portrait').click();
+  await expect(shown.locator('h1')).toHaveText(part);
+  await back();
+  await expect(shown.locator('.role-card').first()).toBeVisible();
+});
+
+test('shows the photograph Bangumi has of a voice, and initials where it has none', async () => {
+  await openWork(ONE);
+  const shown = page.locator('.exploration-frame:not([hidden])');
+  await page.locator('.cast-voice button').first().click();
+  await expect(shown.locator('.person-avatar img')).toBeVisible({ timeout: 20_000 });
+  await expect(shown.getByRole('link', { name: /^Bangumi/ })).toHaveAttribute(
+    'href',
+    'https://bgm.tv/person/9001',
+  );
+  await button('Back', shown.locator('.page-bar')).click();
+  await page.locator('.cast-voice button').nth(1).click();
+  await expect(shown.locator('.role-card').first()).toBeVisible({ timeout: 20_000 });
+  await expect(shown.locator('.person-avatar')).toHaveText(/^\S{1,2}$/);
+  await expect(shown.locator('.person-avatar img')).toHaveCount(0);
+});
+
+test('keeps the heading of a profile where it is while its works arrive', async () => {
+  await openWork(ONE);
+  let arrive = () => {};
+  const wait = new Promise<void>(ok => {
+    arrive = ok;
+  });
+  await page.route(/\/api\/people\/s900\?/, async route => {
+    await wait;
+    await route.fallback();
+  });
+  await page.locator('.cast-voice button').first().click();
+  const shown = page.locator('.exploration-frame:not([hidden])'),
+    top = async (what: string) => (await shown.locator(what).first().boundingBox())!.y;
+  await expect(shown.locator('.profile-figures')).toBeVisible();
+  const before = [await top('h1'), await top('.profile-figures')];
+  arrive();
+  await expect(shown.locator('.role-card').first()).toBeVisible({ timeout: 20_000 });
+  expect([await top('h1'), await top('.profile-figures')]).toEqual(before);
+});
+
 test('keeps files folded for one edition, and compares and prefers between two', async () => {
   await openWork(ONE);
   const section = page.locator('#work-files');

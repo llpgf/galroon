@@ -16,6 +16,7 @@ pub struct Request {
 pub(crate) fn allowed(value: &str) -> bool {
     // Only immutable raster paths on trusted provider hosts, or permanent local uploaded covers. Never follow redirects.
     crate::re!(r"^https://lain\.bgm\.tv/(?:pic/cover/(?:l|c|m|s|g)/[0-9a-f/]+(?:_[A-Za-z0-9]+)?|img/no_icon_subject)\.(?:jpg|png|webp)$").is_match(value)
+  || crate::re!(r"^https://lain\.bgm\.tv/r/400/pic/crt/l/[0-9a-f]{2}/[0-9a-f]{2}/[0-9]+(?:_[A-Za-z0-9]+)+\.(?:jpg|png|webp)$").is_match(value)
   || crate::re!(r"^https://t\.vndb\.org/(cv|ch|sf)(\.t)?/[0-9]{2}/[0-9]+\.(jpg|png|webp)$").is_match(value)
   || crate::re!(r"^https://img\.dlsite\.jp/modpub/images2/work/(?:doujin|professional)/[A-Z]{2}\d+/[A-Z]{2}\d+_img_main\.(?:jpg|png|webp)$").is_match(value)
   || crate::re!(r"^https://shared\.akamai\.steamstatic\.com/store_item_assets/steam/apps/[0-9]{1,10}/(?:[0-9a-f]{40}/)?(?:header|library_600x900(?:_2x)?)\.jpg$").is_match(value)
@@ -361,6 +362,8 @@ mod tests {
    "https://t.vndb.org/cv/01/123.jpg",
    "https://t.vndb.org/ch.t/12/345.png",
    "https://t.vndb.org/sf/00/99.webp",
+   "https://lain.bgm.tv/r/400/pic/crt/l/8c/3a/5020_prsn_tP7Ll.jpg",
+   "https://lain.bgm.tv/r/400/pic/crt/l/5c/8e/3894_seiyu_anidb.jpg",
    "https://img.dlsite.jp/modpub/images2/work/doujin/RJ352000/RJ351325_img_main.jpg",
    "https://img.dlsite.jp/modpub/images2/work/professional/VJ01002000/VJ01001192_img_main.png",
    "local://artwork/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png",
@@ -382,6 +385,8 @@ mod tests {
             "https://user@t.vndb.org/cv/01/1.jpg",
             "https://t.vndb.org:443/cv/01/1.jpg",
             "https://t.vndb.org/cv/01/1.jpg?token=secret",
+            "https://lain.bgm.tv/r/400/pic/crt/l/8c/3a/5020_prsn_tP7Ll.jpg?r=1",
+            "https://lain.bgm.tv/pic/user/l/000/00/00/1.jpg",
             "https://t.vndb.org/cv/01/1.svg",
             "https://127.0.0.1/a.png",
             "file:///C:/secret",

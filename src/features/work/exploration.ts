@@ -66,6 +66,7 @@ export type Exploration = {
     id: string;
     title?: string;
     alttitle?: string;
+    aliases?: string[];
     description?: string;
     released?: string;
     image?: Artwork;
@@ -106,8 +107,10 @@ export type PersonData = {
   stale?: boolean;
   warning?: string;
 };
+/** Two initials of a Latin name; one character of any other, which is as wide as two. */
 export function initials(name: string) {
   const words = name.trim().split(/\s+/u).filter(Boolean);
+  if (/^[^\p{Script=Latin}]/u.test(words[0] || '')) return Array.from(words[0])[0];
   return words.length > 1
     ? words
         .slice(0, 2)
@@ -171,6 +174,22 @@ export function staffByRole(staff: Person[]) {
   return [...roles]
     .map(([role, people]) => ({ role, people: [...people.values()] }))
     .sort((a, b) => rank(a.role) - rank(b.role));
+}
+/** Two roles share a line while each has one or two people; a crowd, or a role left without a partner, takes a whole one. */
+export function creditRows<T extends { people: unknown[] }>(roles: T[]): (T & { wide: boolean })[] {
+  const rows: (T & { wide: boolean })[] = [];
+  let waiting = -1;
+  for (const role of roles) {
+    const crowd = role.people.length > 2;
+    if (crowd && waiting >= 0) {
+      rows[waiting].wide = true;
+      waiting = -1;
+    }
+    rows.push({ ...role, wide: crowd });
+    if (!crowd) waiting = waiting < 0 ? rows.length - 1 : -1;
+  }
+  if (waiting >= 0) rows[waiting].wide = true;
+  return rows;
 }
 export function plainDescription(text: string, spoilers = false) {
   return text

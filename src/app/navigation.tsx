@@ -12,6 +12,7 @@ import {
 import type { Work } from '../core/api';
 import { emptyFilters, type Filters } from '../features/library/library';
 import type { DiscoveryQuery, DiscoveryWork } from '../features/work/discovery';
+import type { Artwork } from '../features/work/exploration';
 import { pass } from '../ui/motion';
 import { formatRoute, parseRoute, type ListAddress, type Route, type View } from './route';
 
@@ -21,11 +22,15 @@ const readHash = () => window.location.hash;
 /** Organize from left to right: find the work, file it, everything there is. */
 export type OrganizeStage = 'unmatched' | 'to_file' | 'all';
 export type LibraryView = { status: string; query: string; seed: { filters: Filters; at: number } | null };
+type Entity = { id: string; name: string; original?: string; image?: Artwork };
 type Navigation = {
   route: Route;
   go: (view: View) => void;
   /** A list at its own address. */
   openList: (list: ListAddress) => void;
+  /** A favourite character, person or company at its own address. Passing it paints its name and picture at once. */
+  openEntity: (entity: Entity) => void;
+  entityOf: (id: string) => Entity | undefined;
   /** Opens a work over the current page. Passing the work itself paints it at once. */
   openWork: (work: Work, search?: DiscoveryQuery) => void;
   /** A VNDB work outside the collection, such as a release-calendar entry. */
@@ -58,6 +63,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const [organizeStatus, setOrganizeStatus] = useState<OrganizeStage | ''>('');
   const [reference, setReference] = useState<DiscoveryWork | null>(null);
   const seeds = useRef(new Map<string, { work: Work; search?: DiscoveryQuery }>()).current;
+  const entities = useRef(new Map<string, Entity>()).current;
   const positions = useRef(new Map<string, number>()).current;
   const shown = useRef(hash),
     depth = useRef(0);
@@ -151,17 +157,24 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     },
     [push],
   );
-  const { view, list } = route;
+  const { view, list, entity } = route;
   const openList = useCallback(
     (next: ListAddress) => push({ view: 'lists', work: null, list: next }),
     [push],
   );
+  const openEntity = useCallback(
+    (next: Entity) => {
+      entities.set(next.id, next);
+      push({ view: 'favourites', work: null, entity: next.id });
+    },
+    [push, entities],
+  );
   const openWork = useCallback(
     (work: Work, search?: DiscoveryQuery) => {
       seeds.set(work.id, { work, search });
-      push({ view, work: work.id, list });
+      push({ view, work: work.id, list, entity });
     },
-    [push, seeds, view, list],
+    [push, seeds, view, list, entity],
   );
   const back = useCallback(() => {
     if (reference) {
@@ -172,9 +185,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       depth.current--;
       window.history.back();
     } else {
-      window.location.hash = formatRoute({ view, work: null, list: route.work ? list : undefined });
+      window.location.hash = formatRoute({ view, work: null, ...(route.work && { list, entity }) });
     }
-  }, [reference, view, list, route.work]);
+  }, [reference, view, list, entity, route.work]);
   const setLibrary = useCallback(
     (change: Partial<LibraryView>) => setLibraryState(old => ({ ...old, ...change })),
     [],
@@ -183,6 +196,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     route,
     go,
     openList,
+    openEntity,
+    entityOf: id => entities.get(id),
     openWork,
     openReference: work => {
       under.current ??= window.scrollY;

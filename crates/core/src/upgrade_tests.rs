@@ -586,6 +586,7 @@ const PERSONAL: &[&str] = &[
     "list_entries",
     "smart_lists",
     "entity_overrides",
+    "entity_favourites",
     "relation_overrides",
     "relation_corrections",
     "match_suggestions",
@@ -599,6 +600,7 @@ const PERSONAL: &[&str] = &[
     "root_history",
     "translations",
     "bangumi_links",
+    "bangumi_entity_links",
     "vndb_sync_links",
     "sessions",
 ];

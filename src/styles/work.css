@@ -2,16 +2,92 @@
   position: relative;
   isolation: isolate;
 }
+/* Light from the cover, dark enough at its brightest for text to stand on whatever the artwork is. */
 .work-ambient {
+  --ambient-filter: blur(80px) saturate(1.7) brightness(0.18);
   inset: 0 0 auto;
-  height: 700px;
+  height: 620px;
+}
+:root[data-theme="light"] .work-ambient {
+  --ambient-filter: blur(80px) saturate(1.5) brightness(1.25);
+  --ambient-opacity: 0.13;
+}
+/* On tinted ground the lightest text would be too faint to read. */
+:root[data-theme="light"] .detail {
+  --muted: var(--text-2);
+}
+.exploration-frame .search-pill {
+  color: var(--text-2);
+}
+
+/* The page of one thing: its heading, a column of facts beside it, and its parts below */
+.detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 328px;
+  grid-template-rows: auto 1fr;
+  column-gap: 48px;
+  padding-top: 14px;
+}
+.detail-body {
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.detail-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  align-self: start;
+  gap: 28px;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.detail:not(:has(> .detail-side)) > .detail-head {
+  grid-column: 1 / -1;
+}
+.detail[data-stays] > .detail-body {
+  grid-column: 1;
+}
+.detail[data-stays] > .detail-side {
+  position: sticky;
+  top: min(var(--bar-h) + 14px, 100vh - var(--side-h, 0px) - 24px);
+  grid-row: 1 / span 2;
+  padding-bottom: 24px;
+}
+.side-panel h2 {
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.side-facts {
+  margin: 0;
+}
+.side-facts > div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.side-facts > div:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.side-facts dt {
+  color: var(--muted);
+}
+.side-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .work-head {
   display: grid;
-  grid-template-columns: 268px minmax(0, 1fr) 356px;
+  grid-template-columns: 236px minmax(0, 1fr);
   align-items: start;
-  gap: 40px;
-  padding: 14px 0 30px;
+  gap: 36px;
+  padding: 0 0 28px;
 }
 .work-cover {
   border-radius: 10px;
@@ -29,34 +105,55 @@
 }
 .work-info h1 {
   margin: 0;
-  font-size: clamp(24px, 2.2vw, 34px);
-  font-weight: 680;
-  line-height: 1.24;
+  font-size: clamp(24px, 2.1vw, 34px);
+  font-weight: 690;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
   outline: none;
 }
 .work-other-title {
   margin: 6px 0 0;
+  color: var(--text-2);
   font-size: 15px;
 }
 .work-facts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 18px;
-  margin: 14px 0 0;
+  gap: 4px 0;
+  margin: 12px 0 0;
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
-.work-facts :is(button, a) {
+.work-facts > * + *::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 3px;
+  margin: 0 11px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.work-facts > * {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+}
+.work-facts :is(button, a) {
+  color: var(--text-2);
+  text-decoration: none;
+}
+.work-facts > :is(button, a):first-child {
+  color: var(--text);
+  font-weight: 580;
+}
+.work-facts a svg {
+  margin-left: 5px;
+}
+.work-facts :is(button, a):hover {
   color: var(--text);
   text-decoration: underline;
   text-decoration-color: var(--line-hover);
   text-underline-offset: 4px;
-}
-.work-facts :is(button, a):hover {
-  text-decoration-color: currentColor;
 }
 .work-actions {
   display: flex;
@@ -117,7 +214,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 18px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -133,7 +230,8 @@
   padding: 3px 4px;
 }
 .work-tags button {
-  color: var(--muted);
+  color: var(--text-2);
+  font-weight: 540;
   font-size: inherit;
 }
 .work-tags button:hover {
@@ -163,6 +261,7 @@
 }
 .quick-main {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .quick-main .btn {
@@ -231,8 +330,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 0 calc(var(--gutter) * -1) 8px;
-  padding: 0 calc(var(--gutter) - 10px);
+  margin: 0 0 4px calc(var(--gutter) * -1);
+  padding: 0 0 0 calc(var(--gutter) - 10px);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
   scrollbar-width: none;
@@ -275,45 +374,72 @@
 .work-section[id] {
   scroll-margin-top: calc(var(--bar-h) + 56px);
 }
-.work-loading {
-  display: grid;
-  grid-template-columns: 268px 1fr;
-  gap: 40px;
-}
-.work-loading .skeleton-line {
-  grid-column: 2;
-}
 
-@media (max-width: 1320px) {
+@media (max-width: 1360px) {
+  .detail {
+    grid-template-columns: minmax(0, 1fr) 292px;
+    column-gap: 32px;
+  }
   .work-head {
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: 28px;
+    grid-template-columns: 184px minmax(0, 1fr);
+    gap: 24px;
   }
-  .work-aside {
-    grid-column: 1 / -1;
+}
+/* No room for a column: what is on disk follows the heading, and the rest of the column goes to the end. */
+@media (max-width: 1020px) {
+  .detail {
+    display: flex;
+    flex-direction: column;
   }
-  .quick-main .btn {
-    flex: 0 1 220px;
+  .detail > *,
+  .detail-side > * {
+    width: 100%;
+  }
+  .detail-side {
+    gap: 24px;
+  }
+  .detail[data-stays] > .detail-side {
+    display: contents;
+  }
+  .detail[data-stays] .side-panel {
+    order: 2;
+    margin-top: 28px;
+  }
+  .work-anchors {
+    margin-top: 12px;
+    margin-right: calc(var(--gutter) * -1);
   }
 }
 @media (max-width: 760px) {
   .work-head {
     grid-template-columns: 112px minmax(0, 1fr);
-    gap: 16px;
+    gap: 14px 16px;
+    padding-bottom: 18px;
   }
   .work-info {
     display: contents;
   }
-  .work-info > h1 {
-    font-size: 19px;
+  .work-names > h1 {
+    font-size: 20px;
   }
-  .work-info > :not(h1) {
+  .work-info > :not(.work-names) {
     grid-column: 1 / -1;
     margin-block: 0;
   }
-  .work-info > .work-facts,
-  .work-info > .work-other-title {
+  .work-names > .work-other-title {
+    margin-top: 4px;
     font-size: 13.5px;
+  }
+  /* Beside the cover there is height to spare and no width: one fact to a line. */
+  .work-names > .work-facts {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    margin-top: 10px;
+    font-size: 13.5px;
+  }
+  .work-names > .work-facts > * + *::before {
+    content: none;
   }
   .rating-scale {
     grid-template-columns: repeat(5, 1fr);

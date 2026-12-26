@@ -69,6 +69,8 @@ const zhTW: Record<CoreCode, string> = {
   dlsite_failed: 'DLsite 查詢 {{code}} 失敗（HTTP {{status}}），請稍後再試。',
   dlsite_not_found: 'DLsite 上找不到 {{code}}。',
   dlsite_search_failed: 'DLsite 搜尋失敗（HTTP {{status}}），請稍後再試。',
+  favourite_pair_invalid: 'VNDB 角色要配 Bangumi 的角色頁，人物或公司要配人物頁。',
+  favourite_pair_taken: '這個 Bangumi 條目已經屬於「{{name}}」。',
   file_in_use: '{{name}} 正被其他程式使用。請先在那邊關閉，再試一次。',
   file_not_allowed: 'Galroon 沒有讀取或搬移 {{name}} 的權限，請檢查它所在資料夾的權限。',
   file_unreachable: '連不到 {{name}}，請確認它的磁碟或共用資料夾已連線。',

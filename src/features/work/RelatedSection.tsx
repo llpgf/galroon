@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { PencilLine } from 'lucide-react';
 import type { Work } from '../../core/api';
 import { Button, IconButton } from '../../ui/Button';
-import { Notice } from '../../ui/Feedback';
+import { Notice, Skeleton } from '../../ui/Feedback';
 import { useNames } from '../../ui/display';
 import { titleFor } from '../library/library';
 import type { Exploration, Related } from './exploration';
@@ -66,8 +66,13 @@ export function RelatedSection({
           {known.error}
         </Notice>
       )}
+      {loading && !data && (
+        <div className="work-rows" aria-hidden="true">
+          <Skeleton className="row-skeleton" count={3} />
+        </div>
+      )}
       {relations.length > 0 && (
-        <ul className="work-tiles">
+        <ul className="work-rows">
           {relations.map(work => {
             const owned = known.owned(work.id);
             return (
@@ -78,14 +83,9 @@ export function RelatedSection({
                 image={work.image}
                 owned={owned}
                 hidden={safe}
-                facts={
-                  <>
-                    <span>
-                      {t('relation_' + work.relation, { defaultValue: work.relation || t('related') })}
-                    </span>
-                    {!owned && known.checked(work.id) && <span>{t('tileNotOwned')}</span>}
-                  </>
-                }
+                row
+                label={t('relation_' + work.relation, { defaultValue: work.relation || t('related') })}
+                facts={!owned && known.checked(work.id) && <span>{t('tileNotOwned')}</span>}
                 onOpen={() => (owned ? onWork(owned) : onReference(work))}
               />
             );

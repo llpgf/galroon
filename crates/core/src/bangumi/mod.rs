@@ -1,5 +1,7 @@
 //! Two-way play status sync. Local file availability is independent of collection state.
 mod credentials;
+pub mod favourites;
+pub mod person;
 mod remote;
 pub(crate) mod store;
 #[cfg(test)]
@@ -7,7 +9,8 @@ mod tests;
 pub mod vndb;
 pub fn migrate(c: &rusqlite::Connection) -> rusqlite::Result<()> {
     store::migrate(c)?;
-    vndb::migrate(c)
+    vndb::migrate(c)?;
+    favourites::migrate(c)
 }
 use crate::{ApiError, App};
 use axum::{extract::State, http::HeaderMap, Json};
@@ -86,6 +89,7 @@ pub async fn connect(State(a): State<App>, h: HeaderMap, Json(input): Json<Conne
             tx.execute("UPDATE bangumi_links SET base_status=NULL", [])?;
             tx.execute("DELETE FROM bangumi_remote", [])?;
             tx.execute("DELETE FROM bangumi_ignored", [])?;
+            favourites::forget(&tx)?;
             Account {
                 user,
                 credential: credential.clone(),
@@ -119,6 +123,7 @@ pub async fn disconnect(State(a): State<App>, h: HeaderMap) -> crate::Result<Val
     let mut c = a.db.lock().unwrap();
     let tx = c.transaction()?;
     tx.execute("DELETE FROM settings WHERE key='bangumi.account'", [])?;
+    favourites::forget(&tx)?;
     tx.execute("DELETE FROM bangumi_remote", [])?;
     tx.execute("DELETE FROM bangumi_ignored", [])?;
     tx.execute("UPDATE bangumi_links SET base_status=NULL", [])?;
@@ -418,11 +423,11 @@ pub async fn hide(State(a): State<App>, h: HeaderMap, Json(input): Json<Hide>) -
 }
 
 pub struct Worker {
-    task: tokio::task::JoinHandle<()>,
+    tasks: [tokio::task::JoinHandle<()>; 2],
 }
 impl Worker {
     pub fn request_stop(&self) {
-        self.task.abort();
+        self.tasks.iter().for_each(|task| task.abort());
     }
 }
 impl Drop for Worker {
@@ -465,6 +470,7 @@ fn dirty(c: &rusqlite::Connection) -> rusqlite::Result<bool> {
     c.query_row("SELECT EXISTS(SELECT 1 FROM bangumi_links b JOIN works w ON w.id=b.work_id WHERE b.hidden=0 AND b.base_status IS NOT NULL AND EXISTS(SELECT 1 FROM bangumi_remote r WHERE r.subject_id=b.subject_id AND r.status=b.base_status) AND w.merged_into IS NULL AND w.status!='none' AND w.status!=CASE b.base_status WHEN 0 THEN 'none' WHEN 1 THEN 'backlog' WHEN 2 THEN 'completed' WHEN 3 THEN 'playing' WHEN 4 THEN 'on_hold' WHEN 5 THEN 'dropped' END)",[],|r|r.get::<_,bool>(0))
 }
 pub fn start(a: App) -> Worker {
+    let favourites = tokio::spawn(favourites::run(a.clone()));
     let task = tokio::spawn(async move {
         let mut next = 0;
         let mut vndb_retry = 0;
@@ -500,5 +506,5 @@ pub fn start(a: App) -> Worker {
             tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         }
     });
-    Worker { task }
+    Worker { tasks: [task, favourites] }
 }

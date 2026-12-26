@@ -3,9 +3,9 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Job, Root } from '../../src/core/api.ts';
-import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+import { ORIGIN, connect, setStage, type Stage, ROOT } from './stage.ts';
 
-const AT = '/tmp/galroon-ui/activity';
+const AT = join(ROOT, 'activity');
 let stage: Stage, page: Page, errors: string[], nas: Root;
 const settled = () =>
   expect

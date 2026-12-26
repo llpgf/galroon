@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, openSync, rmSync, truncateSync, writeFileSync } f
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DemoCore } from './core.ts';
-import { inbox, twoEditions, works } from './catalog.ts';
+import { CROWDED, crowdedDescription, inbox, twoEditions, works } from './catalog.ts';
 import { coverUrl, DemoVndb } from './vndb.ts';
 
 /** Writes one file of the collection. The size is what the catalog should show; nothing is really that large. */
@@ -45,7 +45,7 @@ export async function seed(state: string, library: string, write = sparse) {
         vndb_id: work.bare ? null : work.id,
         developer: work.studio,
         released: work.bare ? '' : work.released,
-        description: work.description,
+        description: work.id === CROWDED ? crowdedDescription : work.description,
         cover: work.bare ? '' : coverUrl(work.id),
         tags: work.bare ? [] : work.tags,
       });

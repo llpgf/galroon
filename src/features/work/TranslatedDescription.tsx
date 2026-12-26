@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Languages, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, deleteApi, readApi } from '../../core/api';
 import { Button, IconButton } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
+import { Description } from './Description';
 import { plainDescription } from './exploration';
 
 export type TranslationRecord = {
@@ -43,17 +44,13 @@ export function TranslatedDescription({
   const { t } = useTranslation();
   const [state, setState] = useState<TranslationResponse | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const textRef = useRef<HTMLParagraphElement>(null);
   const raw = (sourceText || '').trim();
 
   useEffect(() => {
     setState(null);
     setShowOriginal(false);
-    setExpanded(false);
     setError('');
     if (!raw) return;
     const controller = new AbortController();
@@ -102,41 +99,12 @@ export function TranslatedDescription({
   const showingTranslated = !!record && !showOriginal;
   const displayText = showingTranslated ? plainDescription(record.translated_text, spoilers) : originalPlain;
 
-  useEffect(() => {
-    if (!collapsible || expanded) {
-      return;
-    }
-    const measure = () => {
-      const el = textRef.current;
-      if (el) setOverflows(el.scrollHeight > el.clientHeight + 2);
-    };
-    measure();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('resize', measure);
-      return () => window.removeEventListener('resize', measure);
-    }
-  }, [collapsible, expanded, displayText]);
-
   if (!originalPlain) return <>{emptyFallback || null}</>;
-  const canToggle = collapsible && (expanded || overflows || displayText.length > 140);
   const hasTranslationBar = Boolean(record || (canWrite && state?.configured));
 
   return (
     <>
-      <p ref={textRef} className={'description' + (collapsible && expanded ? ' expanded' : '')}>
-        {displayText}
-      </p>
-      {canToggle && (
-        <Button
-          variant="link"
-          size="s"
-          className="description-toggle"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {t(expanded ? 'showLess' : 'readMore')}
-        </Button>
-      )}
+      <Description text={displayText} about={kind + id + raw} collapsible={collapsible} />
       {hasTranslationBar && (
         <div className="translation-bar">
           {record && (

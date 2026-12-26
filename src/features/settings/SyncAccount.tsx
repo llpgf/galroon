@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ExternalLink, MoreHorizontal, Unlink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, readApi } from '../../core/api';
@@ -46,9 +46,12 @@ export type SyncService<Row extends Difference> = {
 export function SyncAccount<Row extends Difference>({
   service,
   onChanged,
+  children,
 }: {
   service: SyncService<Row>;
   onChanged: () => Promise<void>;
+  /** What else this account can do, shown while one is connected. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { prefix, name, path } = service;
@@ -214,6 +217,7 @@ export function SyncAccount<Row extends Difference>({
               <option value="existing">{t(prefix + 'Existing')}</option>
             </select>
           </SettingsRow>
+          {children}
         </>
       )}
       {sheet === 'connect' && (

@@ -3,17 +3,15 @@ import { ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../ui/Button';
 import { Skeleton } from '../../ui/Feedback';
-import { Segmented } from '../../ui/Segmented';
 import { useNames } from '../../ui/display';
 import { visibleCharacter, voiceFor, type Character, type Exploration, type Person } from './exploration';
 import { Portrait } from './ProfileVisuals';
 import { WorkSection } from './WorkSection';
 
 const FIRST = 16;
-type Filter = 'all' | 'main' | 'side';
 const RANK: Record<string, number> = { main: 0, primary: 1, side: 2, appears: 3 };
 
-/** The cast, main characters first: a portrait, a name, and who gives the voice. */
+/** The cast: the main characters with a large portrait each, then everyone else in small. */
 export function CharactersSection({
   id,
   data,
@@ -37,8 +35,7 @@ export function CharactersSection({
 }) {
   const { t } = useTranslation();
   const names = useNames();
-  const [filter, setFilter] = useState<Filter>('all'),
-    [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const roleOf = (c: Character) => c.vns?.find(v => v.id === vndbId)?.role || '';
   const characters = useMemo(
     () =>
@@ -47,59 +44,42 @@ export function CharactersSection({
         .sort((a, b) => (RANK[roleOf(a)] ?? 4) - (RANK[roleOf(b)] ?? 4) || a.name.localeCompare(b.name)),
     [data, vndbId, spoilers],
   );
-  const groups: Record<Filter, Character[]> = {
-    all: characters,
-    main: characters.filter(c => ['main', 'primary'].includes(roleOf(c))),
-    side: characters.filter(c => !['main', 'primary'].includes(roleOf(c))),
+  const leads = characters.filter(c => ['main', 'primary'].includes(roleOf(c))).length;
+  // A few characters look better alike than split; so does a cast nobody has ranked.
+  const large = characters.length <= 6 || !leads ? characters.length : leads;
+  const shown = expanded ? characters : characters.slice(0, FIRST);
+  const row = (character: Character) => {
+    const role = roleOf(character),
+      other = names.altName(character);
+    return (
+      <li key={character.id}>
+        <button type="button" className="cast-character" onClick={() => onCharacter(character)}>
+          <Portrait image={character.image} hidden={safe} />
+          <span className="cast-name">
+            <strong>{names.name(character)}</strong>
+            {other && <span className="cast-alt">{other}</span>}
+            {role && <small>{t('charRole_' + role, { defaultValue: role })}</small>}
+          </span>
+        </button>
+        {data && <Voices voices={voiceFor(data, character.id)} name={names.name} onPerson={onPerson} />}
+      </li>
+    );
   };
-  const split = characters.length > 8 && groups.main.length > 0 && groups.side.length > 0;
-  const chosen = split ? groups[filter] : characters;
-  const shown = expanded ? chosen : chosen.slice(0, FIRST);
   return (
-    <WorkSection
-      id={id}
-      title={t('characters')}
-      fact={characters.length || undefined}
-      tools={
-        split && (
-          <Segmented
-            label={t('characters')}
-            value={filter}
-            options={(['all', 'main', 'side'] as const).map(value => ({
-              value,
-              label: `${t(value === 'all' ? 'allStatuses' : 'charFilter_' + value)} ${groups[value].length}`,
-            }))}
-            onChange={setFilter}
-          />
-        )
-      }
-    >
+    <WorkSection id={id} title={t('characters')} fact={characters.length || undefined}>
       {loading && !data ? (
-        <div className="cast" aria-hidden="true">
-          <Skeleton className="skeleton-cover" count={6} />
+        <div className="cast-large" aria-hidden="true">
+          <Skeleton className="cast-skeleton" count={6} />
         </div>
       ) : (
-        <ul className="cast">
-          {shown.map(character => {
-            const role = roleOf(character);
-            return (
-              <li key={character.id}>
-                <button type="button" className="cast-character" onClick={() => onCharacter(character)}>
-                  <Portrait image={character.image} hidden={safe} name={character.name} />
-                  <strong>{names.name(character)}</strong>
-                  {role && <small>{t('charRole_' + role, { defaultValue: role })}</small>}
-                </button>
-                {data && (
-                  <VoiceLine voices={voiceFor(data, character.id)} name={names.name} onPerson={onPerson} />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ul className="cast-large">{shown.slice(0, large).map(row)}</ul>
+          {shown.length > large && <ul className="cast-small">{shown.slice(large).map(row)}</ul>}
+        </>
       )}
-      {chosen.length > FIRST && (
+      {characters.length > FIRST && (
         <Button variant="link" className="section-more" onClick={() => setExpanded(!expanded)}>
-          {t(expanded ? 'showLess' : 'showAllCharacters', { count: chosen.length })}
+          {t(expanded ? 'showLess' : 'showAllCharacters', { count: characters.length })}
         </Button>
       )}
       {!loading && !failed && !data?.partial && !characters.length && (
@@ -116,7 +96,8 @@ export function CharactersSection({
     </WorkSection>
   );
 }
-function VoiceLine({
+/** Everyone who gave the voice, one to a line, so a note never pushes the next name out of sight. */
+function Voices({
   voices,
   name,
   onPerson,
@@ -127,17 +108,16 @@ function VoiceLine({
 }) {
   if (!voices.length) return null;
   return (
-    <p className="cast-voice">
-      CV{' '}
-      {voices.map(({ staff, note }, index) => (
-        <span key={`${staff.id}:${staff.aid}:${note}`}>
-          {index > 0 && ', '}
+    <div className="cast-voices">
+      {voices.map(({ staff, note }) => (
+        <p className="cast-voice" key={`${staff.id}:${staff.aid}:${note}`}>
+          CV{' '}
           <button type="button" onClick={() => onPerson(staff)}>
             {name(staff)}
           </button>
-          {note && ` (${note})`}
-        </span>
+          {note && <small title={note}> {note}</small>}
+        </p>
       ))}
-    </p>
+    </div>
   );
 }

@@ -210,6 +210,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/{id}/metadata` | 原樣 | 無實體路徑欄位 |
 | `/api/works/{id}/exploration` | 原樣 | 無實體路徑欄位 |
 | `/api/people/{id}` | 原樣 | 無實體路徑欄位 |
+| `/api/people/{id}/portrait` | 原樣 | 聲優照片與 Bangumi 連結，無實體路徑欄位 |
 | `/api/characters/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/companies/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/discover` | 原樣 | 無實體路徑欄位 |
@@ -220,6 +221,8 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/vns/{id}/exploration` | 原樣 | 無實體路徑欄位 |
 | `/api/lists` | 原樣 | 無實體路徑欄位 |
 | `/api/lists/{id}` | 原樣 | 無實體路徑欄位 |
+| `/api/favourites` | 原樣 | 無實體路徑欄位 |
+| `/api/favourites/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/vns/{id}/related-tags` | 原樣 | 無實體路徑欄位 |
 | `/api/works/{id}/related-tags` | 原樣 | 無實體路徑欄位 |
 | `/api/entity-tags/{id}` | 原樣 | 無實體路徑欄位 |
@@ -276,6 +279,14 @@ Schema 48 adds `collection_downloads`, transactionally populated by work insert 
 Client images are fetched only from the selected authenticated Core, cached in memory up to 64 MiB / 600 entries, and invalidated on session changes. Clearing the local cache revokes its object URLs and prevents older in-flight requests from repopulating it; it never calls a Core deletion API. UI metadata is transient client state. Neither is a backup source.
 
 Backups include this database automatically when present, using manifest version 4. `artwork` contains `{file,bytes,sha256,images,profiles}`; `bytes` at the manifest root remains catalog bytes. The root `sha256` is SHA-256 of the UTF-8 string `<catalog-file-sha256>:<artwork-file-sha256>`, binding preview/restore to both files. Both SQLite files are online snapshots; restore verifies hashes and artwork integrity/counts before removing the incomplete marker. Versions 1–3 remain readable (v3 requires artwork); v4 permits catalog-only exports. Game files remain excluded. Portable exports strip login credentials; full exports retain them as described below.
+
+## Favourite characters, people and companies (schema 57)
+
+- `GET /api/favourites`: `{items: [{id, kind, name, original, image, added}]}`, newest first. `kind` is `character`, `person` or `company`; `id` is the VNDB one (`c…`, `s…`, `p…`).
+- `GET /api/favourites/{id}`: `{favourite}`.
+- `POST /api/favourites/{id}`: `{favourite: boolean}`, answered with the same. Repeating it changes nothing. Marking an entry Core has not seen yet asks VNDB for its name first.
+
+Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
 
 ## Bangumi two-way sync (schema 49)
 

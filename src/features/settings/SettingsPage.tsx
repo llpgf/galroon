@@ -22,6 +22,7 @@ const DiagnosticsPanel = lazyPanel(() => import('./DiagnosticsPanel').then(m => 
 const OfflineArtworkPanel = lazyPanel(() => import('./OfflineArtworkPanel').then(m => m.OfflineArtworkPanel));
 const VndbSync = lazyPanel(() => import('./SyncAccount').then(m => m.SyncAccount<VndbRow>));
 const BangumiSync = lazyPanel(() => import('./SyncAccount').then(m => m.SyncAccount<BangumiRow>));
+const FavouriteSync = lazyPanel(() => import('./FavouriteSync').then(m => m.FavouriteSync));
 const TranslationPanel = lazyPanel(() => import('./TranslationPanel').then(m => m.TranslationPanel));
 
 /** What each role may change decides which sections and rows exist at all. */
@@ -74,11 +75,14 @@ export function SettingsPage() {
       entries: [
         { row: 'vns', keys: ['vnsTitle', 'vnsHint'] },
         { row: 'bgm', keys: ['bgmTitle', 'bgmHint'] },
+        { row: 'favourite-sync', keys: ['favSync', 'favSyncHint'] },
       ],
       content: (
         <>
           <VndbSync service={VNDB_SYNC} onChanged={refresh} />
-          <BangumiSync service={BANGUMI_SYNC} onChanged={refresh} />
+          <BangumiSync service={BANGUMI_SYNC} onChanged={refresh}>
+            <FavouriteSync />
+          </BangumiSync>
         </>
       ),
     },
