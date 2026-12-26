@@ -3,6 +3,7 @@ use crate::{db::Db, scan, LockExt};
 use std::path::PathBuf;
 
 /// Two scanned sources: `a` (Alpha with two files, Beta) and `b` (Gamma). Alpha and Gamma are one work.
+/// Stored paths have the separator of the system, so queries name a file as `LIKE 'Beta_1.bin'`.
 fn fixture() -> (tempfile::TempDir, App, PathBuf) {
     let t = tempfile::tempdir().unwrap();
     let base = t.path().canonicalize().unwrap();
@@ -162,11 +163,11 @@ fn removal_ends_what_referred_to_the_source_and_keeps_groups_with_files_elsewher
         "INSERT INTO jobs(id,kind,state,spec,created,updated) VALUES('paused','scan','paused','{\"root_id\":\"a\"}',1,1),('hash','hash','completed','{}',1,1),('match','match','running','{}',1,1),('other','scan','paused','{\"root_id\":\"b\"}',1,1);
          INSERT INTO hash_entries(job_id,file_id,path,size,mtime) SELECT 'hash',id,path,size,mtime FROM files;
          INSERT INTO match_items(job_id,resource_id,revision) SELECT 'hash',id,revision FROM resources;
-         INSERT INTO plans(id,kind,state,items,digest,created) SELECT 'ready','isolate','ready',json_array(json_object('file_id',id)),'d',1 FROM files WHERE relative_path='Beta/1.bin';
+         INSERT INTO plans(id,kind,state,items,digest,created) SELECT 'ready','isolate','ready',json_array(json_object('file_id',id)),'d',1 FROM files WHERE relative_path LIKE 'Beta_1.bin';
          INSERT INTO plans(id,kind,state,items,digest,created) VALUES('done','organize','completed','[]','d',1),('unrelated','organize','ready','[]','d',1);
          INSERT INTO plan_locations(plan_id,resource_id,root_path,relative_path) SELECT 'done',id,'x','y' FROM resources WHERE relative_path='Beta';
          INSERT INTO plan_origins(plan_id,snapshot) VALUES('done','{\"root_id\":\"a\"}');
-         INSERT INTO resource_files(resource_id,file_id) SELECT r.id,f.id FROM resources r,files f WHERE r.relative_path='Alpha' AND f.relative_path='Gamma/1.bin';",
+         INSERT INTO resource_files(resource_id,file_id) SELECT r.id,f.id FROM resources r,files f WHERE r.relative_path='Alpha' AND f.relative_path LIKE 'Gamma_1.bin';",
     ).unwrap();
     let shown = preview(&app, "a").unwrap();
     assert_eq!([&shown["plans"], &shown["undo"], &shown["resources"]], [1, 1, 1]);
@@ -280,7 +281,7 @@ fn an_unmounted_or_emptied_source_loses_nothing() {
     let (_t, app, base) = fixture();
     app.db
         .lock_or_recover()
-        .execute("UPDATE files SET availability='missing' WHERE relative_path='Beta/1.bin'", [])
+        .execute("UPDATE files SET availability='missing' WHERE relative_path LIKE 'Beta_1.bin'", [])
         .unwrap();
     let away = base.join("away");
     std::fs::rename(base.join("a"), &away).unwrap();
