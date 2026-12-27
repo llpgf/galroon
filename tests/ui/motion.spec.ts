@@ -99,6 +99,29 @@ test('going on at once is never held up by a movement', async () => {
   await still();
 });
 
+test('the list of settings stays still while the section beside it changes', async () => {
+  await go('#/settings');
+  const list = page.getByRole('navigation', { name: 'Settings categories' });
+  await list.waitFor();
+  await still();
+  for (const name of ['About', 'Keyboard shortcuts', 'Appearance']) {
+    const moved = page.evaluate(async () => {
+      const end = performance.now() + 500;
+      let moved = false;
+      while (performance.now() < end) {
+        moved ||= document
+          .getAnimations()
+          .some(a => (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith('::view-transition'));
+        await new Promise(requestAnimationFrame);
+      }
+      return moved;
+    });
+    await list.getByRole('link', { name }).click();
+    await expect(list.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
+    expect(await moved).toBe(false);
+  }
+});
+
 test('works glide to their new places when the order changes', async () => {
   await go('#/library');
   await expect(cards().first()).toBeVisible();

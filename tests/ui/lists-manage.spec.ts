@@ -405,3 +405,15 @@ test('works with a Core from before folders, without offering what it lacks', as
   await expect(rows()).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Select works' })).toHaveCount(0);
 });
+
+test('a list made from a work stands in the sidebar as soon as the work is on it', async () => {
+  await go('#/library');
+  await page.locator('.work-grid .work-card-open').first().click();
+  await page.locator('.work-actions').getByRole('button', { name: 'Add to list' }).click();
+  await sheet().getByRole('searchbox').fill('Straight away');
+  // Whatever else would tell the page that something changed is kept from it.
+  await page.route('**/api/changes*', route => route.abort());
+  await page.keyboard.press('Enter');
+  await expect(toast()).toContainText('Straight away');
+  await expect(side()).toContainText('Straight away', { timeout: 700 });
+});

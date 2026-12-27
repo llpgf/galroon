@@ -35,6 +35,7 @@ type Navigation = {
   openList: (list: ListAddress) => void;
   /** One of your own tags at its own address. */
   openTag: (id: string) => void;
+  openSettings: (section: string) => void;
   /** A favourite character, person or company at its own address. Passing it paints its name and picture at once. */
   openEntity: (entity: Entity) => void;
   entityOf: (id: string) => Entity | undefined;
@@ -90,16 +91,15 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       const from = parseRoute(heading) || HOME,
         to = parseRoute(next) || HOME;
       heading = next;
-      pass(
-        to.work ? 'open' : from.work ? 'close' : 'page',
-        () => {
-          under.current = null;
-          setReference(null);
-          setProfile(null);
-          setHash(next);
-        },
-        to.work || from.work || undefined,
-      );
+      const update = () => {
+        under.current = null;
+        setReference(null);
+        setProfile(null);
+        setHash(next);
+      };
+      // The list of settings stays where it is, so only what stands beside it changes.
+      if (from.view === 'settings' && to.view === 'settings') update();
+      else pass(to.work ? 'open' : from.work ? 'close' : 'page', update, to.work || from.work || undefined);
     };
     setHash(heading);
     window.addEventListener('hashchange', follow);
@@ -176,6 +176,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     [push],
   );
   const openTag = useCallback((id: string) => push({ view: 'tags', work: null, tag: id }), [push]);
+  const openSettings = useCallback(
+    (section: string) => push({ view: 'settings', work: null, section }),
+    [push],
+  );
   const openEntity = useCallback(
     (next: Entity) => {
       entities.set(next.id, next);
@@ -215,6 +219,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     go,
     openList,
     openTag,
+    openSettings,
     openEntity,
     entityOf: id => entities.get(id),
     openWork,

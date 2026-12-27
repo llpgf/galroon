@@ -21,6 +21,7 @@ import {
   type ListSummary,
   type Sorting,
 } from './lists';
+import { ListsReload } from './listsReload';
 import { ListDetailsDrawer } from './ListDetailsDrawer';
 import { formatSort, parseSort } from './listView';
 import type { SmartList } from './smartLists';
@@ -201,45 +202,47 @@ export function ListsProvider({ children }: { children: ReactNode }) {
   };
   return (
     <ListsContext.Provider value={value}>
-      {children}
-      {task?.kind === 'manual' && <ListDetailsDrawer onClose={close} onSaved={id => saved(id, false)} />}
-      {(task?.kind === 'edit' || task?.kind === 'copy') && (
-        <ListDetailsDrawer
-          list={{ ...task.list, total: task.list.count ?? 0 }}
-          copy={task.kind === 'copy'}
-          onClose={close}
-          onSaved={id => saved(id, false)}
-        />
-      )}
-      {(task?.kind === 'smart' || task?.kind === 'rules') && (
-        <SmartListDrawer
-          list={task.kind === 'rules' ? task.list : undefined}
-          onClose={close}
-          onSaved={id => saved(id, true)}
-        />
-      )}
-      {task?.kind === 'folder' && (
-        <FolderDrawer
-          folder={task.folder}
-          onClose={close}
-          onSaved={async folder => {
-            if (task.list) await arrange(task.list, { action: 'file', folder_id: folder.id });
-            else reload();
-            toast(t(task.folder ? 'listFolderRenamed' : 'listFolderMade', { name: folder.name }));
-            close();
-          }}
-        />
-      )}
-      {task?.kind === 'delete' && (
-        <DeleteListDrawer
-          name={task.list.name}
-          count={task.list.smart ? undefined : (task.list.count ?? 0)}
-          busy={busy}
-          error={failure}
-          onClose={close}
-          onDelete={() => void remove(task.list)}
-        />
-      )}
+      <ListsReload.Provider value={reload}>
+        {children}
+        {task?.kind === 'manual' && <ListDetailsDrawer onClose={close} onSaved={id => saved(id, false)} />}
+        {(task?.kind === 'edit' || task?.kind === 'copy') && (
+          <ListDetailsDrawer
+            list={{ ...task.list, total: task.list.count ?? 0 }}
+            copy={task.kind === 'copy'}
+            onClose={close}
+            onSaved={id => saved(id, false)}
+          />
+        )}
+        {(task?.kind === 'smart' || task?.kind === 'rules') && (
+          <SmartListDrawer
+            list={task.kind === 'rules' ? task.list : undefined}
+            onClose={close}
+            onSaved={id => saved(id, true)}
+          />
+        )}
+        {task?.kind === 'folder' && (
+          <FolderDrawer
+            folder={task.folder}
+            onClose={close}
+            onSaved={async folder => {
+              if (task.list) await arrange(task.list, { action: 'file', folder_id: folder.id });
+              else reload();
+              toast(t(task.folder ? 'listFolderRenamed' : 'listFolderMade', { name: folder.name }));
+              close();
+            }}
+          />
+        )}
+        {task?.kind === 'delete' && (
+          <DeleteListDrawer
+            name={task.list.name}
+            count={task.list.smart ? undefined : (task.list.count ?? 0)}
+            busy={busy}
+            error={failure}
+            onClose={close}
+            onDelete={() => void remove(task.list)}
+          />
+        )}
+      </ListsReload.Provider>
     </ListsContext.Provider>
   );
 }

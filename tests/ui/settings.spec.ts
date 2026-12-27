@@ -50,6 +50,55 @@ test('every section has its own address, and search leads to one setting', async
   await expect(row('Owner password').getByRole('button')).toBeFocused();
 });
 
+test('a section opens at its top, and Back returns to where it was left', async () => {
+  await page.setViewportSize({ width: 1100, height: 520 });
+  await go('#/settings/shortcuts');
+  const bottom = () =>
+    page.evaluate(() => {
+      window.scrollTo(0, 9999);
+      return window.scrollY;
+    });
+  await expect.poll(bottom).toBeGreaterThan(100);
+  const left = await bottom();
+  await sections().getByRole('link', { name: 'About' }).click();
+  await expect(page.locator('.about-head')).toBeVisible();
+  // Every place the page takes while the section comes back, not only the one it ends at.
+  await page.evaluate(() => {
+    const seen: number[] = ((window as unknown as { seen: number[] }).seen = []);
+    const look = () => {
+      seen.push(window.scrollY);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await sections().getByRole('link', { name: 'Keyboard shortcuts' }).click();
+  await expect(page.locator('[data-section="shortcuts"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => Math.max(...(window as unknown as { seen: number[] }).seen))).toBe(0);
+  expect(await bottom()).toBe(left);
+  await sections().getByRole('link', { name: 'About' }).click();
+  await expect(page.locator('.about-head')).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(left);
+});
+
+test('a section is there at once, without a placeholder first', async () => {
+  await go('#/settings');
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { gaps: string[] }).gaps = []);
+    new MutationObserver(() => {
+      const section = document.querySelector<HTMLElement>('.settings-section:not([hidden])');
+      if (section?.querySelector('.skeleton-panel')) seen.push(section.dataset.section!);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  for (const name of ['Library care', 'Backup & restore', 'Keyboard shortcuts', 'Core']) {
+    await sections().getByRole('link', { name, exact: true }).click();
+    await expect(page.locator('.settings-section:not([hidden]) .set-group').first()).toBeVisible();
+  }
+  expect(await page.evaluate(() => (window as unknown as { gaps: string[] }).gaps)).toEqual([]);
+});
+
 test('theme and language change at once and stay', async () => {
   await go('#/settings');
   await page.locator('.theme-choice').getByRole('radio', { name: 'Light' }).click();
