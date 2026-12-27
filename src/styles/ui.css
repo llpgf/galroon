@@ -351,6 +351,12 @@ kbd {
   left: 0;
   transform-origin: top left;
 }
+.popover-floating {
+  position: fixed;
+  top: var(--float-y);
+  left: var(--float-x);
+  transform-origin: top left;
+}
 @keyframes pop {
   from {
     opacity: 0;
@@ -395,6 +401,16 @@ kbd {
 .menu-item.danger,
 .menu-item.danger > svg {
   color: var(--danger);
+}
+.menu-heading {
+  margin: 6px 10px 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sort-arrow {
+  flex: none;
+  margin-left: 4px;
+  vertical-align: -2px;
 }
 .menu-field {
   flex-direction: row;

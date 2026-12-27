@@ -74,6 +74,153 @@
   margin-top: auto;
   border: 0;
 }
+.side-lists + .nav-section.nav-foot {
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+/* Your lists: the heading stays, the names scroll under it. */
+.side-lists {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 132px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.side-lists > header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+.side-lists > header .btn-icon {
+  width: 28px;
+  height: 28px;
+}
+.side-lists-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.side-lists-title:hover {
+  background: none;
+  color: var(--text);
+}
+.side-lists-title[aria-current="page"] {
+  color: var(--text);
+}
+.side-lists-title > svg {
+  transition: translate 0.2s var(--ease);
+}
+.side-lists-title:hover > svg {
+  translate: 2px;
+}
+.side-lists-none {
+  margin: 4px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.side-lists > ul {
+  position: relative;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+.side-list {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-2);
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.35;
+  text-align: left;
+}
+.side-list:hover {
+  background: var(--fill-2);
+  color: var(--text);
+}
+.side-list[aria-current="page"] {
+  background: var(--fill);
+  color: var(--text);
+  font-weight: 600;
+}
+.side-list:focus-visible {
+  outline-offset: -2px;
+}
+.side-list > span:not(.list-mosaic) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.side-list > svg {
+  flex: none;
+  color: var(--muted);
+}
+.side-list[data-view="thumbs"] {
+  gap: 10px;
+  min-height: 52px;
+}
+.side-list .list-mosaic {
+  width: 30px;
+}
+/* In a low window the lists scroll with everything above them, and Settings stays in reach. */
+@media (min-width: 761px) and (max-height: 760px) {
+  .side nav {
+    scroll-padding-bottom: 48px;
+  }
+  .side-lists {
+    flex: none;
+    min-height: 0;
+  }
+  .side-lists > ul {
+    overflow: visible;
+  }
+  .nav-section.nav-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--sidebar-bg);
+  }
+  /* The gliding marker would scroll away from an item that stays. */
+  .side nav:has(.nav-foot [aria-current="page"])::before {
+    display: none;
+  }
+  .side nav[data-glide] .nav-foot .nav-item[aria-current="page"] {
+    background: var(--fill);
+  }
+}
 .nav-item {
   display: flex;
   align-items: center;

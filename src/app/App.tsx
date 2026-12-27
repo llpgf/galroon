@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, isLocalDesktop } from '../core/api';
+import { ListsProvider } from '../features/lists/ListsProvider';
 import { ToastProvider } from '../ui/Feedback';
 import { CatalogProvider, useCatalog } from './catalog';
 import { PaletteProvider } from './CommandPalette';
@@ -42,9 +43,11 @@ function Entrance() {
       <NavigationProvider>
         <DialogProvider>
           <PaletteProvider>
-            <Shell>
-              <Pages />
-            </Shell>
+            <ListsProvider>
+              <Shell>
+                <Pages />
+              </Shell>
+            </ListsProvider>
           </PaletteProvider>
         </DialogProvider>
       </NavigationProvider>

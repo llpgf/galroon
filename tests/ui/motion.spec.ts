@@ -183,6 +183,8 @@ test('the marker of a choice slides to the next one', async () => {
 
 test('a list can be put in order while its works are still gliding', async () => {
   await go('#/lists');
+  await page.evaluate(() => localStorage.setItem('galroon.listView', 'covers'));
+  await page.reload();
   await page.locator('.list-tile', { hasText: '音樂神作' }).click();
   const entries = page.locator('.list-entry');
   await expect(entries).toHaveCount(4);

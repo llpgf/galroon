@@ -24,6 +24,8 @@ export type ListEntry = {
   current_title?: string;
   notes: string;
   position: number;
+  /** When it was put on the list, in seconds. */
+  added?: number;
   reference_state: 'external' | 'merged' | 'local' | 'missing';
   local_files?: 'available' | 'missing' | 'none';
   local_work_id?: string;
@@ -68,12 +70,23 @@ export async function smartLists(includeDeleted: boolean): Promise<ListSummary[]
   );
   return rows.map(row => ({ ...row, description: '', smart: true, count: null, covers: [] }));
 }
-/** Pinned lists first, then by name the way people read it. */
-export function sortLists(lists: ListSummary[], locale: string) {
+export type Sorting<K extends string> = { key: K; descending: boolean };
+export type ListSortKey = 'name' | 'count';
+export const LISTS_BY_NAME: Sorting<ListSortKey> = { key: 'name', descending: false };
+/**
+ * Pinned lists first, then by name the way people read it, or by how many works they hold. A list whose number is
+ * not known yet stands last either way.
+ */
+export function sortLists(lists: ListSummary[], locale: string, { key, descending } = LISTS_BY_NAME) {
   const names = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+  const turn = descending ? -1 : 1;
+  const compare = (a: ListSummary, b: ListSummary) => {
+    if (key === 'name') return turn * names.compare(a.name, b.name);
+    if (a.count === null || b.count === null) return Number(a.count === null) - Number(b.count === null);
+    return turn * (a.count - b.count) || names.compare(a.name, b.name);
+  };
   return [...lists].sort(
-    (a, b) =>
-      Number(b.pinned) - Number(a.pinned) || names.compare(a.name, b.name) || a.id.localeCompare(b.id),
+    (a, b) => Number(b.pinned) - Number(a.pinned) || compare(a, b) || a.id.localeCompare(b.id),
   );
 }
 
@@ -182,19 +195,23 @@ export function useWorksByKey(keys: string[], generation: number, active = true)
   return { works, settled, error, retry: () => setAttempt(n => n + 1) };
 }
 
-/** All lists for the overview. Smart lists fill in their count and covers as their saved results arrive. */
-export function useListIndex(canWrite: boolean, generation: number, active: boolean) {
+/**
+ * All lists, for the sidebar and the overview. Core counts hand-made lists itself; the number and the covers of a
+ * smart list take a request each, so they are only read while something shows them (`details`).
+ */
+export function useListIndex(canWrite: boolean, generation: number, active: boolean, details: boolean) {
   const [lists, setLists] = useState<ListSummary[] | null>(null),
     [error, setError] = useState(''),
-    [version, setVersion] = useState(0);
-  const loaded = useRef('');
+    [version, setVersion] = useState(0),
+    [read, setRead] = useState<{ key: string; smart: string[] } | null>(null);
+  const loaded = useRef(''),
+    detailed = useRef('');
   useEffect(() => {
     const key = `${canWrite}:${generation}:${version}`;
     if (!active || loaded.current === key) return;
     let live = true;
-    void (async () => {
-      try {
-        const [manual, smart] = await Promise.all([manualLists(canWrite), smartLists(canWrite)]);
+    void Promise.all([manualLists(canWrite), smartLists(canWrite)])
+      .then(([manual, smart]) => {
         if (!live) return;
         loaded.current = key;
         setError('');
@@ -208,35 +225,37 @@ export function useListIndex(canWrite: boolean, generation: number, active: bool
             }),
           ];
         });
-        for (const list of smart) {
-          if (list.deleted) continue;
-          const result = await api<SmartResult>(`/smart-lists/${encodeURIComponent(list.id)}/results`).catch(
-            () => null,
-          );
-          if (!live) return;
-          if (!result?.computed) continue;
-          setLists(
-            old =>
-              old?.map(row =>
-                row.id === list.id
-                  ? {
-                      ...row,
-                      count: result.total ?? null,
-                      covers: result.entries.slice(0, 4).map(entry => entry.work_key),
-                    }
-                  : row,
-              ) || old,
-          );
-        }
-      } catch (e) {
+        setRead({ key, smart: smart.filter(list => !list.deleted).map(list => list.id) });
+      })
+      .catch(e => {
         if (live) setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
+      });
     return () => {
       live = false;
     };
   }, [canWrite, generation, version, active]);
-  return { lists, error, reload: () => setVersion(n => n + 1) };
+  useEffect(() => {
+    if (!details || !read || detailed.current === read.key) return;
+    let live = true;
+    void (async () => {
+      for (const id of read.smart) {
+        const result = await api<SmartResult>(`/smart-lists/${encodeURIComponent(id)}/results`).catch(
+          () => null,
+        );
+        if (!live) return;
+        if (!result?.computed) continue;
+        const count = result.total ?? null,
+          covers = result.entries.slice(0, 4).map(entry => entry.work_key);
+        setLists(old => old?.map(row => (row.id === id ? { ...row, count, covers } : row)) || old);
+      }
+      detailed.current = read.key;
+    })();
+    return () => {
+      live = false;
+    };
+  }, [details, read]);
+  const reload = useCallback(() => setVersion(n => n + 1), []);
+  return { lists, error, reload };
 }
 
 /** One hand-made list with the pages read so far. Changes run one after another on the newest revision. */
@@ -344,24 +363,33 @@ export function useManualList(id: string, generation: number, onChanged: () => v
     },
     [edit, reorder],
   );
-  const more = useCallback(async () => {
-    const base = current.current;
-    if (!base || base.next_after === null || waiting.current) return;
-    setLoadingMore(true);
-    const mine = epoch.current;
-    try {
-      const page = await api<ManualList>(`${path}?revision=${base.revision}&after=${base.next_after}`).catch(
-        () => null,
-      );
-      if (mine !== epoch.current) return;
-      if (page) show({ ...page, entries: [...base.entries, ...page.entries] });
-      else await read(base.entries.length + 1);
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [path, read, show]);
+  /** The next page, or with `all` everything that is left, shown in one go. */
+  const more = useCallback(
+    async (all = false) => {
+      const base = current.current;
+      if (!base || base.next_after === null || waiting.current) return;
+      setLoadingMore(true);
+      const mine = epoch.current;
+      try {
+        let page: ManualList | null = base;
+        const entries = [...base.entries];
+        do {
+          page = await api<ManualList>(`${path}?revision=${base.revision}&after=${page.next_after}`).catch(
+            () => null,
+          );
+          if (mine !== epoch.current) return;
+          if (page) entries.push(...page.entries);
+        } while (all && page && page.next_after !== null);
+        if (page) show({ ...page, entries });
+        else await read(all ? base.total : base.entries.length + 1);
+      } catch (e) {
+        setLoadError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingMore(false);
+      }
+    },
+    [path, read, show],
+  );
   /** The revision once every change of ours has landed. */
   const settled = useCallback(async () => {
     await queue.current;

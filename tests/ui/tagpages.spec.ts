@@ -208,7 +208,7 @@ test('puts a whole tag into a list as it is now, or into one that keeps up', asy
   await sheet().getByRole('textbox', { name: 'Name' }).fill('Shelf always');
   await expect(sheet().locator('.rule-count')).toHaveText('3 works match');
   await sheet().getByRole('button', { name: 'Create list' }).click();
-  await expect(page.locator('.list-entry')).toHaveCount(3);
+  await expect(page.locator('.list-row')).toHaveCount(3);
   // One more work gets the tag: the one list stays, the other knows it has to follow. Core does that by itself,
   // but only once no task runs, and the demo always has one; so it is asked to.
   await stage.core.api('/custom-tags/batch', { request_id: randomUUID(), work_ids: [ids[3]], add: [id] });

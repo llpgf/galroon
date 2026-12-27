@@ -56,7 +56,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     sidebarOpen: sidebar === 'open',
     setSidebarOpen: next => setSidebar(next ? 'open' : 'rail'),
   };
-  const display = useMemo(() => ({ names: nameMode, titles: titleMode }), [nameMode, titleMode]);
+  const display = useMemo(
+    () => ({ names: nameMode, titles: titleMode, safe: safe === 'true' }),
+    [nameMode, titleMode, safe],
+  );
   return (
     <PreferencesContext.Provider value={value}>
       <DisplayContext.Provider value={display}>{children}</DisplayContext.Provider>

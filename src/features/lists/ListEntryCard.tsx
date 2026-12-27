@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -11,47 +11,114 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../ui/Button';
 import { MenuItem, Popover } from '../../ui/Menu';
+import { dragProps, type Drag } from './ListRows';
 import type { ListEntry } from './lists';
 
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
-/** A work on a hand-made list: its card, your note on it, and its place, moved by dragging or with the arrows. */
-export function ListEntryCard({
-  entry,
-  title,
-  total,
-  edition,
-  canEdit,
-  dragging,
-  dropSide,
-  children,
-  onMove,
-  onNudge,
-  onEdit,
-  onRemove,
-  drag,
-}: {
+type EntryProps = {
   entry: ListEntry;
   title: string;
   total: number;
   /** The edition kept for this list, by name. */
   edition?: string;
   canEdit: boolean;
-  dragging: boolean;
-  dropSide?: 'before' | 'after';
-  children: ReactNode;
+  /** False while the list is sorted or searched: its own order is not on the page then. */
+  canMove: boolean;
   onMove: (position: number) => void;
   /** One keyboard step; several in a row are saved together. */
   onNudge: (position: number) => void;
   onEdit: () => void;
   onRemove: () => void;
-  drag: {
-    start: (e: DragEvent<HTMLElement>) => void;
-    over: (e: DragEvent<HTMLElement>) => void;
-    drop: (e: DragEvent<HTMLElement>) => void;
-    end: () => void;
+};
+/** What is kept with a work on this list, and how it can be changed. A card and a row lay the same parts out. */
+export function entryParts({
+  entry,
+  title,
+  total,
+  edition,
+  canEdit,
+  canMove,
+  onMove,
+  onNudge,
+  onEdit,
+  onRemove,
+}: EntryProps) {
+  return {
+    remark: <EntryNote entry={entry} edition={edition} onEdit={onEdit} />,
+    grip: canEdit && canMove && <EntryGrip entry={entry} title={title} total={total} onNudge={onNudge} />,
+    menu: canEdit && (
+      <EntryActions
+        entry={entry}
+        title={title}
+        total={total}
+        canMove={canMove}
+        onMove={onMove}
+        onEdit={onEdit}
+        onRemove={onRemove}
+      />
+    ),
   };
+}
+
+/** A work on a hand-made list: its card, your note on it, and its place, moved by dragging or with the arrows. */
+export function ListEntryCard({
+  entry,
+  parts,
+  dragging,
+  dropSide,
+  drag,
+  children,
+}: {
+  entry: ListEntry;
+  parts: ReturnType<typeof entryParts>;
+  dragging: boolean;
+  dropSide?: 'before' | 'after';
+  drag?: Drag;
+  children: ReactNode;
 }) {
+  return (
+    <li
+      className="list-entry"
+      data-entry-id={entry.id}
+      data-dragging={dragging || undefined}
+      data-drop={dropSide}
+      {...dragProps(drag)}
+    >
+      {children}
+      {parts.remark}
+      {parts.grip}
+      {parts.menu}
+    </li>
+  );
+}
+
+function EntryNote({ entry, edition, onEdit }: { entry: ListEntry; edition?: string; onEdit: () => void }) {
+  const { t } = useTranslation();
+  const merged = entry.merge_variants?.length;
+  const state =
+    entry.reference_state === 'merged'
+      ? t('listState_merged')
+      : entry.local_files && entry.local_files !== 'available'
+        ? t('listFiles_' + entry.local_files)
+        : '';
+  if (!entry.notes && !edition && !state && !merged) return null;
+  return (
+    <button type="button" className="list-entry-note" onClick={onEdit}>
+      {entry.notes && <span>{entry.notes}</span>}
+      {edition && <small>{t('listEditionNamed', { name: edition })}</small>}
+      {!!merged && <small>{t('listMergeHistory', { count: merged })}</small>}
+      {state && <small className={entry.local_files === 'missing' ? 'warn' : undefined}>{state}</small>}
+    </button>
+  );
+}
+
+function EntryGrip({
+  entry,
+  title,
+  total,
+  onNudge,
+}: Pick<EntryProps, 'entry' | 'title' | 'total' | 'onNudge'>) {
   const { t } = useTranslation();
   const key = (e: KeyboardEvent) => {
     const position =
@@ -60,74 +127,47 @@ export function ListEntryCard({
     e.preventDefault();
     onNudge(position);
   };
-  const merged = !!entry.merge_variants?.length;
-  const state =
-    entry.reference_state === 'merged'
-      ? t('listState_merged')
-      : entry.local_files && entry.local_files !== 'available'
-        ? t('listFiles_' + entry.local_files)
-        : '';
   return (
-    <li
-      className="list-entry"
-      data-entry-id={entry.id}
-      data-dragging={dragging || undefined}
-      data-drop={dropSide}
-      draggable={canEdit || undefined}
-      onDragStart={canEdit ? drag.start : undefined}
-      onDragOver={canEdit ? drag.over : undefined}
-      onDrop={canEdit ? drag.drop : undefined}
-      onDragEnd={canEdit ? drag.end : undefined}
+    <button
+      type="button"
+      className="list-entry-grip"
+      aria-label={t('listDrag', { title, position: entry.position, total })}
+      title={t('listDragHint')}
+      onKeyDown={key}
     >
-      {children}
-      {(entry.notes || edition || state || merged) && (
-        <button type="button" className="list-entry-note" onClick={onEdit}>
-          {entry.notes && <span>{entry.notes}</span>}
-          {edition && <small>{t('listEditionNamed', { name: edition })}</small>}
-          {merged && <small>{t('listMergeHistory', { count: entry.merge_variants!.length })}</small>}
-          {state && <small className={entry.local_files === 'missing' ? 'warn' : undefined}>{state}</small>}
-        </button>
+      <GripVertical size={14} aria-hidden="true" />
+      {entry.position}
+    </button>
+  );
+}
+
+function EntryActions(props: Omit<EntryProps, 'canEdit' | 'onNudge' | 'edition'>) {
+  const { t } = useTranslation();
+  const { onMove, onEdit, onRemove } = props;
+  return (
+    <Popover
+      className="list-entry-menu"
+      label={t('listEntryActions', { title: props.title })}
+      icon={<MoreHorizontal size={17} />}
+    >
+      {close => (
+        <EntryMenu
+          {...props}
+          onMove={position => {
+            close();
+            onMove(position);
+          }}
+          onEdit={() => {
+            close();
+            onEdit();
+          }}
+          onRemove={() => {
+            close();
+            onRemove();
+          }}
+        />
       )}
-      {canEdit && (
-        <>
-          <button
-            type="button"
-            className="list-entry-grip"
-            aria-label={t('listDrag', { title, position: entry.position, total })}
-            title={t('listDragHint')}
-            onKeyDown={key}
-          >
-            <GripVertical size={14} aria-hidden="true" />
-            {entry.position}
-          </button>
-          <Popover
-            className="list-entry-menu"
-            label={t('listEntryActions', { title })}
-            icon={<MoreHorizontal size={17} />}
-          >
-            {close => (
-              <EntryMenu
-                entry={entry}
-                title={title}
-                total={total}
-                onMove={position => {
-                  close();
-                  onMove(position);
-                }}
-                onEdit={() => {
-                  close();
-                  onEdit();
-                }}
-                onRemove={() => {
-                  close();
-                  onRemove();
-                }}
-              />
-            )}
-          </Popover>
-        </>
-      )}
-    </li>
+    </Popover>
   );
 }
 
@@ -135,17 +175,11 @@ function EntryMenu({
   entry,
   title,
   total,
+  canMove,
   onMove,
   onEdit,
   onRemove,
-}: {
-  entry: ListEntry;
-  title: string;
-  total: number;
-  onMove: (position: number) => void;
-  onEdit: () => void;
-  onRemove: () => void;
-}) {
+}: Omit<EntryProps, 'canEdit' | 'onNudge' | 'edition'>) {
   const { t } = useTranslation();
   const [step, setStep] = useState<'menu' | 'position' | 'remove'>('menu'),
     [position, setPosition] = useState(String(entry.position));
@@ -190,20 +224,28 @@ function EntryMenu({
       <MenuItem icon={<StickyNote size={16} />} onSelect={onEdit}>
         {t(entry.local_work_id ? 'listEditEntry' : 'listEntryNotes')}
       </MenuItem>
-      <hr />
-      <MenuItem icon={<ArrowUpToLine size={16} />} disabled={entry.position === 1} onSelect={() => onMove(1)}>
-        {t('listMoveFirst')}
-      </MenuItem>
-      <MenuItem
-        icon={<ArrowDownToLine size={16} />}
-        disabled={entry.position === total}
-        onSelect={() => onMove(total)}
-      >
-        {t('listMoveLast')}
-      </MenuItem>
-      <MenuItem icon={<Hash size={16} />} disabled={total < 2} onSelect={() => setStep('position')}>
-        {t('listMoveTo')}
-      </MenuItem>
+      {canMove && (
+        <>
+          <hr />
+          <MenuItem
+            icon={<ArrowUpToLine size={16} />}
+            disabled={entry.position === 1}
+            onSelect={() => onMove(1)}
+          >
+            {t('listMoveFirst')}
+          </MenuItem>
+          <MenuItem
+            icon={<ArrowDownToLine size={16} />}
+            disabled={entry.position === total}
+            onSelect={() => onMove(total)}
+          >
+            {t('listMoveLast')}
+          </MenuItem>
+          <MenuItem icon={<Hash size={16} />} disabled={total < 2} onSelect={() => setStep('position')}>
+            {t('listMoveTo')}
+          </MenuItem>
+        </>
+      )}
       <hr />
       <MenuItem icon={<Trash2 size={16} />} danger onSelect={() => setStep('remove')}>
         {t('listRemoveEntry')}

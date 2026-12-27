@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 import {
   ListPlus,
   ListX,
@@ -20,16 +20,22 @@ import { EmptyState, Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { useSettle } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
+import { titleFor } from '../library/library';
 import { WorkCard } from '../library/WorkCard';
 import { useOpenFiles } from '../work/useOpenFiles';
 import { useQuickEdit } from '../work/useQuickEdit';
+import { DeleteListDrawer } from './DeleteListDrawer';
 import { ListHeader } from './ListHeader';
+import { ListRow, ListRows } from './ListRows';
+import { ListToolbar } from './ListToolbar';
+import { progressOf, type Row } from './listView';
 import { LoadMore } from './LoadMore';
 import { rememberList, useReceipts, useWorksByKey } from './lists';
 import { ReferenceCard } from './ReferenceCard';
 import { SmartListDrawer } from './SmartListDrawer';
 import { summarizeRule } from './smartLists';
 import { useRuleOptions } from './useRuleOptions';
+import { useListView } from './useListView';
 import { useSmartList } from './useSmartList';
 
 /** A list filled by rules: the rules in words, the works they found, and what they could not judge. */
@@ -52,13 +58,30 @@ export function SmartListPage({
   const smart = useSmartList(id, generation, canWrite, active);
   const { list, result, computing } = smart;
   const { options, ready } = useRuleOptions(generation, active);
-  const entries = result?.entries || [];
-  const grid = useSettle<HTMLOListElement>(entries.map(entry => entry.work_key).join());
+  const entries = useMemo(() => result?.entries || [], [result]);
   const { works, settled } = useWorksByKey(
     entries.map(entry => entry.work_key),
     generation,
     active,
   );
+  const rows = useMemo(
+    () =>
+      entries.map((entry, index): Row => {
+        const work = works.get(entry.work_key);
+        return {
+          work,
+          id: entry.work_key,
+          position: index + 1,
+          title: work ? titleFor(work, titleMode) : entry.title,
+          notes: '',
+        };
+      }),
+    [entries, works, titleMode],
+  );
+  const complete = !!result && result.next_after == null;
+  const known = rows.every(row => settled.has(row.id));
+  const look = useListView(rows, { source: result, complete, known, readAll: () => void smart.more(true) });
+  const grid = useSettle<HTMLElement>(look.view + look.shown.map(row => row.id).join());
   const [sheet, setSheet] = useState<'edit' | 'delete' | 'convert' | null>(null),
     [busy, setBusy] = useState(false);
   if (!list || !result)
@@ -93,6 +116,44 @@ export function SmartListPage({
     toast(t(action === 'delete' ? 'listDeletedToast' : 'listRestored', { name: list.name }));
     if (action === 'delete') back();
   };
+  const onStatus = canWrite ? (work: Work, status: string) => void quickEdit(work, { status }) : undefined;
+  const items = look.shown.map(row => {
+    const { id: key, work, title } = row;
+    const outside = key.startsWith('vndb:'),
+      missing = !work && settled.has(key);
+    const reference = missing && outside ? () => openReference({ id: key.slice(5), title }) : undefined;
+    if (look.view === 'rows')
+      return (
+        <ListRow
+          key={key}
+          row={row}
+          id={work?.id || (outside ? key.slice(5) : key)}
+          columns={look.columns.filter(column => column !== 'added')}
+          safe={safe}
+          state={missing ? t(outside ? 'listState_external' : 'listState_missing') : undefined}
+          onOpen={work ? () => openWork(work) : reference}
+          onStatus={onStatus}
+        />
+      );
+    return (
+      <li key={key} className="list-entry">
+        {work ? (
+          <WorkCard
+            work={work}
+            safe={safe}
+            titleMode={titleMode}
+            onOpen={openWork}
+            onFiles={(item: Work) => void files.open(item)}
+            onStatus={onStatus}
+          />
+        ) : missing ? (
+          <ReferenceCard id={key} title={title} gone={!outside} onOpen={reference} />
+        ) : (
+          <Skeleton className="skeleton-cover" />
+        )}
+      </li>
+    );
+  });
   const problem = result.update_error || smart.error || smart.loadError;
   return (
     <div className="list-page">
@@ -100,7 +161,8 @@ export function SmartListPage({
         name={list.name}
         description={list.description}
         pinned={list.pinned}
-        cover={entries.map(entry => works.get(entry.work_key)?.cover).find(Boolean)}
+        works={rows.flatMap(row => row.work || []).slice(0, 4)}
+        progress={result.computed && complete && known ? progressOf(rows, result.total || 0) : null}
         safe={safe}
         facts={
           <>
@@ -237,48 +299,43 @@ export function SmartListPage({
             <p>{t('smartUnknownWhy')}</p>
           </details>
         )}
+        {entries.length > 0 && <ListToolbar look={look} dated={false} />}
         {result.computed && !entries.length ? (
           <EmptyState compact icon={<SearchX size={28} />} title={t('smartNoMatches')}>
             {canEdit ? t('smartNoMatchesHint') : undefined}
           </EmptyState>
         ) : !result.computed && !computing && !repair ? (
           <p className="hint">{t('smartNotComputed')}</p>
+        ) : entries.length > 0 && !items.length ? (
+          <EmptyState
+            compact
+            icon={<SearchX size={28} />}
+            title={t('listNoneFound')}
+            action={<Button onClick={() => look.setQuery('')}>{t('clearSearch')}</Button>}
+          />
+        ) : look.view === 'rows' ? (
+          entries.length > 0 && (
+            <ListRows
+              label={list.name}
+              columns={look.columns.filter(column => column !== 'added')}
+              sort={look.sort}
+              onSort={look.turn}
+              menus={false}
+              body={grid as RefObject<HTMLDivElement | null>}
+            >
+              {items}
+            </ListRows>
+          )
         ) : (
-          <ol ref={grid} className="work-grid list-grid" aria-label={list.name}>
-            {entries.map(entry => {
-              const work = works.get(entry.work_key),
-                external = entry.work_key.startsWith('vndb:');
-              return (
-                <li key={entry.work_key} className="list-entry">
-                  {work ? (
-                    <WorkCard
-                      work={work}
-                      safe={safe}
-                      titleMode={titleMode}
-                      onOpen={openWork}
-                      onFiles={(item: Work) => void files.open(item)}
-                      onStatus={canWrite ? (item, status) => quickEdit(item, { status }) : undefined}
-                    />
-                  ) : settled.has(entry.work_key) ? (
-                    <ReferenceCard
-                      id={entry.work_key}
-                      title={entry.title}
-                      gone={!external}
-                      onOpen={
-                        external
-                          ? () => openReference({ id: entry.work_key.slice(5), title: entry.title })
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <Skeleton className="skeleton-cover" />
-                  )}
-                </li>
-              );
-            })}
+          <ol
+            ref={grid as RefObject<HTMLOListElement | null>}
+            className="work-grid list-grid"
+            aria-label={list.name}
+          >
+            {items}
           </ol>
         )}
-        {result.next_after != null && (
+        {result.next_after != null && !look.arranged && (
           <LoadMore
             shown={entries.length}
             total={result.total || 0}
@@ -315,24 +372,13 @@ export function SmartListPage({
         />
       )}
       {sheet === 'delete' && (
-        <Drawer
-          title={t('listAction_delete')}
-          locked={busy}
+        <DeleteListDrawer
+          name={list.name}
+          busy={busy}
+          error={smart.error}
           onClose={() => setSheet(null)}
-          footer={
-            <>
-              <Button data-autofocus disabled={busy} onClick={() => setSheet(null)}>
-                {t('cancel')}
-              </Button>
-              <Button variant="danger" loading={busy} onClick={() => void change('delete')}>
-                {t('listAction_delete')}
-              </Button>
-            </>
-          }
-        >
-          <p>{t('smartDeleteConfirm', { name: list.name })}</p>
-          {smart.error && <Notice tone="danger">{smart.error}</Notice>}
-        </Drawer>
+          onDelete={() => void change('delete')}
+        />
       )}
     </div>
   );

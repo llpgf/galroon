@@ -199,15 +199,49 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     'lists-new',
     async page => {
       await visit('#/lists')(page);
-      await page.locator('.new-list .btn').click();
+      await page.locator('main .new-list .btn').click();
     },
+  ],
+  [
+    'lists-menu',
+    async page => {
+      await visit('#/lists')(page);
+      await page.locator('.list-tiles > li').nth(1).hover();
+      await page.locator('.list-tile-menu .btn-icon').nth(1).click();
+    },
+  ],
+  [
+    'side-lists',
+    list('音樂神作', async page => {
+      await page.locator('.side-lists .btn-icon').last().click();
+      await page.locator('.side-lists .menu-item').last().click();
+      await page.waitForTimeout(600);
+    }),
+  ],
+  [
+    'side-rail',
+    list('音樂神作', async page => {
+      await page.locator('.side').hover();
+      await page.locator('.side-toggle').click();
+    }),
   ],
   ['list', list('夏天要玩的')],
   [
+    'list-covers',
+    list('夏天要玩的', async page => page.locator('.list-body .list-toolbar [role="radio"]').last().click()),
+  ],
+  [
+    'list-sorted',
+    list('夏天要玩的', async page => {
+      await page.locator('.list-columns .col-year button').click();
+      await page.locator('.list-body .list-toolbar .popover-anchor button').first().click();
+    }),
+  ],
+  [
     'list-entry',
     list('等特價', async page => {
-      await page.locator('.list-entry').nth(1).hover();
-      await page.locator('.list-entry').nth(1).locator('.list-entry-menu button').first().click();
+      await page.locator('.list-row').nth(1).hover();
+      await page.locator('.list-row').nth(1).locator('.list-entry-menu button').first().click();
     }),
   ],
   [
@@ -351,6 +385,7 @@ const LIGHT = [
     'settings-favourites-review',
     'settings-care-clearing',
     'list',
+    'side-lists',
     'list-rules',
     'stats',
     'organize',
@@ -381,6 +416,7 @@ const LIGHT = [
     'settings-favourites-review',
     'settings-care-clearing',
     'list',
+    'list-covers',
     'list-rules',
     'stats',
     'settings',
@@ -402,6 +438,7 @@ const LIGHT = [
     'settings-care-clearing',
     'home',
     'work',
+    'list',
     'list-smart',
     'list-rules',
     'stats',

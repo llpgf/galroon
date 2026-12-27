@@ -1,10 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Check, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { CatalogGenerationContext } from '../../core/useOwnedWorks';
 import { Button } from '../../ui/Button';
+import { DisplayContext } from '../../ui/display';
 import { Drawer } from '../../ui/Drawer';
 import { Notice, Skeleton, useToast } from '../../ui/Feedback';
-import { manualLists, recentLists, rememberList, sortLists, useReceipts, type ListSummary } from './lists';
+import { CoverMosaic } from './CoverMosaic';
+import {
+  manualLists,
+  recentLists,
+  rememberList,
+  sortLists,
+  useReceipts,
+  useWorksByKey,
+  type ListSummary,
+} from './lists';
 
 export type ListMember = { work_key: string; title: string };
 const LIMIT = 10000;
@@ -44,6 +55,13 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
       .catch(e => setError(e instanceof Error ? e.message : String(e)));
   };
   useEffect(load, []);
+  const generation = useContext(CatalogGenerationContext),
+    { safe = false } = useContext(DisplayContext);
+  const { works } = useWorksByKey(
+    (lists || []).flatMap(list => list.covers),
+    generation,
+    !safe,
+  );
   const name = query.trim();
   const found = (lists || []).filter(list => folded(list.name).includes(folded(query)));
   const exists = lists?.some(list => folded(list.name) === folded(query));
@@ -97,7 +115,7 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
       setBusy(false);
     }
   };
-  const row = (id: string, label: string, detail: string, pressed: boolean, icon?: boolean) => (
+  const row = (id: string, label: string, detail: string, pressed: boolean, covers?: string[]) => (
     <li key={id}>
       <button
         type="button"
@@ -106,9 +124,14 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
         disabled={busy}
         onClick={() => setTarget(id)}
       >
-        <i className={icon ? 'pick-mark plain' : 'pick-mark round'} aria-hidden="true">
-          {icon ? <Plus size={15} /> : pressed && <Check size={12} strokeWidth={3} />}
+        <i className={covers ? 'pick-mark round' : 'pick-mark plain'} aria-hidden="true">
+          {!covers ? <Plus size={15} /> : pressed && <Check size={12} strokeWidth={3} />}
         </i>
+        {covers && (
+          <span className="pick-cover">
+            <CoverMosaic works={covers.flatMap(key => works.get(key) || [])} safe={safe} />
+          </span>
+        )}
         <span className="pick-text">
           <strong>{label}</strong>
         </span>
@@ -174,9 +197,15 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
         ) : (
           <ul className="pick-list">
             {found.map(list =>
-              row(list.id, list.name, t('listCount', { count: list.count ?? 0 }), chosen?.id === list.id),
+              row(
+                list.id,
+                list.name,
+                t('listCount', { count: list.count ?? 0 }),
+                chosen?.id === list.id,
+                list.covers,
+              ),
             )}
-            {name && !exists && row('new', t('listCreateNamed', { name }), '', making, true)}
+            {name && !exists && row('new', t('listCreateNamed', { name }), '', making)}
           </ul>
         )}
         {lists && !lists.length && !name && <p className="hint">{t('listCreateFirst')}</p>}

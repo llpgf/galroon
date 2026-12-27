@@ -56,3 +56,13 @@ describe('the order of lists', () => {
     expect(byRecent(lists, ['1', 'gone', '4'], 'en').map(l => l.id)).toEqual(['1', '4', '3', '2']);
   });
 });
+describe('the lists by their size', () => {
+  const sized = (id: string, count: number | null, pinned = false) => ({ ...list(id, id, pinned), count });
+  const lists = [sized('few', 2), sized('unread', null), sized('many', 9), sized('pinned', 1, true)];
+  it('keeps pinned ones first and unread ones last, whichever way', () => {
+    const order = (descending: boolean) =>
+      sortLists(lists, 'en', { key: 'count', descending }).map(l => l.id);
+    expect(order(true)).toEqual(['pinned', 'many', 'few', 'unread']);
+    expect(order(false)).toEqual(['pinned', 'few', 'many', 'unread']);
+  });
+});

@@ -42,6 +42,7 @@ export function Cover({
   studio,
   source,
   hidden,
+  still,
   className = '',
 }: {
   id: string;
@@ -50,6 +51,8 @@ export function Cover({
   source?: string | null;
   /** Artwork is switched off in the preferences. */
   hidden?: boolean;
+  /** A small copy that stands for something else, such as a list: it never travels when a work is opened. */
+  still?: boolean;
   className?: string;
 }) {
   const frame = useRef<HTMLSpanElement>(null);
@@ -59,7 +62,12 @@ export function Cover({
   const [measured, setMeasured] = useState<{ url: string; shape: 'tall' | 'wide' } | null>(null);
   const shape = measured && measured.url === url ? measured.shape : null;
   return (
-    <span ref={frame} className={`cover-frame ${className}`} data-cover={id} data-shape={shape || undefined}>
+    <span
+      ref={frame}
+      className={`cover-frame ${className}`}
+      data-cover={still ? undefined : id}
+      data-shape={shape || undefined}
+    >
       {shape === null && <DrawnCover id={id} title={title} studio={studio} />}
       {url && shape === 'wide' && <img className="cover-bleed" src={url} alt="" aria-hidden="true" />}
       {url && (
