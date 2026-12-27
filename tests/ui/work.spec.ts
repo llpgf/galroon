@@ -68,6 +68,44 @@ test('copies the game to this computer and goes on after the sheet is closed', a
   expect(copies[0].items).toHaveLength(3);
 });
 
+test('the facts under the title are whole at every width, and no line begins with a dot', async () => {
+  await openWork(ONE);
+  for (const width of [1440, 1100, 900, 780, 375]) {
+    await page.setViewportSize({ width, height: 860 });
+    // The new width reaches the page a moment later.
+    await page.waitForFunction(
+      wide => innerWidth === wide && new Promise(done => setTimeout(() => done(true), 250)),
+      width,
+    );
+    const facts = await page.locator('.work-facts').evaluate(line => {
+      const shown = line.getBoundingClientRect(),
+        inset = getComputedStyle(line).clipPath.match(/inset\(.* (\S+)px\)/);
+      const from = shown.left + Number(inset?.[1] ?? 0);
+      return [...line.children].map(fact => {
+        const text = document.createRange();
+        text.selectNodeContents(fact);
+        const dot = getComputedStyle(fact, '::before'),
+          { left, top } = text.getBoundingClientRect();
+        const spot = fact.getBoundingClientRect().left + parseFloat(dot.left);
+        return {
+          whole: left >= from,
+          top,
+          left,
+          dotted: dot.content !== 'none' && spot + parseFloat(dot.width) > from,
+        };
+      });
+    });
+    const title = await page.locator('.work-names h1').evaluate(h1 => h1.getBoundingClientRect().left);
+    facts.forEach((fact, i) => {
+      const begins = i === 0 || fact.left <= facts[i - 1].left;
+      expect(fact, `fact ${i} at ${width}`).toMatchObject({ whole: true });
+      if (!begins) return;
+      expect(fact.dotted, `dot before fact ${i} at ${width}`).toBe(false);
+      expect(Math.abs(fact.left - title), `edge of fact ${i} at ${width}`).toBeLessThan(3);
+    });
+  }
+});
+
 test('asks a paired computer once where the source is, then opens the folder', async () => {
   await actAsPc(page, stage.core, true);
   await openWork(ONE);
