@@ -2,7 +2,7 @@
   position: sticky;
   top: var(--bar-h);
   z-index: 24;
-  padding: 0 var(--gutter);
+  padding: 0 var(--page-edge);
   background: var(--glass);
   -webkit-backdrop-filter: var(--blur);
   backdrop-filter: var(--blur);
@@ -22,6 +22,17 @@
 }
 .library-bar-end .segmented {
   margin-left: 6px;
+}
+/* The number hangs in the space beside the word, or the first tag chosen would push along the panel it is chosen in. */
+.filter-toggle {
+  position: relative;
+  margin-right: 8px;
+}
+.filter-toggle > .count-badge {
+  position: absolute;
+  top: 50%;
+  left: calc(100% - 10px);
+  translate: 0 -50%;
 }
 .status-tabs {
   display: flex;
@@ -74,6 +85,12 @@
   align-items: center;
   gap: 6px;
   padding: 0 0 10px;
+}
+/* The tabs keep the line they stand on; what is on follows below it. */
+.library-controls:not(:has(> [data-rows])) ~ .filter-chips {
+  margin-inline: calc(var(--page-edge) * -1);
+  padding: 9px var(--page-edge) 10px;
+  border-top: 1px solid var(--line);
 }
 .chip {
   display: inline-flex;
@@ -393,12 +410,15 @@
 }
 .work-card-facts {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
   margin: 3px 0 0;
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.4;
+}
+.work-card-facts :is(.status-dot, .work-card-mark) {
+  align-self: center;
 }
 .work-card-facts .status-dot {
   width: 7px;
@@ -415,9 +435,13 @@
   min-width: 0;
 }
 .work-card-by,
-.work-card-by button {
+.work-card-by button,
+.work-card-by > .work-card-studio {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.work-card-by > .work-card-studio {
+  display: block;
 }
 .work-card-by button {
   display: block;
@@ -429,6 +453,12 @@
 }
 .work-card-by + span {
   flex: none;
+}
+@media (max-width: 760px) {
+  /* Three covers beside each other leave room for one of the two. */
+  .work-card-by + span {
+    display: none;
+  }
 }
 .work-card-mark {
   display: inline-grid;
@@ -560,22 +590,30 @@
   user-select: none;
 }
 
+/* Without room for both, the statuses take a line of their own with an edge below them (useRows). */
+.library-bar[data-rows] {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding-bottom: 6px;
+}
+[data-rows] > .status-tabs {
+  flex: 1 1 100%;
+  min-height: 42px;
+  margin-inline: calc(var(--page-edge) * -1);
+  padding-inline: calc(var(--page-edge) - 10px);
+  border-bottom: 1px solid var(--line);
+}
+[data-rows] > .library-bar-end {
+  flex: 1;
+}
+[data-rows] > .library-bar-end > .segmented {
+  margin-left: auto;
+}
+/* A row of its own now: its words start where everything else does. */
+[data-rows] > .library-bar-end > .filter-toggle:first-child {
+  margin-left: -14px;
+}
 @media (max-width: 1100px) {
-  .library-bar {
-    flex-wrap: wrap;
-    gap: 0 16px;
-    padding-bottom: 6px;
-  }
-  .status-tabs {
-    min-height: 40px;
-    flex: 1 1 100%;
-  }
-  .library-bar-end {
-    flex: 1;
-  }
-  .library-bar-end > .segmented {
-    margin-left: auto;
-  }
   .facet-panel {
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     max-height: 60vh;
@@ -607,4 +645,13 @@
   .selection-bar .selection-clear {
     display: none;
   }
+}
+
+.work-grid {
+  transition: opacity 0.2s;
+}
+/* The last answer, while the next one is on its way. A quick one is over before it shows. */
+.work-grid[aria-busy][aria-hidden] {
+  opacity: 0.4;
+  transition: opacity 0.25s 0.12s;
 }

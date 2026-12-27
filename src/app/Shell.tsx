@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Activity,
   Archive,
@@ -26,9 +26,11 @@ import { SideLists } from '../features/lists/SideLists';
 import { IconButton } from '../ui/Button';
 import { useGlide } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
+import { useMedia } from '../ui/useMedia';
 import { BrandMark } from './BrandMark';
 import { useCatalog } from './catalog';
 import { ConnectionBanner } from './ConnectionBanner';
+import { MoreButton, MoreSheet } from './MoreNav';
 import { useNavigation } from './navigation';
 import { usePreferences } from './preferences';
 import type { View } from './route';
@@ -53,6 +55,8 @@ const GROUPS = [
     ['quarantine', Archive],
   ],
 ] as const;
+/** What a phone has room for along its lower edge: the first four of these the session may see. */
+const PHONE: View[] = ['home', 'library', 'lists', 'organize', 'favourites'];
 
 /** Sidebar, banners and the page area. Everything inside goes quiet while the collection can't be reached. */
 export function Shell({ children }: { children: ReactNode }) {
@@ -63,7 +67,11 @@ export function Shell({ children }: { children: ReactNode }) {
     { sidebarOpen, setSidebarOpen, theme, setTheme } = usePreferences(),
     { beside } = useLists();
   const running = jobPage.items.filter(j => ['running', 'queued', 'pausing'].includes(j.state)).length;
-  const nav = useGlide<HTMLElement>('.nav-item[aria-current="page"]', route.view);
+  const phone = useMedia('(max-width: 760px)'),
+    // The page the sheet was opened on: it goes away together with that page.
+    [moreOn, setMoreOn] = useState<View | null>(null),
+    more = moreOn === route.view;
+  const nav = useGlide<HTMLElement>('.nav-item[aria-current]', route.view + phone);
   const online = !isDesktop || connection.phase === 'connected';
   const item = (view: View, Icon: typeof House, badge?: { count: number; live?: boolean }) => (
     <button
@@ -73,13 +81,61 @@ export function Shell({ children }: { children: ReactNode }) {
       data-view={view}
       aria-current={route.view === view ? 'page' : undefined}
       title={sidebarOpen ? undefined : t(view)}
-      onClick={() => go(view)}
+      onClick={() => {
+        if (view === route.view) setMoreOn(null);
+        go(view);
+      }}
     >
       <Icon size={18} aria-hidden="true" />
       <span>{t(view)}</span>
       {!!badge?.count && <small className={badge.live ? 'live' : undefined}>{badge.count}</small>}
     </button>
   );
+  const groups = GROUPS.map(group =>
+    group
+      .filter(([view]) => (view === 'quarantine' ? canFile : canWrite || view !== 'organize'))
+      // With room for the lists themselves, their own heading takes the place of this entry.
+      .filter(([view]) => view !== 'lists' || !beside)
+      .map(([view, Icon]) => ({
+        view,
+        node: item(
+          view,
+          Icon,
+          view === 'organize'
+            ? { count: summary.unassigned }
+            : view === 'tasks'
+              ? { count: running, live: true }
+              : undefined,
+        ),
+      })),
+  );
+  const themes = (
+    <Segmented
+      className="theme-switch"
+      label={t('themeSetting')}
+      value={theme}
+      onChange={setTheme}
+      options={[
+        { value: 'light', label: <Sun size={15} />, title: t('themeLight') },
+        { value: 'dark', label: <Moon size={15} />, title: t('themeDark') },
+        { value: 'system', label: <Monitor size={15} />, title: t('system') },
+      ]}
+    />
+  );
+  const status = (
+    <div className="side-status" title={`${context?.library.name || ''} · v${APP_VERSION}`}>
+      <i data-online={online} aria-hidden="true" />
+      <span>
+        {context?.library.name || t('localCore')}
+        <small>
+          {t(online ? 'connected' : 'connection_' + connection.phase)} · v{APP_VERSION}
+        </small>
+      </span>
+    </div>
+  );
+  const all = groups.flat(),
+    near = PHONE.flatMap(view => all.find(entry => entry.view === view) || []).slice(0, 4),
+    isNear = (view: View) => near.some(entry => entry.view === view);
   return (
     <>
       <a className="skip-link" href="#main-content" onClick={skipToContent}>
@@ -107,48 +163,28 @@ export function Shell({ children }: { children: ReactNode }) {
             </IconButton>
           </div>
           <nav ref={nav} aria-label={t('primaryNavigation')}>
-            {GROUPS.map((group, index) => (
-              <div className="nav-section" key={index}>
-                {group
-                  .filter(([view]) => (view === 'quarantine' ? canFile : canWrite || view !== 'organize'))
-                  // With room for the lists themselves, their own heading takes the place of this entry.
-                  .filter(([view]) => view !== 'lists' || !beside)
-                  .map(([view, Icon]) =>
-                    item(
-                      view,
-                      Icon,
-                      view === 'organize'
-                        ? { count: summary.unassigned }
-                        : view === 'tasks'
-                          ? { count: running, live: true }
-                          : undefined,
-                    ),
-                  )}
-              </div>
-            ))}
+            {phone ? (
+              <>
+                {near.map(entry => entry.node)}
+                <MoreButton
+                  current={!isNear(route.view)}
+                  waiting={running > 0 || (!isNear('organize') && canWrite && summary.unassigned > 0)}
+                  open={more}
+                  onOpen={() => setMoreOn(route.view)}
+                />
+              </>
+            ) : (
+              groups.map((group, index) => (
+                <div className="nav-section" key={index}>
+                  {group.map(entry => entry.node)}
+                </div>
+              ))
+            )}
             {beside && <SideLists />}
-            <div className="nav-section nav-foot">{item('settings', Settings)}</div>
+            {!phone && <div className="nav-section nav-foot">{item('settings', Settings)}</div>}
           </nav>
-          <Segmented
-            className="theme-switch"
-            label={t('themeSetting')}
-            value={theme}
-            onChange={setTheme}
-            options={[
-              { value: 'light', label: <Sun size={15} />, title: t('themeLight') },
-              { value: 'dark', label: <Moon size={15} />, title: t('themeDark') },
-              { value: 'system', label: <Monitor size={15} />, title: t('system') },
-            ]}
-          />
-          <div className="side-status" title={`${context?.library.name || ''} · v${APP_VERSION}`}>
-            <i data-online={online} aria-hidden="true" />
-            <span>
-              {context?.library.name || t('localCore')}
-              <small>
-                {t(online ? 'connected' : 'connection_' + connection.phase)} · v{APP_VERSION}
-              </small>
-            </span>
-          </div>
+          {!phone && themes}
+          {!phone && status}
         </aside>
         <main id="main-content" tabIndex={-1}>
           {error && (
@@ -163,6 +199,18 @@ export function Shell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+      {phone && more && (
+        <MoreSheet onClose={() => setMoreOn(null)}>
+          <nav aria-label={t('navMore')}>
+            {all.filter(entry => !isNear(entry.view)).map(entry => entry.node)}
+            {item('settings', Settings)}
+          </nav>
+          <footer>
+            {status}
+            {themes}
+          </footer>
+        </MoreSheet>
+      )}
       {/* The About section shows the same update with its progress. */}
       {route.section !== 'about' && (
         <UpdateBanner updates={updates} coreVersion={context?.core.version} canWrite={canFile} />

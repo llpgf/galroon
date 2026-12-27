@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownWideNarrow,
   CheckSquare,
@@ -77,6 +77,29 @@ const SORT_LABELS: Record<CollectionSort, string> = {
 const INFINITE_CHUNK = 100;
 const FACETS = ['studio', 'year', 'language', 'availability'] as const;
 
+/** What the children of a row need beside each other, however wide the row is now. */
+function needed(row: HTMLElement) {
+  const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+  return [...row.children].reduce((sum, item) => sum + (item as HTMLElement).offsetWidth + gap, 0);
+}
+/** Puts the bar on two rows when its two halves do not fit beside each other: that depends on language and counts. */
+function useRows() {
+  const bar = useRef<HTMLDivElement>(null);
+  const measure = useCallback(() => {
+    const [tabs, end] = (bar.current?.children || []) as unknown as HTMLElement[];
+    if (!bar.current || !tabs || !end || !bar.current.offsetWidth) return;
+    bar.current.toggleAttribute('data-rows', needed(tabs) + needed(end) > bar.current.clientWidth);
+  }, []);
+  useLayoutEffect(measure);
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar.current!);
+    return () => observer.disconnect();
+  }, [measure]);
+  return bar;
+}
+
 /** The collection: covers first, one line of controls, and every filter that is on spelled out as a chip. */
 export function LibraryBrowser({
   active = true,
@@ -154,6 +177,13 @@ export function LibraryBrowser({
   const total = metadata?.total,
     filtered = result?.filtered || 0,
     works = result?.items || [];
+  // The covers of the last answer stay, faded and out of reach, until the next one is in: they are no answer to it.
+  const previous = useRef<Work[]>([]);
+  useEffect(() => {
+    if (result) previous.current = result.items;
+  }, [result]);
+  const waiting = catalog.loading && !result && previous.current.length > 0,
+    shown = waiting ? previous.current : works;
   const selection = useSelection(works.map(work => work.id));
   const selected = useMemo(() => [...selection.ids], [selection.ids]);
 
@@ -166,7 +196,8 @@ export function LibraryBrowser({
     if (active) window.scrollTo(0, 0);
   }, [viewKey, active]);
 
-  const grid = useSettle<HTMLDivElement>(viewMode + works.map(work => work.id).join());
+  const grid = useSettle<HTMLDivElement>(viewMode + shown.map(work => work.id).join());
+  const bar = useRows();
   const tabs = useGlide<HTMLDivElement>('[aria-checked="true"]', status);
   const sentinel = useLoadMore(
     infinite && !!result?.next && !catalog.loading && !catalog.loadingMore && !catalog.error,
@@ -323,7 +354,7 @@ export function LibraryBrowser({
       </PageBar>
       <div className="library-tools">
         <div className="library-controls">
-          <div className="library-bar" inert={selection.active}>
+          <div ref={bar} className="library-bar" inert={selection.active}>
             <div ref={tabs} className="status-tabs" role="radiogroup" aria-label={t('focusStatus')}>
               {STATUS_SEGMENTS.map(value => (
                 <button
@@ -567,11 +598,11 @@ export function LibraryBrowser({
             {coreText(t, catalog.error)}
           </Notice>
         )}
-        {catalog.loading && !result ? (
+        {catalog.loading && !result && !waiting ? (
           <div className={'work-grid view-' + viewMode} aria-busy="true">
             <Skeleton className="skeleton-cover" count={18} />
           </div>
-        ) : !result ? null : total === 0 ? (
+        ) : !result && !waiting ? null : result && total === 0 ? (
           <EmptyState
             icon={<HardDrive size={28} />}
             title={t('emptyTitle')}
@@ -585,7 +616,7 @@ export function LibraryBrowser({
           >
             {t('emptyBody')}
           </EmptyState>
-        ) : filtered === 0 ? (
+        ) : result && filtered === 0 ? (
           <EmptyState
             icon={<SearchX size={28} />}
             title={t('noResults')}
@@ -598,8 +629,11 @@ export function LibraryBrowser({
             ref={grid}
             className={'work-grid view-' + viewMode}
             data-selecting={selection.active || undefined}
+            aria-busy={waiting || undefined}
+            aria-hidden={waiting || undefined}
+            inert={waiting}
           >
-            {works.map(work => (
+            {shown.map(work => (
               <WorkCard
                 key={work.id}
                 work={work}

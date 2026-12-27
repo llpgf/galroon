@@ -7,6 +7,14 @@
   width: 316px;
   padding: 10px;
 }
+/* On a row of its own the button stands near the left edge: toward the left it would open under the sidebar. */
+@media (min-width: 761px) {
+  [data-rows] .tag-filter > .popover {
+    right: auto;
+    left: 0;
+    transform-origin: top left;
+  }
+}
 .tag-filter-list {
   max-height: min(420px, 52vh);
   margin: 4px -4px 6px;
@@ -99,7 +107,7 @@
   padding: 4px 0 14px;
 }
 .tags-bar > :first-child {
-  flex: 0 1 320px;
+  flex: 0 1 260px;
 }
 .tag-tile {
   position: relative;

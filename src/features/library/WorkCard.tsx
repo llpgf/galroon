@@ -139,16 +139,18 @@ export function WorkCard({
             </i>
           )}
           <span className="work-card-by">
-            {onStudio && work.developer
-              ? studiosOf(work.developer).map((studio, index) => (
-                  <span key={studio}>
-                    {index > 0 && ', '}
-                    <button type="button" tabIndex={-1} onClick={() => onStudio(work, studio)}>
-                      {studio}
-                    </button>
-                  </span>
-                ))
-              : work.developer || t('unknownStudio')}
+            {onStudio && work.developer ? (
+              studiosOf(work.developer).map((studio, index) => (
+                <span key={studio}>
+                  {index > 0 && ', '}
+                  <button type="button" tabIndex={-1} onClick={() => onStudio(work, studio)}>
+                    {studio}
+                  </button>
+                </span>
+              ))
+            ) : (
+              <span className="work-card-studio">{work.developer || t('unknownStudio')}</span>
+            )}
           </span>
           {year && !detailed && <span>{year}</span>}
           {work.bonus_only && (

@@ -10,18 +10,17 @@ import {
 import { calm } from '../../ui/motion';
 
 /**
- * Whether numbers should run to their new value now: the page just opened, or the person chose something. Data that
+ * Whether bars should grow (the page just opened) or things run to their new value (the person chose something). Data that
  * is merely refreshed changes in place, without any movement.
  */
 export const Moving = createContext({ entering: false, moving: false });
 const RUN = 420;
 
-/** A number that runs from its old value to the new one. Readers of the page only ever get the new one. */
+/** A number that runs from its old value to the new one; the first one is simply there. Readers of the page only ever get the new one. */
 export function Ticker({ value, format }: { value: number; format: (value: number) => string }) {
-  const { entering, moving } = useContext(Moving);
+  const { moving } = useContext(Moving);
   const text = useRef<HTMLSpanElement>(null);
-  const at = useRef(entering && !calm() ? 0 : value);
-  const run = entering || moving;
+  const at = useRef(value);
   const latest = useRef(format);
   latest.current = format;
   useLayoutEffect(() => {
@@ -31,7 +30,7 @@ export function Ticker({ value, format }: { value: number; format: (value: numbe
       at.current = now;
       if (node) node.textContent = latest.current(now);
     };
-    if (!node || from === value || !run || calm() || document.visibilityState !== 'visible') {
+    if (!node || from === value || !moving || calm() || document.visibilityState !== 'visible') {
       show(value);
       return;
     }

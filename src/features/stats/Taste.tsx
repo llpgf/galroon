@@ -6,20 +6,19 @@ import { useBoard } from './board';
 import { Section } from './parts';
 import { CRAFTS, type Compared, type Share, type Taste } from './statistics';
 
+const part = (n: number, of: number) => (of ? n / of : 0);
+/** The largest share among all rows that are read together: everywhere the same place then means the same share. */
+const largest = (rows: Share[], whole: Share) =>
+  Math.max(0.01, ...rows.flatMap(row => [part(row.liked, whole.liked), part(row.all, whole.all)]));
 type Row = { key: string; name: string; share: Share; open?: () => void; chosen?: boolean };
 
 /**
  * How common something is among the favourites and in everything, as two dots on one line: the longer the line between
  * them, the more it says about the person.
  */
-function Shares({ rows, whole }: { rows: Row[]; whole: Share }) {
+function Shares({ rows, whole, top }: { rows: Row[]; whole: Share; top: number }) {
   const { t } = useTranslation();
   const { percent } = useBoard();
-  const part = (n: number, of: number) => (of ? n / of : 0);
-  const top = Math.max(
-    0.01,
-    ...rows.flatMap(({ share }) => [part(share.liked, whole.liked), part(share.all, whole.all)]),
-  );
   return (
     <ol className="stats-shares">
       {rows.map(({ key, name, share, open, chosen }, at) => {
@@ -104,6 +103,9 @@ export function Likes({ taste }: { taste: Taste }) {
     }),
   })).filter(({ rows }) => rows.length);
   const { characters } = likes;
+  // Tags and makers are shares of the same works, so they are read against each other.
+  const shownPeople = people.flatMap(({ rows }) => rows.slice(0, 3).map(row => row.share));
+  const top = largest([...likes.tags, ...likes.studios, ...shownPeople], likes.works);
   const nothing = !likes.works.liked && !characters.characters.liked && !likes.voices.length;
   return (
     <Section id="stats-likes" title={t('statsLikes')}>
@@ -123,7 +125,7 @@ export function Likes({ taste }: { taste: Taste }) {
           <div className="stats-likes">
             <Block title={t('statsLikedTags')}>
               {likes.tags.length ? (
-                <Shares rows={likes.tags.map(filter('tag'))} whole={likes.works} />
+                <Shares top={top} rows={likes.tags.map(filter('tag'))} whole={likes.works} />
               ) : (
                 <p className="hint">{t('statsNoPattern')}</p>
               )}
@@ -131,6 +133,7 @@ export function Likes({ taste }: { taste: Taste }) {
             <Block title={t('statsLikedTraits')}>
               {characters.traits.length ? (
                 <Shares
+                  top={largest(characters.traits, characters.characters)}
                   rows={characters.traits.map(row => ({
                     key: row.id,
                     name: `${row.label} · ${t('statsTrait_' + row.group, { defaultValue: row.group })}`,
@@ -152,13 +155,13 @@ export function Likes({ taste }: { taste: Taste }) {
                   {likes.studios.length > 0 && (
                     <>
                       <h4>{t('statsBoard_studio')}</h4>
-                      <Shares rows={likes.studios.map(filter('studio'))} whole={likes.works} />
+                      <Shares top={top} rows={likes.studios.map(filter('studio'))} whole={likes.works} />
                     </>
                   )}
                   {people.map(({ craft, rows }) => (
                     <div key={craft}>
                       <h4>{t('staff_' + craft)}</h4>
-                      <Shares rows={rows.slice(0, 3)} whole={likes.works} />
+                      <Shares top={top} rows={rows.slice(0, 3)} whole={likes.works} />
                     </div>
                   ))}
                 </>
@@ -205,6 +208,7 @@ export function Kinks({ taste }: { taste: Taste }) {
   const { safe, number, chosen, pick } = useBoard();
   const [shown, setShown] = useState(false);
   const { kinks, pending } = taste;
+  const most = Math.max(1, ...kinks.groups.flatMap(({ rows }) => rows.slice(0, 6).map(row => row.all)));
   if (!kinks.tags.length && !kinks.groups.length) {
     if (!pending) return null;
     return (
@@ -224,14 +228,18 @@ export function Kinks({ taste }: { taste: Taste }) {
   return (
     <Section id="stats-kinks" title={t('statsKinks')}>
       <p className="stats-note">
-        {t('statsKinksOf', { works: number(kinks.works.all), characters: number(kinks.characters) })}
+        {t(kinks.tags.length ? 'statsKinksOf' : 'statsKinksOfTraits', {
+          works: number(kinks.works.all),
+          characters: number(kinks.characters),
+        })}
         {pending > 0 && t('statsTastePending', { count: pending })}
       </p>
-      <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
+      {kinks.tags.length > 0 && <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />}
       <div className="stats-kinks">
-        <Block title={t('statsKinkTags')}>
-          {kinks.tags.length ? (
+        {kinks.tags.length > 0 && (
+          <Block title={t('statsKinkTags')}>
             <Shares
+              top={largest(kinks.tags, kinks.works)}
               rows={kinks.tags.map(({ value, ...row }) => ({
                 key: row.id,
                 name: row.label,
@@ -241,10 +249,8 @@ export function Kinks({ taste }: { taste: Taste }) {
               }))}
               whole={kinks.works}
             />
-          ) : (
-            <p className="hint">{t('statsNoRows')}</p>
-          )}
-        </Block>
+          </Block>
+        )}
         <div>
           <h3>{t('statsKinkTraits')}</h3>
           <p className="hint">
@@ -261,7 +267,7 @@ export function Kinks({ taste }: { taste: Taste }) {
                         {row.label}
                       </span>
                       <span className="stats-meter" aria-hidden="true">
-                        <span style={{ '--share': row.all / rows[0].all } as CSSProperties} />
+                        <span style={{ '--share': row.all / most } as CSSProperties} />
                       </span>
                       <span className="stats-count">{number(row.all)}</span>
                     </li>

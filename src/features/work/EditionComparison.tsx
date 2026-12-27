@@ -8,6 +8,9 @@ import { editionResources, resourceStates } from './editionAvailability';
 import { languageNames } from './EditionsPanel';
 import type { WorkEditionSummary } from './useWorkAssets';
 
+/** A number never stands on one line and its unit on the next. */
+const size = (n: number) => bytes(n).replace(' ', '\u00a0');
+
 /** Editions side by side, one fact per row. */
 export function EditionComparison({
   work,
@@ -44,7 +47,7 @@ export function EditionComparison({
         <>
           {t('editionAvailableCount', { available: files.available, total: files.members.length })}
           <br />
-          {bytes(files.bytes)}
+          {size(files.bytes)}
         </>
       ),
     ],
@@ -61,7 +64,7 @@ export function EditionComparison({
               <small>
                 {[
                   roots.find(root => root.id === r.root_id)?.label || t('unknown'),
-                  bytes(r.bytes),
+                  size(r.bytes),
                   ...resourceStates(r, roots)
                     .filter(state => state !== 'available')
                     .map(state => t('resourceState_' + state)),

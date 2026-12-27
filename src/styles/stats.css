@@ -703,6 +703,10 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
 .stats-kinks > :last-child {
   grid-column: span 2;
 }
+/* Without the other column it has the whole width. */
+.stats-kinks > :only-child {
+  grid-column: 1 / -1;
+}
 .stats-shares h4:first-child {
   margin-top: 0;
 }
@@ -1113,6 +1117,10 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   [data-enter] :is(.stats-column-bar, .stats-pair i) {
     transform-origin: bottom;
     animation: stats-rise 0.42s var(--ease) calc(min(var(--at), 40) * 9ms) backwards;
+  }
+  /* A number comes once its column has reached it. */
+  [data-enter] .stats-columns .stats-value {
+    animation: fade-in 0.2s calc(0.24s + min(var(--at), 40) * 9ms) backwards;
   }
   [data-enter] .stats-meter > span {
     transform-origin: left;

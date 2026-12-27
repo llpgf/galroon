@@ -7,7 +7,15 @@
   gap: 36px;
   min-height: 420px;
   margin-top: calc(var(--bar-h) * -1);
-  padding: calc(var(--bar-h) + 20px) max(var(--gutter), calc((100% - 1880px) / 2 + var(--gutter))) 34px;
+  padding: calc(var(--bar-h) + 20px) var(--page-edge) 34px;
+}
+/* As quiet as on the page of a work: the colour comes from the cover, the words stay easy to read. */
+.home-hero > .ambient {
+  --ambient-filter: blur(72px) saturate(1.45) brightness(0.36);
+}
+:root[data-theme="light"] .home-hero > .ambient {
+  --ambient-filter: blur(72px) saturate(1.3) brightness(1.2);
+  --ambient-opacity: 0.24;
 }
 .home-hero-cover {
   display: block;
@@ -164,7 +172,7 @@
   margin-left: auto;
 }
 .home-section > header > .btn-link:last-child {
-  margin-left: auto;
+  margin: 0 -4px 0 auto;
 }
 
 /* Waiting to be handled */
@@ -175,7 +183,7 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--line);
+  background: var(--line) padding-box;
 }
 .inbox-strip button {
   display: flex;
@@ -194,7 +202,7 @@
   color: var(--muted);
 }
 .inbox-strip strong {
-  min-width: 1.4ch;
+  min-width: 2ch;
   font-size: 22px;
   font-weight: 640;
   font-variant-numeric: tabular-nums;
@@ -322,7 +330,8 @@
 }
 .home-row .cover-frame {
   flex: none;
-  width: 42px;
+  /* As high as the longest text beside it, so the rows of all columns stay level. */
+  width: 49px;
   border-radius: 4px;
 }
 .home-row > span:last-child {
@@ -336,8 +345,18 @@
   white-space: nowrap;
 }
 .home-row strong {
+  display: -webkit-box;
+  margin-bottom: 1px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 13.5px;
   font-weight: 560;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.home-row small {
+  line-height: 1.35;
 }
 .home-row small {
   color: var(--muted);
@@ -386,7 +405,7 @@
   font-weight: 520;
 }
 .home-tabs .btn-link {
-  margin-left: auto;
+  margin: 0 -4px 0 auto;
 }
 .shelf .work-card {
   width: 156px;
@@ -447,15 +466,19 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--surface-3);
+  background: var(--muted);
 }
 .release-day[data-next] h3::after {
   background: var(--accent);
 }
-.release-day[data-past] {
-  opacity: 0.58;
+.release-day[data-past] h3 strong {
+  color: var(--muted);
 }
-.release-day[data-past]:hover {
+.release-day[data-past] .cover-frame {
+  opacity: 0.7;
+  transition: opacity 0.16s;
+}
+.release-day[data-past] .release:is(:hover, :focus-visible) .cover-frame {
   opacity: 1;
 }
 .release-day ul {
@@ -751,6 +774,7 @@ button.release-cell[aria-selected="true"] {
 @media (max-width: 760px) {
   .home-hero {
     grid-template-columns: 116px minmax(0, 1fr);
+    align-items: start;
     gap: 16px;
     min-height: 0;
     padding-bottom: 24px;
@@ -778,8 +802,8 @@ button.release-cell[aria-selected="true"] {
   }
   .home-hero-strip {
     overflow-x: auto;
-    padding: 4px;
-    margin: -4px;
+    margin: -4px calc(var(--page-edge) * -1);
+    padding: 4px var(--page-edge);
     scrollbar-width: none;
   }
   .home-hero-strip > * {

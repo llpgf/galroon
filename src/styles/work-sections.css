@@ -36,7 +36,7 @@
   align-items: center;
 }
 .section-more {
-  margin-top: 14px;
+  margin: 14px 0 0 -4px;
 }
 .entity-tags .pill {
   gap: 6px;
@@ -168,6 +168,8 @@
   border-radius: var(--radius-cover);
   background: var(--surface-2);
   color: var(--muted);
+  container-type: size;
+  --from-top: 0;
 }
 .portrait::after {
   content: "";
@@ -191,6 +193,7 @@
   opacity: 0.55;
 }
 .person-avatar {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -202,6 +205,8 @@
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 600;
+  container-type: size;
+  --from-top: 0.12;
 }
 .person-avatar img {
   width: 100%;
@@ -261,7 +266,7 @@
   list-style: none;
 }
 .cast-large {
-  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(clamp(212px, (100% - 24px) / 2, 244px), 1fr));
   gap: 20px 24px;
 }
 .cast-small {
@@ -1054,6 +1059,18 @@ fieldset.drawer-group:has(> label) {
   color: var(--muted);
   font-weight: 400;
 }
+@media (max-width: 480px) {
+  /* Two editions fit a phone. */
+  .compare :is(th, td) {
+    min-width: 118px;
+    padding-right: 10px;
+    font-size: 13px;
+  }
+  .compare :is(tbody th, thead td) {
+    min-width: 0;
+    padding-right: 14px;
+  }
+}
 .compare ul {
   margin: 0;
   padding: 0;
@@ -1600,9 +1617,12 @@ fieldset.drawer-group:has(> label) {
   align-items: center;
   gap: 6px;
   height: 100%;
+  min-height: 0;
   margin: 0 -11px;
   padding: 0 11px;
+  border: 0;
   border-radius: 99px;
+  background: none;
   font-size: inherit;
   font-weight: inherit;
 }

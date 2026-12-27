@@ -14,8 +14,15 @@ function resolve(choice: ThemeChoice) {
   return choice === 'system' ? (media.matches ? 'light' : 'dark') : choice;
 }
 function paint(choice: ThemeChoice) {
-  const theme = resolve(choice);
-  document.documentElement.dataset.theme = theme;
+  const theme = resolve(choice),
+    root = document.documentElement;
+  if (root.dataset.theme !== theme) {
+    // Every colour changes in the same frame. With their own transitions, text would pass through its background.
+    root.dataset.painting = '';
+    root.dataset.theme = theme;
+    void root.offsetWidth;
+    delete root.dataset.painting;
+  }
   document
     .querySelector('meta[name="theme-color"]')
     ?.setAttribute('content', theme === 'light' ? '#f7f7fa' : '#0b0c10');

@@ -535,10 +535,18 @@ const shots = (suffix: string, look: Look, names?: string[]): Screen[] =>
     full: names ? false : full,
     go,
   }));
+/** Everything the bar at the bottom has no place for. */
+const more = async (page: Page) => {
+  await visit('#/home')(page);
+  await page.locator('.side nav .nav-item').last().click();
+  await page.waitForTimeout(400);
+};
 export const SCREENS: Screen[] = [
   ...shots('dark', DARK),
   ...shots('light', { ...DARK, theme: 'light' }, LIGHT),
   ...shots('phone', { ...DARK, width: 390, height: 844 }, PHONE),
+  { name: 'more-phone', ...DARK, width: 390, height: 844, go: more },
+  { name: 'more-phone-light', ...DARK, theme: 'light', width: 390, height: 844, go: more },
   ...shots('en', { ...DARK, language: 'en', width: 1280, height: 800 }, ENGLISH),
   ...WORK_SCREENS,
   ...ACTIVITY_SCREENS,

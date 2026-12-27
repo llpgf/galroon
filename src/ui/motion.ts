@@ -45,13 +45,15 @@ export function pass(kind: Passage, update: () => void, cover?: string) {
   const from = cover ? start(kind, cover) : null;
   let to: Element | null = null;
   const root = document.documentElement;
+  delete root.dataset.sharp;
   root.dataset.passage = kind;
   from?.setAttribute(MARK, '');
-  const transition = document.startViewTransition(() => {
+  const transition = document.startViewTransition(async () => {
     flushSync(update);
     from?.removeAttribute(MARK);
     to = from && cover ? goal(kind, cover, from) : null;
     to?.setAttribute(MARK, '');
+    if (to && (await decoded(to))) root.dataset.sharp = '';
   });
   // A newer passage cuts this one short, which rejects `ready`; the update itself has still been made.
   transition.ready.catch(() => {});
@@ -63,15 +65,58 @@ export function pass(kind: Passage, update: () => void, cover?: string) {
       from?.removeAttribute(MARK);
       to?.removeAttribute(MARK);
       delete root.dataset.passage;
+      delete root.dataset.sharp;
     });
   current = transition;
 }
 let current: ViewTransition | null = null;
+/**
+ * While a passage runs the browser gives every press to the page as a whole. One made meanwhile ends the passage and
+ * goes to what is under it, so that pressing twice quickly does two things. Only for what is the same before and after:
+ * the second half of a double click on a cover must not reach a button of the page it opened.
+ */
+export function installPressThrough() {
+  const press = (event: MouseEvent) => {
+    const root = document.documentElement,
+      running = current;
+    const passage = root.dataset.passage;
+    if (!event.isTrusted || event.target !== root || !running || !passage) return;
+    running.skipTransition();
+    void running.finished
+      .catch(() => {})
+      .then(() => {
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        if (passage !== 'swap' && !under?.closest('.side')) return;
+        const meant = under?.closest<HTMLElement>(
+          'button, a, input, label, summary, select, [role="button"]',
+        );
+        meant?.focus({ preventScroll: true });
+        meant?.click();
+      });
+  };
+  document.addEventListener('click', press, true);
+  return () => document.removeEventListener('click', press, true);
+}
+/** Whether the picture a cover travels to can be shown now, so it may take over early instead of the small one. */
+async function decoded(cover: Element) {
+  const picture = cover.querySelector<HTMLImageElement>('.cover-art');
+  if (!picture) return false;
+  const late = new Promise<false>(done => setTimeout(done, 60, false));
+  return Promise.race([
+    picture.decode().then(
+      () => true as const,
+      () => false as const,
+    ),
+    late,
+  ]);
+}
 
 const MOVED = 400;
 /**
  * Lets the children of a container settle: ones that changed place glide there, new ones rise in one after another.
- * `order` changes only when the children or their order do, so refreshed data alone never moves anything.
+ * `order` changes only when the children or their order do, so refreshed data alone never moves anything. When many
+ * of them are others than before, as after a filter, nothing glides: they would fly over each other and over the new
+ * ones. The new answer then comes up in place and at once, never through an empty page.
  */
 export function useSettle<T extends HTMLElement>(order: string) {
   const box = useRef<T>(null);
@@ -92,11 +137,16 @@ export function useSettle<T extends HTMLElement>(order: string) {
     if (!before && document.documentElement.dataset.passage) return;
     const top = node.getBoundingClientRect().top;
     let arrived = 0;
+    const stayed = before ? items.filter(item => before.at.has(item)).length : 0,
+      same = !!before && stayed > 0.7 * Math.max(before.at.size, items.length);
     for (const item of items) {
       const now = at.get(item)!,
         old = before?.at.get(item);
       if (top + now.y > innerHeight || top + now.y + item.offsetHeight < 0) continue;
-      if (!old)
+      if (before && !same) {
+        if (!old || old.x !== now.x || old.y !== now.y)
+          item.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+      } else if (!old)
         item.animate(
           [
             { opacity: 0, transform: 'translateY(16px) scale(0.985)' },

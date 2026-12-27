@@ -89,7 +89,7 @@ test('takes tags in, leaves one out, asks for all of them, and saves just that a
   expect(lastFilters().allTags).toBe(true);
   // A press on the name turns a tag round.
   await chips().getByRole('button', { name: 'Include Sad' }).click();
-  await expect(covers()).toHaveCount(0);
+  await expect.poll(shown).toEqual([ids[2]]);
   await chips().getByRole('button', { name: 'Exclude Sad' }).click();
   await expect.poll(shown).toEqual([ids[1]]);
 

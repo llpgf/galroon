@@ -33,7 +33,9 @@ export type CollectionPage = {
   custom_tags: { id: string; name: string }[];
 };
 
-function useCollectionStream(path: string | null, generation: number, staleMessage: string) {
+/** `text` is what is being typed: only that waits for the next key, a choice is answered at once. */
+function useCollectionStream(path: string | null, text: string, generation: number, staleMessage: string) {
+  const typed = useRef(text);
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{
     key: string | null;
@@ -59,6 +61,8 @@ function useCollectionStream(path: string | null, generation: number, staleMessa
     const targetCount = samePath ? Math.max(1, saved.current.pages.length) : 1;
     if (!samePath) saved.current = { key: path, pages: [], loadingMore: false };
     const controller = new AbortController();
+    const typing = typed.current !== text;
+    typed.current = text;
     const timer = setTimeout(
       () => {
         void (async () => {
@@ -117,7 +121,7 @@ function useCollectionStream(path: string | null, generation: number, staleMessa
           }
         })();
       },
-      samePath ? 0 : 200,
+      samePath ? 0 : typing ? 200 : 30,
     );
     return () => {
       clearTimeout(timer);
@@ -125,7 +129,7 @@ function useCollectionStream(path: string | null, generation: number, staleMessa
       moreController.current?.abort();
       moreController.current = null;
     };
-  }, [path, generation, retry, staleMessage]);
+  }, [path, text, generation, retry, staleMessage]);
   const current = path !== null && state.key === path && state.pages.length > 0;
   const pages = current ? state.pages : [];
   const last = pages.at(-1) || null;
@@ -214,6 +218,11 @@ export function useCollectionPage(
     'Collection or filters changed',
     keep,
   );
-  const stream = useCollectionStream(infinite ? path : null, generation, 'Collection or filters changed');
+  const stream = useCollectionStream(
+    infinite ? path : null,
+    query.query,
+    generation,
+    'Collection or filters changed',
+  );
   return infinite ? stream : { ...paged, loadingMore: false, loadMore: () => {} };
 }

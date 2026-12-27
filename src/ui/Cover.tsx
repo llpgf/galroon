@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useArtworkState } from '../core/useArtwork';
+import { fitPicture } from './picture';
 
 /** Small, stable hash: a work keeps the same drawn cover everywhere and across sessions. */
 function hash(text: string) {
@@ -32,6 +33,8 @@ export function DrawnCover({ id, title, studio }: { id: string; title: string; s
   );
 }
 
+/** How long artwork takes to come up over the drawn cover (ui.css). */
+const FADE = 180;
 /**
  * Cover art in a 5:7 frame. The drawn cover is on the page from the first paint and the artwork fades in over it,
  * so nothing is ever blank. Wide artwork (store banners) is shown whole over a blurred copy instead of cropped.
@@ -61,14 +64,25 @@ export function Cover({
   // Kept with the picture it was measured on: a cached picture can load before an effect would run.
   const [measured, setMeasured] = useState<{ url: string; shape: 'tall' | 'wide' } | null>(null);
   const shape = measured && measured.url === url ? measured.shape : null;
+  // A picture that was already here stands there at once; one that had to be fetched comes up over the drawn cover.
+  const [ready] = useState(url);
+  const instant = !!url && url === ready;
+  const [covered, setCovered] = useState<string | null>(null);
+  useEffect(() => {
+    if (!shape || !url || instant) return;
+    const timer = setTimeout(() => setCovered(url), FADE);
+    return () => clearTimeout(timer);
+  }, [shape, url, instant]);
+  const drawn = !url || (!instant && covered !== url);
   return (
     <span
       ref={frame}
       className={`cover-frame ${className}`}
       data-cover={still ? undefined : id}
       data-shape={shape || undefined}
+      data-instant={instant || undefined}
     >
-      {shape === null && <DrawnCover id={id} title={title} studio={studio} />}
+      {drawn && <DrawnCover id={id} title={title} studio={studio} />}
       {url && shape === 'wide' && <img className="cover-bleed" src={url} alt="" aria-hidden="true" />}
       {url && (
         <img
@@ -76,12 +90,13 @@ export function Cover({
           src={url}
           alt=""
           draggable={false}
-          onLoad={e =>
+          onLoad={e => {
+            fitPicture(e);
             setMeasured({
               url,
               shape: e.currentTarget.naturalWidth > e.currentTarget.naturalHeight * 1.05 ? 'wide' : 'tall',
-            })
-          }
+            });
+          }}
           onError={() => broken()}
         />
       )}

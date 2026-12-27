@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityPage } from '../features/activity/ActivityPage';
 import { HomePage } from '../features/home/HomePage';
 import { LibraryPage } from '../features/library/LibraryPage';
@@ -21,6 +21,27 @@ const FavouritesPage = lazyPanel(() =>
 const ListsPage = lazyPanel(() => import('../features/lists/ListsPage').then(m => m.ListsPage));
 const TagsPage = lazyPanel(() => import('../features/tags/TagsPage').then(m => m.TagsPage));
 
+/** A page that stays under what is opened from it. Whoever went in with the keyboard comes back to where they were. */
+function Kept({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const last = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (shown && document.activeElement === document.body && last.current?.isConnected)
+      last.current.focus({ preventScroll: true });
+  }, [shown]);
+  return (
+    <div
+      hidden={!shown}
+      onPointerDown={() => (last.current = null)}
+      onFocus={event => {
+        // A press with the mouse focuses too, but a ring on the card would only surprise there.
+        last.current = event.target.matches('button:focus-visible, a:focus-visible') ? event.target : null;
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
  * The page for the current address. The collection and home stay mounted once seen, and lists, tags and
  * favourites stay under a work opened from them, so returning is instant.
@@ -35,19 +56,27 @@ export function Pages() {
     if (route.view === 'home' || route.view === 'library')
       setSeen(old => (old[route.view as 'home' | 'library'] ? old : { ...old, [route.view]: true }));
   }, [route.view]);
+  // Nobody waits for them on the first visit, and by then it is quiet.
+  useEffect(() => {
+    const timer = setTimeout(
+      () => [ListsPage, TagsPage, FavouritesPage].forEach(page => page.preload()),
+      1500,
+    );
+    return () => clearTimeout(timer);
+  }, []);
   const covered = !!route.work || !!reference || !!profile;
   const at = (view: string) => route.view === view && !covered;
   return (
     <>
       {(seen.home || route.view === 'home') && (
-        <div hidden={!at('home')}>
+        <Kept shown={at('home')}>
           <HomePage />
-        </div>
+        </Kept>
       )}
       {(seen.library || route.view === 'library') && (
-        <div hidden={!at('library')}>
+        <Kept shown={at('library')}>
           <LibraryPage active={at('library')} />
-        </div>
+        </Kept>
       )}
       {route.work && (
         <div hidden={!!profile}>
@@ -81,19 +110,19 @@ export function Pages() {
         </div>
       )}
       {route.view === 'lists' && (
-        <div hidden={covered}>
+        <Kept shown={!covered}>
           <ListsPage active={!covered} />
-        </div>
+        </Kept>
       )}
       {route.view === 'tags' && (
-        <div hidden={covered}>
+        <Kept shown={!covered}>
           <TagsPage active={!covered} />
-        </div>
+        </Kept>
       )}
       {route.view === 'favourites' && (
-        <div hidden={covered}>
+        <Kept shown={!covered}>
           <FavouritesPage active={!covered} />
-        </div>
+        </Kept>
       )}
       {at('stats') && <StatsPage />}
       {at('organize') && <OrganizePage />}

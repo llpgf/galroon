@@ -32,12 +32,23 @@ should make the next step of that month obvious, and say nothing about how the s
 Motion shows what just happened: where something came from, where it went, what was touched.
 
 - A work's cover travels between its card and its page. The sidebar stays where it is.
-- Works glide to their new places when they are filtered, sorted or dragged. A marker slides to the new choice.
+- Works glide to their new places when they are sorted or dragged. After a filter most of them are others, so the new
+  ones come up in place instead of flying over each other. A marker slides to the new choice. The last answer stays,
+  faded, until the next one is in, so nothing is blank in between.
+- One page leaves before the next can be read, and light and dark change in one frame: two things are never read
+  through each other.
 - What is pressed gives way a little; a cover under the mouse leans toward it. What is closed leaves, only faster.
 - It takes 0.1 to 0.45 seconds and never holds anyone up: the new page can be used while it is still arriving, and
   refreshed data alone moves nothing.
 - `src/ui/motion.ts` has the parts for it (`pass`, `useSettle`, `useGlide`, `leave`). They do nothing for people who ask
   for less motion, so the page has to be right without them.
+
+## Pictures
+
+A picture that fills a frame of another shape is laid out whole and clipped by the frame (`src/ui/picture.ts` and the
+`data-fitted` rule in `ui.css`), not cropped with `object-fit: cover`: Chromium samples a cropped picture pixel by pixel,
+and small covers come out jagged. One that is already here appears at once; one that has to be fetched comes up over
+the drawn cover.
 
 ## Parts
 

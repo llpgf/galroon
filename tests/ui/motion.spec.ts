@@ -30,7 +30,8 @@ const cards = () => page.locator('.work-grid .work-card');
 /** Holds every running animation at one moment, so it can be looked at. */
 const hold = async (ms: number, name: string) => {
   await page.evaluate(ms => {
-    for (const animation of document.getAnimations()) {
+    // What follows the scrolling of its box has no time.
+    for (const animation of document.getAnimations().filter(a => a.timeline instanceof DocumentTimeline)) {
       animation.pause();
       animation.currentTime = ms;
     }
@@ -122,28 +123,68 @@ test('the list of settings stays still while the section beside it changes', asy
   }
 });
 
-test('works glide to their new places when the order changes', async () => {
-  await go('#/library');
-  await expect(cards().first()).toBeVisible();
-  await page.waitForTimeout(900);
-  const moving = page.evaluate(
+/** How the cards move once something does: how many, and whether any changes its place. */
+const cardsMoving = () =>
+  page.evaluate(
     () =>
-      new Promise<number>(done => {
+      new Promise<{ count: number; gliding: boolean }>(done => {
         const until = performance.now() + 4000;
         const look = () => {
           const found = document
             .getAnimations()
-            .filter(a => ((a.effect as KeyframeEffect)?.target as Element)?.matches?.('.work-card')).length;
-          if (found || performance.now() > until) done(found);
+            .map(a => a.effect as KeyframeEffect)
+            .filter(effect => effect?.target?.matches?.('.work-card'));
+          if (found.length || performance.now() > until)
+            done({
+              count: found.length,
+              gliding: found.some(e =>
+                e.getKeyframes().some(k => String(k.transform).startsWith('translate(')),
+              ),
+            });
           else requestAnimationFrame(look);
         };
         look();
       }),
   );
+test('works glide to their new places when the order changes', async () => {
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  await page.waitForTimeout(900);
+  const moving = cardsMoving();
+  await page.getByRole('combobox', { name: 'Sort by' }).selectOption({ index: 1 });
+  expect(await moving).toMatchObject({ gliding: true });
+  await hold(120, 'sort');
+});
+
+test('after a filter the works come up in place instead of flying over each other', async () => {
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  await page.waitForTimeout(900);
+  const moving = cardsMoving();
   await page.getByRole('radio', { name: /^Completed/ }).click();
-  expect(await moving).toBeGreaterThan(3);
-  await hold(120, 'filter');
+  const { count, gliding } = await moving;
+  expect(count).toBeGreaterThan(3);
+  expect(gliding).toBe(false);
+  await hold(100, 'filter');
   await expect(cards()).toHaveCount(13);
+});
+
+test('the last works stay until the next answer is in', async () => {
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  await page.route('**/api/collection?*', async route => {
+    await new Promise(done => setTimeout(done, 700));
+    await route.fallback();
+  });
+  const before = await cards().count();
+  await page.getByRole('radio', { name: /^Completed/ }).click();
+  await page.waitForTimeout(400);
+  const grid = page.locator('.work-grid');
+  await expect(grid).toHaveAttribute('aria-busy', 'true');
+  await expect(grid).toHaveAttribute('inert', '');
+  expect(await cards().count()).toBe(before);
+  await expect(cards()).toHaveCount(13);
+  await expect(grid).not.toHaveAttribute('inert', '');
 });
 
 test('covers lean toward the mouse and lie flat again', async () => {
@@ -161,6 +202,27 @@ test('covers lean toward the mouse and lie flat again', async () => {
   });
   await page.mouse.move(700, 20);
   await expect(art).not.toHaveAttribute('data-tilt', '');
+});
+
+test('every press on light and dark counts, however fast they come', async () => {
+  await go('#/home');
+  await expect(page.locator('.home-row').first()).toBeVisible();
+  const at = async (name: string) => {
+    const box = (await page.getByRole('radio', { name, exact: true }).boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  const light = await at('Light'),
+    dark = await at('Dark');
+  // With the mouse itself: Playwright would wait for the button to take the press.
+  for (const place of [light, dark, light]) {
+    await page.mouse.click(...place);
+    await page.waitForTimeout(60);
+  }
+  await still();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).not.toHaveAttribute('data-painting', '');
+  await page.mouse.click(...dark);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('closed sheets and menus leave nothing behind', async () => {

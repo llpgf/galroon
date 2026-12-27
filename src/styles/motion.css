@@ -16,11 +16,12 @@
 ::view-transition-new(side) {
   animation-duration: 0.01s;
 }
+/* The old page has gone before the new one can be read, or the two show through each other. */
 ::view-transition-old(root) {
-  animation: page-out 0.14s ease-in both;
+  animation: page-out 0.09s ease-in both;
 }
 ::view-transition-new(root) {
-  animation: page-in 0.3s 0.05s var(--ease) both;
+  animation: page-in 0.28s 0.07s var(--ease) both;
 }
 :root[data-passage="open"]::view-transition-new(root) {
   animation-name: page-open;
@@ -35,6 +36,27 @@
 }
 :root[data-passage="swap"]::view-transition-new(root) {
   animation-name: fade-in;
+}
+/* The words give way before the next ones come, so two titles are never read through each other. */
+:root[data-passage="swap"] .home-hero-copy {
+  view-transition-name: words;
+}
+/* It stays in its old place until the old words are gone. */
+::view-transition-group(words) {
+  animation-duration: 0.01s;
+  animation-delay: 0.1s;
+}
+::view-transition-old(words) {
+  animation: page-out 0.1s ease-in both;
+}
+::view-transition-new(words) {
+  animation: page-in 0.3s 0.1s var(--ease) both;
+}
+/* Light and dark change in one frame: half way between them nothing could be read. */
+:root[data-painting] *,
+:root[data-painting] *::before,
+:root[data-painting] *::after {
+  transition: none !important;
 }
 [data-travels] {
   view-transition-name: cover;
@@ -55,6 +77,34 @@
   height: 100%;
   mix-blend-mode: normal;
   animation: none;
+}
+/* Already here: the large picture replaces the stretched small one while it is still small itself. */
+:root[data-sharp]::view-transition-old(cover) {
+  animation-name: cover-hand-over-early;
+}
+/* The phone's sheet goes down on its own while the page changes behind it. */
+.more-sheet {
+  view-transition-name: sheet;
+}
+::view-transition-group(sheet) {
+  z-index: 3;
+}
+::view-transition-old(sheet):only-child {
+  animation: sheet-down 0.24s ease-in both;
+}
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes cover-hand-over-early {
+  8% {
+    opacity: 1;
+  }
+  30%,
+  to {
+    opacity: 0;
+  }
 }
 @keyframes page-out {
   to {
