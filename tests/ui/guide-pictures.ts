@@ -113,6 +113,9 @@ const STILLS: [string, string | Screen['go']][] = [
   ['devices', 'settings-devices'],
 ];
 
+/** Screens that need more room than the others. The picture keeps its size. */
+const WIDTHS: Record<string, number> = { library: 1400 };
+
 /** People have their games on a NAS, not in a temporary folder: paths are shown, and understood, as that. */
 async function dress(
   page: Page,
@@ -160,10 +163,11 @@ async function open(
   language: Language,
   home: string,
   film: boolean,
+  width = 1280,
 ) {
   const context = await browser.newContext({
-    viewport: film ? { width: 1200, height: 720 } : { width: 1280, height: 800 },
-    deviceScaleFactor: film ? 1 : 1.5,
+    viewport: film ? { width: 1200, height: 720 } : { width, height: width / 1.6 },
+    deviceScaleFactor: film ? 1 : 1920 / width,
     colorScheme: 'dark',
     locale: language,
     reducedMotion: film ? 'no-preference' : 'reduce',
@@ -397,7 +401,7 @@ try {
       await stage.core.api('/matching/start', {});
       await quiet(stage.core);
       for (const [file, screen] of STILLS.filter(([file]) => wanted(file))) {
-        const page = await open(browser, stage.core, stage.sites, language, home, false);
+        const page = await open(browser, stage.core, stage.sites, language, home, false, WIDTHS[file]);
         await ready(page);
         const go = typeof screen === 'string' ? SCREENS.find(s => s.name === `${screen}-dark`)!.go : screen;
         await go(page, stage.core);
