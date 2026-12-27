@@ -155,9 +155,10 @@ export class Recorder {
       return [`file '${name}'`, `duration ${Math.max(0.001, next - at).toFixed(4)}`];
     });
     writeFileSync(join(work, 'list.txt'), [...lines, lines.at(-2)].join('\n'));
+    // The dots of an ordered dither stay in place, so soft backgrounds have no blotches and still parts do not flicker.
     const palette =
-      `fps=${fps},split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];` +
-      `[b][p]paletteuse=dither=none:diff_mode=rectangle`;
+      `fps=${fps},split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];` +
+      `[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`;
     execFileSync('ffmpeg', [
       ...['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', join(work, 'list.txt')],
       ...['-vf', palette, '-loop', '0', file],
