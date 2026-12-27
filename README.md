@@ -1,65 +1,186 @@
 # Galroon
 
-**把 NAS 上的 galgame 整理好，想玩時馬上找到。**<br>
-Keeps the visual novels on your NAS in order, and finds them the moment you want to play.
+**把 NAS 上的 galgame 整理好，想玩時馬上找到。**
 
-[下載 Windows 版 · Download](https://github.com/llpgf/galroon/releases/latest) · [使用說明](docs/user/USER_GUIDE.zh-TW.md) · [User guide](docs/user/USER_GUIDE.md) · [GPL-3.0-only](LICENSE)
+**繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-![首頁 · Home](docs/images/home.jpg)
+[下載 Windows 版](https://github.com/llpgf/galroon/releases/latest) · [開始使用](#開始使用) · [操作指南](#操作指南) · [交給 AI 安裝](#交給-ai-agent-安裝) · [完整使用說明](docs/user/USER_GUIDE.zh-TW.md)
 
-| 收藏 · Collection | 作品 · A work |
+![首頁：最近加入的作品、等你處理的事和遊玩看板](docs/images/zh-TW/home.jpg)
+
+Galroon 認出每個資料夾是哪部作品，把本體、特典、原聲帶、存檔和修正檔歸在一起，再幫你馬上找到想玩的那一部。它管理檔案，不是遊戲啟動器。收藏資料都留在你自己的機器上。
+
+<sub>圖中的作品、人物和品牌都是虛構的。動畫剪掉了等待的時間。</sub>
+
+## 功能
+
+### 按 `Ctrl K`，馬上找到
+
+![輸入中文譯名，找到日文標題的作品並打開](docs/images/zh-TW/search.gif)
+
+記得一部分就夠了。標題、原文、羅馬字、中文譯名、品牌、標籤、角色和聲優都能找，繁簡日漢字互通，打錯一兩個字也沒關係。找到後直接開啟資料夾，或複製到這台電腦。
+
+收藏裡沒有的，按 `Shift Enter` 到 VNDB、Bangumi 和 Steam 找。
+
+### 自動認出作品
+
+![待配對：資料夾、候選作品和理由](docs/images/zh-TW/match.jpg)
+
+掃描資料夾後自動配對 VNDB，並從 DLsite、Bangumi 和 Steam 補上封面、介紹、角色和製作人員。沒有把握的不會亂猜，會列出候選和理由，等你決定。
+
+### 先看再搬，隨時復原
+
+![配對一個資料夾，歸檔，再復原](docs/images/zh-TW/organize.gif)
+
+歸檔前，每一項都寫著會搬到哪裡。搬移時核對內容，不覆寫任何檔案，也可以整批搬回原處。
+
+![待歸檔：每部作品的檔案和目的地](docs/images/zh-TW/file.jpg)
+
+### 慢慢逛自己的收藏
+
+![從篩選到作品頁，再到聲優的其他作品](docs/images/zh-TW/browse.gif)
+
+| | |
 | --- | --- |
-| ![收藏](docs/images/library.jpg) | ![作品頁](docs/images/work.jpg) |
-| **整理 · Filing** | **搜尋 · Search** |
-| ![歸檔](docs/images/file.jpg) | ![搜尋](docs/images/search.jpg) |
+| ![收藏頁與篩選](docs/images/zh-TW/library.jpg) | ![作品頁](docs/images/zh-TW/work.jpg) |
+| **收藏**：依狀態、標籤、品牌、年份和語言篩選 | **作品**：檔案、進度、介紹、角色、聲優和相關作品 |
+| ![聲優頁](docs/images/zh-TW/voice.jpg) | ![發售日曆](docs/images/zh-TW/calendar.jpg) |
+| **聲優**：不管用哪個名義，配過的角色都在一起 | **發售日曆**：每個月出了什麼，哪些已經有了 |
+| ![智慧清單的規則](docs/images/zh-TW/smart-list.jpg) | ![最愛](docs/images/zh-TW/favourites.jpg) |
+| **清單**：自己排順序，或讓智慧清單依規則更新 | **最愛**：喜歡的角色、人物和品牌，都在同一頁 |
 
-<sub>圖中的作品都是虛構的。The titles in these pictures are made up.</sub>
+### 記得你的進度
 
-## 繁體中文
+| | |
+| --- | --- |
+| ![統計](docs/images/zh-TW/stats.jpg) | ![帳號同步](docs/images/zh-TW/sync.jpg) |
+| **統計**：玩過多少、收了多少、喜歡什麼 | **帳號同步**：狀態可以和 VNDB、Bangumi 雙向同步，評分可以和 VNDB 同步 |
 
-Galroon 是資源管理與聚合工具，不是遊戲啟動器。每個月把新作丟進 NAS，它會：
+### 一份收藏，每台裝置都能用
 
-- **認出作品。** 掃描資料夾，自動配對 VNDB，並從 DLsite、Bangumi 和 Steam 補上資料。認不出來的留給你選。
-- **歸在一起。** 本體、特典、原聲帶、存檔和修正檔歸到同一部作品的資料夾。搬移前先給你看，隨時可以復原，不會覆寫任何檔案。
-- **馬上找到。** `Ctrl K` 輸入部分標題、品牌或標籤，直接開啟資料夾或複製到電腦。
-- **慢慢逛。** 依標籤、品牌、年份瀏覽，查看角色、聲優和相關作品，看每個月的發售日曆。
-- **記得你的進度。** 遊玩狀態、評分、筆記和清單。狀態可以和 VNDB、Bangumi 雙向同步，評分可以和 VNDB 同步。
+| | |
+| --- | --- |
+| ![裝置與存取](docs/images/zh-TW/devices.jpg) | ![備份與還原](docs/images/zh-TW/backup.jpg) |
+| **裝置**：核心（Core）放在 Windows 電腦或 NAS，用配對碼連上其他電腦、瀏覽器或 AI 助手 | **備份**：定時備份作品資料、清單、評分和圖片。還原前先給你看內容 |
 
-收藏的核心可以在 Windows 電腦上執行，也可以放在 [NAS](docs/development/NAS.md)，讓其他電腦和瀏覽器一起用。收藏資料都在你自己的機器上。
+還有：用自己的 AI 服務或 Ollama [翻譯介紹](#翻譯介紹)、[隔離區](#隔離重複的檔案)、ZIP／7z／RAR／ISO 解壓縮，以及讓 [AI 助手](#讓-ai-助手幫忙配對)提出配對建議。
 
-### 需求
+## 開始使用
 
-Windows 11（x64）。Windows 10 還沒有測過，需要先安裝 WebView2。安裝檔沒有數位簽章，第一次執行時 Windows 會先詢問。詳見[支援範圍](docs/user/SUPPORT.md)。
+### 1. 安裝
 
-## English
+需要 **Windows 11（x64）**。Windows 10 還沒有測過，需要先安裝 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
-Galroon manages and gathers; it does not launch games. Drop the month's new titles on the NAS, and it will:
+1. 到 [Releases](https://github.com/llpgf/galroon/releases/latest) 下載 `Galroon_…_x64-setup.exe`。
+2. 執行它。安裝檔沒有數位簽章，Windows 會先詢問。可以用同一頁的 `SHA256SUMS.txt` 核對下載的檔案。
 
-- **Recognise them.** It scans the folders, matches them to VNDB, and fills in details from DLsite, Bangumi and Steam. What it cannot tell is left for you to choose.
-- **Keep things together.** The game, bonuses, soundtrack, saves and patches go into one folder per title. You see every move first, can take it back later, and nothing is ever replaced.
-- **Find them at once.** Press `Ctrl K` and type part of a title, a studio or a tag, then open the folder or copy it to your PC.
-- **Let you wander.** Browse by tag, studio and year, look up characters, voices and related titles, and see each month's releases.
-- **Remember where you were.** Status, ratings, notes and lists. Status can stay in step with VNDB and Bangumi, and ratings with VNDB.
+想把 Core 放在 NAS，讓它一直開著？看[放在 NAS 上](#放在-nas-上)。
 
-The Core that holds the collection runs on a Windows PC or on a [NAS](docs/development/NAS.md), shared with your other computers and browsers. Your collection stays on your own machines.
+### 2. 第一次開啟
 
-### Requirements
+![第一次開啟：建立收藏、加入資料夾，作品自動出現](docs/images/zh-TW/start.gif)
 
-Windows 11 (x64). Windows 10 has not been tested and needs WebView2 first. The installer is not code-signed, so Windows asks before the first run. See [support and limits](docs/user/SUPPORT.md).
+1. 選 **建立新收藏**。有舊備份的話，選 **從備份還原**。
+2. 設定 **擁有者密碼**，之後可以從瀏覽器開啟收藏。只在這台電腦用，可以 **先跳過**。
+3. 選放遊戲的資料夾，按 **加入並掃描**。
 
-## 開發 · Development
+Galroon 只會讀取這個資料夾。沒有你的同意，不會搬移、改名或刪除任何檔案。
 
-Node.js 22, Rust (MSVC), Visual Studio C++ Build Tools and Python 3.11 or later.
+### 3. 接下來
+
+- [ ] 看看 **整理 → 待配對**，處理認不出來的資料夾。
+- [ ] 到 **來源** 開啟 **自動留意新檔案**，之後放進去的會自己出現。
+- [ ] 到 **設定 → 備份與還原** 開啟 **自動備份**。
+- [ ] 想同步進度，到 **設定 → 帳號同步** 連接 VNDB 或 Bangumi。
+
+## 操作指南
+
+### 每個月有新作時
+
+1. 照平常的方式，把新作放進來源資料夾。
+2. **整理 → 待配對**：左邊選資料夾，右邊看候選。對了就按 **就是這部**，都不對就自己搜尋，或 **稍後再說**。
+3. **整理 → 待歸檔**：確認目的地，取消勾選不想搬的，按 **歸檔**。
+4. 後悔了，按 **復原上一批**。更早的在 **活動 → 紀錄**。
+
+第一次歸檔要選一個目的資料夾。它必須和來源在同一個磁碟或共用資料夾，因為歸檔是搬移，不是複製。
+
+### 想玩的時候
+
+按 `Ctrl K` 輸入標題，打開作品，按 **開啟資料夾**。遊戲在 NAS 上時，可以 **複製到這台電腦**，壓縮檔會幫你解開。
+
+### 配錯了，或有兩張卡片
+
+- 配錯：在作品頁的檔案選單改配，或到 **整理 → 全部檔案** 處理。
+- 同一部作品有兩張卡片：用「更多」選單裡的合併。
+- 自己改過的欄位會標示出來，更新資料時不會被蓋掉。
+
+### 隔離重複的檔案
+
+挑出來的重複檔案會放進 **隔離區**，不會刪除，隨時可以還原。
+
+### 翻譯介紹
+
+到 **設定 → 翻譯** 填入 OpenAI、Gemini、Claude 相容的服務或 Ollama。沒有設定時不會送出任何內容，原文也一律保留。
+
+### 放在 NAS 上
+
+Core 可以在 x86-64 的 NAS 或 Linux 伺服器上用 Docker 執行。步驟在 [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#2b-install-core-on-a-nas-or-linux-server)（英文，可以自己照著做，也可以交給 AI），部署細節在 [NAS 指南](docs/development/NAS.md)。
+
+裝好以後，到 **設定 → 裝置與存取 → 配對裝置** 建立配對碼，在另一台電腦的 Galroon 用 **新增 Core** 連上。瀏覽器直接開 `https://NAS的位址:14830`。
+
+### 讓 AI 助手幫忙配對
+
+Galroon 附有 MCP 伺服器，Claude、Codex 等助手可以查詢收藏，並替認不出來的資料夾提出建議。預設權限是 **建議**，每一項都由你確認。設定方式見 [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional)。
+
+### 快速鍵
+
+| 按鍵 | 作用 |
+| --- | --- |
+| `Ctrl K` 或 `/` | 開啟搜尋 |
+| `↑` `↓` `Enter` | 選擇並打開 |
+| `Ctrl Enter` | 在搜尋中直接開啟資料夾 |
+| `Shift Enter` | 用同樣的字搜尋 VNDB、Bangumi 和 Steam |
+| 待配對：`↑` `↓` | 上一個、下一個資料夾 |
+| 待配對：`Enter`、`L`、`/` | 就是這部、稍後再說、自己搜尋 |
+
+## 交給 AI agent 安裝
+
+把這段貼給 Claude Code、Codex 或其他能執行指令的 agent：
+
+```text
+請讀 https://raw.githubusercontent.com/llpgf/galroon/master/docs/user/AGENT_INSTALL.md
+照著幫我安裝 Galroon。需要知道什麼先問我。
+```
+
+[AGENT_INSTALL](docs/user/AGENT_INSTALL.md) 寫了 Windows 和 NAS 的安裝、核對、連線與回報方式，也規定 agent 不能代填密碼、不能碰你的遊戲檔案。
+
+## 常見問題
+
+**會動到我的遊戲嗎？** 掃描只讀取。搬移前一定先給你看，目的地有同名檔案時不會覆寫。
+
+**資料會傳出去嗎？** 收藏留在你的機器上。為了配對，Core 會用資料夾名稱裡的標題搜尋 VNDB、DLsite、Bangumi 和 Steam。連接帳號後才會同步狀態和評分，設定翻譯服務後才會送出介紹。
+
+**NAS 離線怎麼辦？** 作品和檔案紀錄都會保留，連上後再掃描即可。
+
+**有 Mac 版嗎？** 沒有。把 Core 放在 NAS，用 Chrome 或 Edge 開啟。
+
+**關掉視窗後還在執行？** 對，Core 會繼續做完任務。到 **設定 → Core 主機 → 停止 Core** 才會完全停止。
+
+更多在[使用說明](docs/user/USER_GUIDE.zh-TW.md)和[支援範圍](docs/user/SUPPORT.md)。遇到問題請到 [Issues](https://github.com/llpgf/galroon/issues)，錯誤紀錄在 **設定 → 關於**，分享前請先看過，裡面可能有資料夾名稱。
+
+## 開發
+
+需要 Node.js 22、Rust（MSVC）、Visual Studio C++ Build Tools 和 Python 3.11 以上。
 
 ```powershell
 npm ci
-npm run dev            # the interface, in one terminal
-npm run desktop        # the app and its Core, in another
-npm run desktop:build  # the installer, in target/release/bundle/nsis
+npm run dev            # 介面，在一個終端機
+npm run desktop        # 桌面程式和 Core，在另一個
+npm run desktop:build  # 安裝檔，在 target/release/bundle/nsis
 ```
 
-[CONTRIBUTING](CONTRIBUTING.md) has the checks and how to work on macOS or Linux. [Architecture](docs/development/ARCHITECTURE.md), [interface design](docs/development/DESIGN.md) and the [API](docs/development/API_CONTRACT.md) are in the [documentation](docs/README.md).
+檢查方式和在 macOS、Linux 上開發見 [CONTRIBUTING](CONTRIBUTING.md)。[架構](docs/development/ARCHITECTURE.md)、[介面設計](docs/development/DESIGN.md)和 [API](docs/development/API_CONTRACT.md) 都在[文件目錄](docs/README.md)。
 
-## 授權 · Licence
+## 授權
 
-[GPL-3.0-only](LICENSE). [COPYRIGHT](COPYRIGHT) has the project notice, and [third-party](third-party/README.md) the licences and sources of everything bundled.
+[GPL-3.0-only](LICENSE)。[COPYRIGHT](COPYRIGHT) 是專案聲明，[third-party](third-party/README.md) 列出所有附帶元件的授權和來源。
