@@ -564,6 +564,10 @@ function Palette({ onClose }: { onClose: () => void }) {
             {t(found.pending ? 'palettePending' : 'paletteNone', { query: words })}
           </p>
         )}
+        {/* Not after the list: with no footer there, on a phone, it would reach past the end of the dialog. */}
+        <p className="visually-hidden" role="status">
+          {online && onlineText(t, words, sites, online)}
+        </p>
         <div id="palette-results" className="palette-list" role="listbox" aria-label={t('paletteResults')}>
           {sections.map(section => (
             <div
@@ -647,9 +651,6 @@ function Palette({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        <p className="visually-hidden" role="status">
-          {online && onlineText(t, words, sites, online)}
-        </p>
         <footer>
           <span>
             <kbd>↑↓</kbd> {t('paletteMove')}
