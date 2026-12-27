@@ -1228,7 +1228,7 @@ dependencies = [
 
 [[package]]
 name = "galroon-core"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "argon2",
  "axum",
@@ -1269,7 +1269,7 @@ dependencies = [
 
 [[package]]
 name = "galroon-desktop"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "fs2",
  "galroon-core",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "galroon-mcp"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "galroon-core",
  "reqwest 0.12.28",
