@@ -4,6 +4,10 @@
   .favourite-tile,
   .list-entry-note,
   .list-entry-grip,
+  .list-row-cover,
+  .list-row-title button,
+  .list-columns button,
+  .col-studio button,
   .pick-row,
   .rule-value,
   .manage-name
@@ -163,6 +167,66 @@ a.favourite-tile:hover {
   }
 }
 
+/* A list as one small picture */
+.list-mosaic {
+  display: grid;
+  flex: none;
+  aspect-ratio: 5 / 7;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--fill);
+}
+.list-mosaic[data-count="4"] {
+  grid-template-columns: 1fr 1fr;
+}
+.list-mosaic .cover-frame {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Search, order and look, above the lists and above the works on one */
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.list-toolbar .find-field {
+  width: 260px;
+}
+.list-toolbar .find-field input {
+  min-height: 34px;
+  font-size: 13.5px;
+}
+.list-toolbar > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page > .list-toolbar .segmented {
+  margin-right: auto;
+}
+.list-body > .list-toolbar .segmented {
+  margin: 0;
+}
+.list-toolbar .segmented button {
+  white-space: nowrap;
+}
+:is(.list-toolbar, .list-table) .quiet > .btn {
+  border-color: transparent;
+  background: none;
+  color: var(--text-2);
+}
+:is(.list-toolbar, .list-table) .quiet > .btn:is(:hover, [aria-expanded="true"]) {
+  background: var(--fill);
+  color: var(--text);
+}
+
 /* The overview */
 .list-tiles {
   display: grid;
@@ -173,7 +237,12 @@ a.favourite-tile:hover {
   list-style: none;
 }
 .list-tiles > li {
+  position: relative;
   min-width: 0;
+}
+.list-tiles > li:hover,
+.list-tiles > li:has([aria-expanded="true"]) {
+  z-index: 3;
 }
 .list-tile {
   display: grid;
@@ -308,6 +377,53 @@ a.favourite-tile:hover {
   text-align: left;
 }
 
+/* The folders under the lists that stand by themselves */
+.list-folder {
+  margin-top: 36px;
+}
+.list-folder > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.list-folder > header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-folder > header small {
+  flex: none;
+  font-size: 13px;
+}
+.list-folder > header > svg {
+  flex: none;
+}
+.list-folder > .hint {
+  margin: 8px 0 0;
+}
+.folder-choice {
+  width: 240px;
+}
+.folder-choice > div {
+  max-height: 264px;
+  overflow-y: auto;
+}
+.folder-choice .menu-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-error {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--danger);
+  font-size: 13px;
+}
+
 /* One list */
 .list-page {
   position: relative;
@@ -328,8 +444,27 @@ a.favourite-tile:hover {
   margin: 0 auto;
   padding: 10px var(--gutter) 24px;
 }
-.list-head > div:first-child {
+.list-title {
+  flex: 1;
   min-width: 0;
+}
+.list-head > .list-mosaic {
+  width: 132px;
+  border-radius: var(--radius-cover);
+  box-shadow: var(--shadow-cover);
+}
+.list-progress > i {
+  width: 72px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--track);
+}
+.list-progress b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--status-completed);
 }
 .list-head h1 {
   margin: 0 0 6px;
@@ -425,18 +560,21 @@ a.favourite-tile:hover {
 .list-grid[data-sorting] .list-entry-menu {
   opacity: 0;
 }
-.list-entry-grip,
-.list-entry-menu > .btn-icon {
+.list-entry .list-entry-grip,
+.list-tile-menu > .btn-icon,
+.list-entry .list-entry-menu > .btn-icon {
   background: rgb(14 15 20 / 0.82);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   color: #fff;
 }
-.list-entry-grip {
+.list-entry .list-entry-grip {
   position: absolute;
   z-index: 2;
   top: 7px;
   left: 7px;
+}
+.list-entry-grip {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -448,35 +586,37 @@ a.favourite-tile:hover {
   font-weight: 620;
   font-variant-numeric: tabular-nums;
 }
-.list-entry-menu {
+.list-tile-menu,
+.list-entry .list-entry-menu {
   position: absolute;
   z-index: 3;
   top: 7px;
   right: 7px;
 }
-.list-entry-menu > .btn-icon {
+:is(.list-tile-menu, .list-entry-menu) > .btn-icon {
   width: 30px;
   height: 28px;
 }
-.list-entry-grip:hover,
-.list-entry-menu > .btn-icon:hover,
-.list-entry-menu > .btn-icon[aria-expanded="true"] {
+.list-entry .list-entry-grip:hover,
+:is(.list-tile-menu, .list-entry .list-entry-menu) > .btn-icon:is(:hover, [aria-expanded="true"]) {
   background: rgb(44 47 60 / 0.94);
   color: #fff;
 }
-.list-entry-grip,
-.list-entry-menu {
+.list-tile-menu,
+.list-entry :is(.list-entry-grip, .list-entry-menu) {
   opacity: 0;
   transition: opacity 0.14s;
 }
+.list-tiles > li:hover > .list-tile-menu,
+.list-tile-menu:is(:focus-within, :has([aria-expanded="true"])),
 .list-entry:hover > :is(.list-entry-grip, .list-entry-menu),
-.list-entry-grip:focus-visible,
-.list-entry-menu:focus-within,
-.list-entry-menu:has([aria-expanded="true"]) {
+.list-entry .list-entry-grip:focus-visible,
+.list-entry .list-entry-menu:is(:focus-within, :has([aria-expanded="true"])) {
   opacity: 1;
 }
 @media (hover: none) {
-  .list-entry-menu {
+  .list-tile-menu,
+  .list-entry .list-entry-menu {
     opacity: 1;
   }
 }
@@ -544,6 +684,357 @@ a.favourite-tile:hover {
 .reference-card .cover-frame {
   opacity: 0.62;
   filter: saturate(0.5);
+}
+
+/* Choosing several works */
+.list-picked {
+  min-height: 41px;
+  outline: none;
+}
+.list-picked > strong {
+  margin-right: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.list-picked .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.list-picked-end {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+[data-picking] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-picking] :is(.list-row, .list-entry) {
+  cursor: pointer;
+}
+[data-picking] .work-card-tools {
+  visibility: hidden;
+}
+.list-pick {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line-hover);
+  color: var(--on-accent);
+}
+.list-pick[aria-checked="true"] {
+  background: var(--accent);
+  box-shadow: none;
+}
+.col-place .list-pick {
+  margin-left: 8px;
+}
+.list-entry > .list-pick {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 8px;
+  width: 26px;
+  height: 26px;
+}
+.list-entry > .list-pick:not([aria-checked="true"]) {
+  background: rgb(14 15 20 / 0.6);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.8);
+}
+.list-row[data-chosen],
+.list-row[data-chosen]:hover {
+  background: var(--accent-soft);
+}
+/* A card is not painted past its edge while it may be skipped, which would cut the ring off. */
+.list-entry[data-chosen] .work-card {
+  content-visibility: visible;
+}
+.list-entry[data-chosen] .work-card-open {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Choosing the picture of a list */
+.cover-choice {
+  display: grid;
+  gap: 16px;
+}
+.cover-choice > :is(p, .notice) {
+  margin: 0;
+}
+.cover-choice ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cover-choice li button {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+.cover-choice li .cover-frame {
+  border-radius: 6px;
+}
+.cover-choice li button:hover .cover-frame {
+  filter: brightness(1.08);
+}
+.cover-choice li button[aria-pressed="true"] {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The works on a list, one below the other */
+.list-table {
+  container-type: inline-size;
+}
+:is(.list-columns, .list-row) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 8px;
+}
+.list-columns {
+  min-height: 34px;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.list-columns button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  font-size: inherit;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.list-columns button:hover,
+.list-columns [aria-sort] button {
+  background: none;
+  color: var(--text);
+}
+.list-row {
+  position: relative;
+  min-height: 72px;
+  border-bottom: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+/* Skipped content is clipped, and an open menu is larger than its row. */
+.list-row:is(:hover, :focus-within, :has([data-travels])) {
+  z-index: 3;
+  content-visibility: visible;
+}
+.list-row:hover,
+.list-row:has([aria-expanded="true"]) {
+  background: var(--fill-2);
+}
+.list-row[data-dragging] {
+  opacity: 0.35;
+}
+.list-row[data-drop]::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 5;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.list-row[data-drop="before"]::before {
+  top: -2px;
+}
+.list-row[data-drop="after"]::before {
+  bottom: -2px;
+}
+.col-place {
+  flex: 0 0 44px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.col-place > span {
+  padding-left: 16px;
+}
+.col-place .list-entry-grip {
+  height: 40px;
+  padding: 0 4px 0 0;
+  color: var(--muted);
+  font-weight: 450;
+}
+.col-place .list-entry-grip svg {
+  opacity: 0;
+}
+.list-row:hover .list-entry-grip svg,
+.list-entry-grip:focus-visible svg {
+  opacity: 1;
+}
+.col-title {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.col-title > div {
+  min-width: 0;
+}
+.list-row-cover {
+  flex: none;
+  width: 42px;
+  margin: 6px 0;
+}
+.list-row-cover .cover-frame {
+  border-radius: 4px;
+}
+.list-row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.list-row-title > :is(button, strong) {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: inherit;
+  font-weight: 570;
+  line-height: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-row-title > button {
+  text-align: start;
+}
+.list-row-title > button:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.list-row-title > svg {
+  flex: none;
+  color: var(--muted);
+}
+.list-row-title > .favorite {
+  color: var(--pink);
+}
+.col-title small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.col-title .list-entry-note {
+  display: flex;
+  gap: 10px;
+  margin-top: 1px;
+}
+.col-title .list-entry-note > span {
+  padding: 0;
+  border: 0;
+  -webkit-line-clamp: 1;
+}
+.col-title .list-entry-note > small {
+  flex: none;
+}
+.col-status {
+  flex: 0 0 116px;
+}
+.list-row .col-status > .quiet {
+  margin-left: -10px;
+}
+.list-row .col-status .btn {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 450;
+}
+.col-studio {
+  flex: 0 1 190px;
+  min-width: 0;
+}
+.list-row .col-studio button {
+  display: block;
+  max-width: 100%;
+  text-align: start;
+  overflow: hidden;
+  font-size: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-row .col-studio button:hover {
+  background: none;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.col-year {
+  flex: 0 0 48px;
+}
+.col-rating {
+  flex: 0 0 56px;
+}
+.col-added {
+  flex: 0 0 88px;
+}
+:is(.col-year, .col-rating, .col-added) {
+  font-variant-numeric: tabular-nums;
+}
+.col-menu {
+  flex: 0 0 32px;
+}
+/* Columns give way one after another, so the title always has room. */
+@container (max-width: 860px) {
+  .col-added {
+    display: none;
+  }
+}
+@container (max-width: 760px) {
+  .col-studio {
+    display: none;
+  }
+}
+@container (max-width: 640px) {
+  :is(.col-year, .col-rating) {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .list-table:not([data-picking]) .col-place {
+    display: none;
+  }
+  .col-place {
+    flex-basis: 32px;
+  }
+  .col-place .list-pick {
+    margin-left: 2px;
+  }
+  :is(.list-columns, .list-row) {
+    gap: 10px;
+    padding: 0;
+  }
+  .col-status {
+    flex-basis: 78px;
+  }
 }
 
 /* Forms in sheets */
@@ -976,9 +1467,25 @@ button.manage-name:hover strong {
     gap: 24px;
   }
   .list-head {
-    flex-direction: column;
-    align-items: stretch;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 16px;
+  }
+  .list-head > .list-mosaic {
+    width: 84px;
+  }
+  .list-actions {
+    flex-basis: 100%;
+  }
+  .list-toolbar {
+    flex-wrap: wrap;
+  }
+  .list-toolbar .find-field {
+    width: 100%;
+  }
+  .list-picked .btn {
+    min-height: 36px;
+    padding: 0 10px;
   }
   .rule-names {
     grid-template-columns: 1fr;

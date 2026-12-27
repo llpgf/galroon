@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
 import {
+  Download,
+  ImageIcon,
   ListPlus,
   ListX,
   MoreHorizontal,
@@ -20,16 +22,29 @@ import { EmptyState, Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { useSettle } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
+import { titleFor } from '../library/library';
 import { WorkCard } from '../library/WorkCard';
 import { useOpenFiles } from '../work/useOpenFiles';
 import { useQuickEdit } from '../work/useQuickEdit';
+import { AddToList } from './AddToList';
+import { CoverDrawer } from './CoverDrawer';
+import { DeleteListDrawer } from './DeleteListDrawer';
+import { exportList } from './exportList';
+import { ListEntryCard } from './ListEntryCard';
 import { ListHeader } from './ListHeader';
+import { ListMenu } from './ListMenu';
+import { ListRow, ListRows } from './ListRows';
+import { ListToolbar } from './ListToolbar';
+import { ago, progressOf, type Row } from './listView';
 import { LoadMore } from './LoadMore';
-import { rememberList, useReceipts, useWorksByKey } from './lists';
+import { faceKeys, faceOf, rememberList, useReceipts, useWorksByKey } from './lists';
+import { useLists } from './ListsProvider';
+import { PickBar, usePicking } from './picking';
 import { ReferenceCard } from './ReferenceCard';
 import { SmartListDrawer } from './SmartListDrawer';
 import { summarizeRule } from './smartLists';
 import { useRuleOptions } from './useRuleOptions';
+import { useListView } from './useListView';
 import { useSmartList } from './useSmartList';
 
 /** A list filled by rules: the rules in words, the works they found, and what they could not judge. */
@@ -49,18 +64,41 @@ export function SmartListPage({
     { safe, titleMode } = usePreferences();
   const files = useOpenFiles(),
     quickEdit = useQuickEdit();
+  const { lists: shelf, folders } = useLists(),
+    summary = shelf?.find(other => other.id === id && other.smart);
   const smart = useSmartList(id, generation, canWrite, active);
   const { list, result, computing } = smart;
   const { options, ready } = useRuleOptions(generation, active);
-  const entries = result?.entries || [];
-  const grid = useSettle<HTMLOListElement>(entries.map(entry => entry.work_key).join());
+  const entries = useMemo(() => result?.entries || [], [result]);
   const { works, settled } = useWorksByKey(
-    entries.map(entry => entry.work_key),
+    [...entries.map(entry => entry.work_key), ...(summary?.cover ? faceKeys(summary) : [])],
     generation,
     active,
   );
-  const [sheet, setSheet] = useState<'edit' | 'delete' | 'convert' | null>(null),
-    [busy, setBusy] = useState(false);
+  const rows = useMemo(
+    () =>
+      entries.map((entry, index): Row & { key: string } => {
+        const work = works.get(entry.work_key);
+        return {
+          work,
+          id: entry.work_key,
+          key: entry.work_key,
+          position: index + 1,
+          title: work ? titleFor(work, titleMode) : entry.title,
+          notes: '',
+        };
+      }),
+    [entries, works, titleMode],
+  );
+  const complete = !!result && result.next_after == null;
+  const known = rows.every(row => settled.has(row.id));
+  const look = useListView(rows, { source: result, complete, known, readAll: () => void smart.more(true) });
+  const picking = usePicking(look.shown, { complete, readAll: () => smart.more(true) });
+  const chosen = rows.filter(row => picking.ids.has(row.id));
+  const grid = useSettle<HTMLElement>(look.view + look.shown.map(row => row.id).join());
+  const [sheet, setSheet] = useState<'edit' | 'delete' | 'convert' | 'cover' | 'send' | null>(null),
+    [busy, setBusy] = useState(false),
+    [failure, setFailure] = useState('');
   if (!list || !result)
     return smart.loadError ? (
       <>
@@ -93,6 +131,53 @@ export function SmartListPage({
     toast(t(action === 'delete' ? 'listDeletedToast' : 'listRestored', { name: list.name }));
     if (action === 'delete') back();
   };
+  const save = () => {
+    setFailure('');
+    exportList(list, true, t).then(
+      name => toast(t('listExported', { name })),
+      e => setFailure(e instanceof Error ? e.message : String(e)),
+    );
+  };
+  const onStatus = canWrite ? (work: Work, status: string) => void quickEdit(work, { status }) : undefined;
+  const items = look.shown.map(row => {
+    const { id: key, work, title } = row;
+    const outside = key.startsWith('vndb:'),
+      missing = !work && settled.has(key);
+    const pick = canEdit ? picking.of(key) : undefined;
+    const reference = missing && outside ? () => openReference({ id: key.slice(5), title }) : undefined;
+    if (look.view === 'rows')
+      return (
+        <ListRow
+          key={key}
+          row={row}
+          id={work?.id || (outside ? key.slice(5) : key)}
+          columns={look.columns.filter(column => column !== 'added')}
+          safe={safe}
+          state={missing ? t(outside ? 'listState_external' : 'listState_missing') : undefined}
+          onOpen={work ? () => openWork(work) : reference}
+          onStatus={onStatus}
+          pick={pick}
+        />
+      );
+    return (
+      <ListEntryCard key={key} id={key} title={title} pick={pick}>
+        {work ? (
+          <WorkCard
+            work={work}
+            safe={safe}
+            titleMode={titleMode}
+            onOpen={openWork}
+            onFiles={(item: Work) => void files.open(item)}
+            onStatus={onStatus}
+          />
+        ) : missing ? (
+          <ReferenceCard id={key} title={title} gone={!outside} onOpen={reference} />
+        ) : (
+          <Skeleton className="skeleton-cover" />
+        )}
+      </ListEntryCard>
+    );
+  });
   const problem = result.update_error || smart.error || smart.loadError;
   return (
     <div className="list-page">
@@ -100,7 +185,11 @@ export function SmartListPage({
         name={list.name}
         description={list.description}
         pinned={list.pinned}
-        cover={entries.map(entry => works.get(entry.work_key)?.cover).find(Boolean)}
+        {...(summary?.cover
+          ? faceOf(summary, works)
+          : { works: rows.flatMap(row => row.work || []).slice(0, 4) })}
+        waiting={!known}
+        progress={result.computed && complete && known ? progressOf(rows, result.total || 0) : null}
         safe={safe}
         facts={
           <>
@@ -117,50 +206,80 @@ export function SmartListPage({
           </>
         }
         actions={
-          canEdit && (
-            <>
+          <>
+            {canEdit && (
               <Button icon={<PencilLine size={16} />} disabled={computing} onClick={() => setSheet('edit')}>
                 {t('smartEdit')}
               </Button>
-              <Popover label={t('moreOptions')} icon={<MoreHorizontal size={18} />}>
-                {close => (
-                  <>
-                    <MenuItem
-                      icon={<RefreshCw size={16} />}
-                      disabled={computing || repair}
-                      onSelect={() => {
-                        close();
-                        void smart.compute(list.revision);
-                      }}
-                    >
-                      {t('smartCompute')}
-                    </MenuItem>
-                    <MenuItem
-                      icon={<ListPlus size={16} />}
-                      disabled={!result.computed || !result.total || repair || result.definition_changed}
-                      onSelect={() => {
-                        close();
-                        setSheet('convert');
-                      }}
-                    >
-                      {t('smartConvert')}
-                    </MenuItem>
-                    <hr />
-                    <MenuItem
-                      icon={<Trash2 size={16} />}
-                      danger
-                      onSelect={() => {
-                        close();
-                        setSheet('delete');
-                      }}
-                    >
-                      {t('listAction_delete')}
-                    </MenuItem>
-                  </>
-                )}
-              </Popover>
-            </>
-          )
+            )}
+            <Popover label={t('moreOptions')} icon={<MoreHorizontal size={18} />}>
+              {close => (
+                <ListMenu list={summary} close={close}>
+                  {folder => {
+                    const item = (act: () => void) => () => {
+                      close();
+                      act();
+                    };
+                    return (
+                      <>
+                        {canEdit && (
+                          <>
+                            <MenuItem
+                              icon={<RefreshCw size={16} />}
+                              disabled={computing || repair}
+                              onSelect={item(() => void smart.compute(list.revision))}
+                            >
+                              {t('smartCompute')}
+                            </MenuItem>
+                            {folders && summary && (
+                              <MenuItem
+                                icon={<ImageIcon size={16} />}
+                                onSelect={item(() => {
+                                  setSheet('cover');
+                                  void smart.more(true);
+                                })}
+                              >
+                                {t('listCoverChange')}
+                              </MenuItem>
+                            )}
+                            {folder}
+                            <MenuItem
+                              icon={<ListPlus size={16} />}
+                              disabled={
+                                !result.computed || !result.total || repair || result.definition_changed
+                              }
+                              onSelect={item(() => setSheet('convert'))}
+                            >
+                              {t('smartConvert')}
+                            </MenuItem>
+                          </>
+                        )}
+                        <MenuItem
+                          icon={<Download size={16} />}
+                          disabled={!result.computed}
+                          onSelect={item(save)}
+                        >
+                          {t('listExport')}
+                        </MenuItem>
+                        {canEdit && (
+                          <>
+                            <hr />
+                            <MenuItem
+                              icon={<Trash2 size={16} />}
+                              danger
+                              onSelect={item(() => setSheet('delete'))}
+                            >
+                              {t('listAction_delete')}
+                            </MenuItem>
+                          </>
+                        )}
+                      </>
+                    );
+                  }}
+                </ListMenu>
+              )}
+            </Popover>
+          </>
         }
       >
         {ready && (
@@ -207,6 +326,18 @@ export function SmartListPage({
             {problem}
           </Notice>
         )}
+        {failure && (
+          <Notice
+            tone="danger"
+            action={
+              <Button size="s" onClick={save}>
+                {t('retry')}
+              </Button>
+            }
+          >
+            {failure}
+          </Notice>
+        )}
         {smart.offline && <Notice tone="warn">{t('smartUpdatesOffline')}</Notice>}
         {computing ? (
           <Notice
@@ -237,48 +368,61 @@ export function SmartListPage({
             <p>{t('smartUnknownWhy')}</p>
           </details>
         )}
+        {picking.active ? (
+          <PickBar
+            count={chosen.length}
+            all={look.arranged ? look.shown.length : result.total || 0}
+            busy={picking.reading}
+            onAll={picking.chooseAll}
+            onLeave={picking.leave}
+          >
+            <Button icon={<ListPlus size={16} />} disabled={!chosen.length} onClick={() => setSheet('send')}>
+              {t('listAdd')}
+            </Button>
+          </PickBar>
+        ) : (
+          entries.length > 0 && (
+            <ListToolbar look={look} dated={false} onSelect={canEdit ? picking.start : undefined} />
+          )
+        )}
         {result.computed && !entries.length ? (
           <EmptyState compact icon={<SearchX size={28} />} title={t('smartNoMatches')}>
             {canEdit ? t('smartNoMatchesHint') : undefined}
           </EmptyState>
         ) : !result.computed && !computing && !repair ? (
           <p className="hint">{t('smartNotComputed')}</p>
+        ) : entries.length > 0 && !items.length ? (
+          <EmptyState
+            compact
+            icon={<SearchX size={28} />}
+            title={t('listNoneFound')}
+            action={<Button onClick={() => look.setQuery('')}>{t('clearSearch')}</Button>}
+          />
+        ) : look.view === 'rows' ? (
+          entries.length > 0 && (
+            <ListRows
+              label={list.name}
+              columns={look.columns.filter(column => column !== 'added')}
+              sort={look.sort}
+              onSort={look.turn}
+              menus={false}
+              picking={picking.active}
+              body={grid as RefObject<HTMLDivElement | null>}
+            >
+              {items}
+            </ListRows>
+          )
         ) : (
-          <ol ref={grid} className="work-grid list-grid" aria-label={list.name}>
-            {entries.map(entry => {
-              const work = works.get(entry.work_key),
-                external = entry.work_key.startsWith('vndb:');
-              return (
-                <li key={entry.work_key} className="list-entry">
-                  {work ? (
-                    <WorkCard
-                      work={work}
-                      safe={safe}
-                      titleMode={titleMode}
-                      onOpen={openWork}
-                      onFiles={(item: Work) => void files.open(item)}
-                      onStatus={canWrite ? (item, status) => quickEdit(item, { status }) : undefined}
-                    />
-                  ) : settled.has(entry.work_key) ? (
-                    <ReferenceCard
-                      id={entry.work_key}
-                      title={entry.title}
-                      gone={!external}
-                      onOpen={
-                        external
-                          ? () => openReference({ id: entry.work_key.slice(5), title: entry.title })
-                          : undefined
-                      }
-                    />
-                  ) : (
-                    <Skeleton className="skeleton-cover" />
-                  )}
-                </li>
-              );
-            })}
+          <ol
+            ref={grid as RefObject<HTMLOListElement | null>}
+            data-picking={picking.active || undefined}
+            className="work-grid list-grid"
+            aria-label={list.name}
+          >
+            {items}
           </ol>
         )}
-        {result.next_after != null && (
+        {result.next_after != null && !look.arranged && (
           <LoadMore
             shown={entries.length}
             total={result.total || 0}
@@ -298,6 +442,18 @@ export function SmartListPage({
           }}
         />
       )}
+      {sheet === 'send' && (
+        <AddToList
+          members={chosen.map(({ key, title }) => ({ work_key: key, title }))}
+          onClose={() => {
+            setSheet(null);
+            picking.leave();
+          }}
+        />
+      )}
+      {sheet === 'cover' && summary && (
+        <CoverDrawer list={summary} rows={rows} safe={safe} onClose={() => setSheet(null)} />
+      )}
       {sheet === 'convert' && (
         <ConvertDrawer
           id={id}
@@ -315,24 +471,13 @@ export function SmartListPage({
         />
       )}
       {sheet === 'delete' && (
-        <Drawer
-          title={t('listAction_delete')}
-          locked={busy}
+        <DeleteListDrawer
+          name={list.name}
+          busy={busy}
+          error={smart.error}
           onClose={() => setSheet(null)}
-          footer={
-            <>
-              <Button data-autofocus disabled={busy} onClick={() => setSheet(null)}>
-                {t('cancel')}
-              </Button>
-              <Button variant="danger" loading={busy} onClick={() => void change('delete')}>
-                {t('listAction_delete')}
-              </Button>
-            </>
-          }
-        >
-          <p>{t('smartDeleteConfirm', { name: list.name })}</p>
-          {smart.error && <Notice tone="danger">{smart.error}</Notice>}
-        </Drawer>
+          onDelete={() => void change('delete')}
+        />
       )}
     </div>
   );
@@ -410,17 +555,4 @@ function ConvertDrawer({
       {error && <Notice tone="danger">{error}</Notice>}
     </Drawer>
   );
-}
-
-/** "3 hours ago" in the reader's language; the exact time is the tooltip. */
-function ago(seconds: number, locale: string) {
-  const passed = seconds - Date.now() / 1000;
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  for (const [unit, size] of [
-    ['day', 86400],
-    ['hour', 3600],
-    ['minute', 60],
-  ] as const)
-    if (Math.abs(passed) >= size) return format.format(Math.round(passed / size), unit);
-  return format.format(0, 'minute');
 }

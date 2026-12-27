@@ -1,12 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Check, Plus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { CatalogGenerationContext } from '../../core/useOwnedWorks';
 import { Button } from '../../ui/Button';
+import { DisplayContext } from '../../ui/display';
 import { Drawer } from '../../ui/Drawer';
 import { Notice, Skeleton, useToast } from '../../ui/Feedback';
-import { manualLists, recentLists, rememberList, sortLists, useReceipts, type ListSummary } from './lists';
+import { CoverMosaic } from './CoverMosaic';
+import {
+  faceOf,
+  faceKeys,
+  readLists,
+  recentLists,
+  rememberList,
+  sortLists,
+  useReceipts,
+  useWorksByKey,
+  type ListSummary,
+} from './lists';
 
 export type ListMember = { work_key: string; title: string };
+/** `left` works stayed behind, because something is written on them that the other list would not show. */
+export type Transferred = { added: number; skipped: number; left: number };
 const LIMIT = 10000;
 const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase();
 
@@ -23,7 +38,16 @@ export function byRecent(lists: ListSummary[], recent: string[], locale: string)
  * Adds works to one of your lists. The list used last is already chosen, so filing one work after another takes a
  * single press; typing a name that does not exist yet makes the list on the way.
  */
-export function AddToList({ members, onClose }: { members: ListMember[]; onClose: () => void }) {
+export function AddToList({
+  members,
+  onClose,
+  transfer,
+}: {
+  members: ListMember[];
+  onClose: () => void;
+  /** The works come from another list, with their notes: copied, or moved and gone from it. */
+  transfer?: { from: string; keep: boolean; send: (to: string) => Promise<Transferred> };
+}) {
   const { t, i18n } = useTranslation(),
     toast = useToast();
   const post = useReceipts();
@@ -35,15 +59,19 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
     [error, setError] = useState('');
   const load = () => {
     setError('');
-    manualLists(false)
-      .then(all => {
-        const ordered = byRecent(all, recentLists(), i18n.language);
+    readLists(false)
+      .then(({ lists: all }) => {
+        const usable = all.filter(list => !list.smart && list.id !== transfer?.from);
+        const ordered = byRecent(usable, recentLists(), i18n.language);
         setLists(ordered);
         setTarget(old => old || (recentLists().includes(ordered[0]?.id) ? ordered[0].id : ''));
       })
       .catch(e => setError(e instanceof Error ? e.message : String(e)));
   };
   useEffect(load, []);
+  const generation = useContext(CatalogGenerationContext),
+    { safe = false } = useContext(DisplayContext);
+  const { works } = useWorksByKey((lists || []).flatMap(faceKeys), generation, !safe);
   const name = query.trim();
   const found = (lists || []).filter(list => folded(list.name).includes(folded(query)));
   const exists = lists?.some(list => folded(list.name) === folded(query));
@@ -83,13 +111,19 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
           setCreated(list);
         }
       }
-      const { added, skipped } = await change(list!.id, list!.revision, { action: 'add', members });
+      const { added, skipped, left } = transfer
+        ? await transfer.send(list!.id)
+        : { ...(await change(list!.id, list!.revision, { action: 'add', members })), left: 0 };
       rememberList(list!.id);
       toast(
         added
-          ? t('listAddedTo', { count: added, name: list!.name }) +
-              (skipped ? t('listAddedSkipped', { count: skipped }) : '')
-          : t('listAddedNone', { name: list!.name }),
+          ? t(transfer && !transfer.keep ? 'listMovedToList' : 'listAddedTo', {
+              count: added,
+              name: list!.name,
+            }) +
+              (skipped ? t('listAddedSkipped', { count: skipped }) : '') +
+              (left ? t('listMoveLeft', { count: left }) : '')
+          : t('listAddedNone', { name: list!.name }) + (left ? t('listMoveLeft', { count: left }) : ''),
       );
       onClose();
     } catch (e) {
@@ -97,7 +131,7 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
       setBusy(false);
     }
   };
-  const row = (id: string, label: string, detail: string, pressed: boolean, icon?: boolean) => (
+  const row = (id: string, label: string, detail: string, pressed: boolean, list?: ListSummary) => (
     <li key={id}>
       <button
         type="button"
@@ -106,9 +140,14 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
         disabled={busy}
         onClick={() => setTarget(id)}
       >
-        <i className={icon ? 'pick-mark plain' : 'pick-mark round'} aria-hidden="true">
-          {icon ? <Plus size={15} /> : pressed && <Check size={12} strokeWidth={3} />}
+        <i className={list ? 'pick-mark round' : 'pick-mark plain'} aria-hidden="true">
+          {!list ? <Plus size={15} /> : pressed && <Check size={12} strokeWidth={3} />}
         </i>
+        {list && (
+          <span className="pick-cover">
+            <CoverMosaic {...faceOf(list, works)} safe={safe} />
+          </span>
+        )}
         <span className="pick-text">
           <strong>{label}</strong>
         </span>
@@ -118,7 +157,7 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
   );
   return (
     <Drawer
-      title={t('listAdd')}
+      title={t(!transfer ? 'listAdd' : transfer.keep ? 'listCopyTo' : 'listMoveToList')}
       subtitle={members.length === 1 ? members[0].title : t('listScopeCount', { count: members.length })}
       locked={busy}
       onClose={onClose}
@@ -128,7 +167,11 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
             {t('cancel')}
           </Button>
           <Button variant="primary" loading={busy} disabled={!ready} onClick={() => void add()}>
-            {making ? t('listCreateAndAdd') : t('listAddCount', { count: members.length })}
+            {transfer
+              ? t(transfer.keep ? 'listCopyCount' : 'listMoveCount', { count: members.length })
+              : making
+                ? t('listCreateAndAdd')
+                : t('listAddCount', { count: members.length })}
           </Button>
         </>
       }
@@ -174,9 +217,15 @@ export function AddToList({ members, onClose }: { members: ListMember[]; onClose
         ) : (
           <ul className="pick-list">
             {found.map(list =>
-              row(list.id, list.name, t('listCount', { count: list.count ?? 0 }), chosen?.id === list.id),
+              row(
+                list.id,
+                list.name,
+                t('listCount', { count: list.count ?? 0 }),
+                chosen?.id === list.id,
+                list,
+              ),
             )}
-            {name && !exists && row('new', t('listCreateNamed', { name }), '', making, true)}
+            {name && !exists && row('new', t('listCreateNamed', { name }), '', making)}
           </ul>
         )}
         {lists && !lists.length && !name && <p className="hint">{t('listCreateFirst')}</p>}

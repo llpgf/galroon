@@ -183,6 +183,8 @@ test('the marker of a choice slides to the next one', async () => {
 
 test('a list can be put in order while its works are still gliding', async () => {
   await go('#/lists');
+  await page.evaluate(() => localStorage.setItem('galroon.listView', 'covers'));
+  await page.reload();
   await page.locator('.list-tile', { hasText: '音樂神作' }).click();
   const entries = page.locator('.list-entry');
   await expect(entries).toHaveCount(4);
@@ -196,4 +198,45 @@ test('a list can be put in order while its works are still gliding', async () =>
   await page.waitForTimeout(600);
   await entries.nth(3).locator('.list-entry-grip').dragTo(entries.first());
   await expect.poll(async () => (await titles())[0]).toBe(d);
+});
+
+test('the charts move for what is clicked, and never by themselves', async () => {
+  await go('#/stats');
+  const stats = page.locator('.stats');
+  await expect(stats).toBeVisible();
+  await hold(260, 'stats-enter');
+  await page.waitForTimeout(1200);
+  await expect(page.locator('[data-enter]')).toHaveCount(0);
+  // The same numbers read again: nothing may move.
+  const running = () =>
+    page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter(a => ((a.effect as KeyframeEffect)?.target as Element)?.closest?.('.stats-body')).length,
+    );
+  const again = page.waitForResponse(/\/api\/statistics/);
+  const works = await stage.core.api<{ id: string; revision: number; favorite: boolean }[]>('/works');
+  await stage.core.api(`/works/${works[0].id}`, {
+    revision: works[0].revision,
+    favorite: !works[0].favorite,
+  });
+  await again;
+  await page.waitForTimeout(80);
+  expect(await running()).toBe(0);
+  const bar = page.locator('.stats-columns [aria-label^="2026"] .stats-column-bar');
+  const before = (await bar.boundingBox())!.height;
+  await page.locator('.stats-scope').getByRole('radio', { name: 'Size' }).click();
+  await expect(stats).toHaveAttribute('data-moving', 'true');
+  await expect.poll(running, { intervals: [10] }).toBeGreaterThan(3);
+  await hold(140, 'stats-change');
+  await expect(stats).not.toHaveAttribute('data-moving', /./);
+  expect((await bar.boundingBox())!.height).toBeCloseTo(before, 0);
+  // Whoever opens a work and comes back finds the page standing still.
+  await page.locator('.stats-records button').first().click();
+  await expect(page.locator('.work-info h1')).toBeVisible();
+  await still();
+  await page.goBack();
+  await expect(stats).toBeVisible();
+  expect(await page.locator('[data-enter]').count()).toBe(0);
 });

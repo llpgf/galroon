@@ -143,6 +143,21 @@ A failed request answers `{"error":"...","code":"...","params":{...}}`. `error` 
 
 Texts kept in the catalog get the same treatment when they are read: tasks and source watching add `message_code` and `message_params`, reminders and matching attempts `reason_code` and `reason_params`. Catalogs written by older releases are covered, because the code is found from the stored text. Cores up to 0.6.0 send neither `code` (with a few exceptions) nor any status but 400, 401, 403 and 503. Framework malformed-input and unknown-route errors can differ from that JSON envelope. Treat HTTP status and response shape defensively, and display meaningful error text without exposing credentials.
 
+## Lists
+
+`GET /api/list-shelf` returns `{lists, folders}`: every list of both kinds as `{id, smart, name, description, pinned, deleted, revision, count, cover_keys, folder_id, cover, modified}`, and `{id, name}` for each folder. `count` is null for a smart list that has never been computed. `cover_keys` holds the first four works. `modified` is in Unix seconds, or null when nobody knows. `include_deleted=true` is refused to a browser session. Cores before schema 59 do not have the route.
+
+`POST /api/lists/{id}` takes a `request_id`, a `revision` and an `edit`. Two edits act on several entries, at most 10,000, and either do all of it or nothing; every entry must still be on the list:
+
+- `{action:"remove_many", entry_ids}` returns `removed`.
+- `{action:"transfer", entry_ids, to, keep}` puts them on the list `to` with their notes, edition and variants, and returns `added`, `skipped` (on it already) and `left`. Without `keep` they leave this list, except the `left` ones: `to` has them already and something private is attached here. With `keep` this list and its revision stay as they were.
+
+These change how lists are arranged, not what is on them. They can be repeated without harm, so they take no revision or `request_id` and do not raise a list's revision:
+
+- `POST /api/list-shelf/{id}` with `{action:"file", smart, folder_id}` or `{action:"cover", smart, cover}`. `cover` is a work key (`local:` or `vndb:`) or an uploaded picture; null undoes either.
+- `POST /api/list-folders/{id}` with `{action:"save", name}` or `{action:"delete"}`. The client chooses the ID. Deleting keeps the lists.
+- `POST /api/list-covers` with `{data_base64}` stores a PNG, JPEG or WebP and returns the `url` for `cover`.
+
 ## Paging and privacy
 
 `GET /api/jobs` preserves the legacy latest100 array. `GET /api/jobs?paged=true` returns `{items,next}` with at most100 tasks and an opaque next cursor; pass it URL-encoded as `before` with `paged=true`. Older pages preserve creation order and an insertion ceiling, while task states are read fresh on each request. Later insertions appear when returning to the latest page. Cursors belong to the current collection/session and must be discarded after switching or restoring. No task spec or credentials are returned. Each task also names what it was about when that is known: `root_id` and `source` (label) with the relative `scope` for scans, `resource` (title) for copies.
@@ -229,6 +244,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/lookup` | 原樣 | 無實體路徑欄位 |
 | `/api/works/{id}/assets` | 投影 | resources 移除 root_path |
 | `/api/collection` | 原樣 | 無實體路徑欄位 |
+| `/api/statistics` | 原樣 | 無實體路徑欄位 |
 | `/api/search` | 原樣 | 無實體路徑欄位 |
 | `/api/search/online` | 原樣 | 無實體路徑欄位；`source=bangumi` 會用擁有者的帳號，因此回 403 |
 | `/api/issues` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
@@ -266,6 +282,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/vns/{id}/steam` | 原樣 | 無實體路徑欄位 |
 | `/api/lists` | 原樣 | 無實體路徑欄位 |
 | `/api/lists/{id}` | 原樣 | 無實體路徑欄位 |
+| `/api/list-shelf` | 原樣 | 無實體路徑欄位 |
 | `/api/favourites` | 原樣 | 無實體路徑欄位 |
 | `/api/favourites/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/vns/{id}/related-tags` | 原樣 | 無實體路徑欄位 |
@@ -334,6 +351,10 @@ Backups include this database automatically when present, using manifest version
 - `POST /api/favourites/{id}`: `{favourite: boolean}`, answered with the same. Repeating it changes nothing. Marking an entry Core has not seen yet asks VNDB for its name first.
 
 Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
+
+## Statistics
+
+`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and the age rule.
 
 ## Bangumi two-way sync (schema 49)
 

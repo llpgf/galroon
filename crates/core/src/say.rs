@@ -345,6 +345,7 @@ messages! {
         "list_not_found" {
             LIST_NOT_FOUND = "List not found",
             SMART_LIST_NOT_FOUND = "Smart list not found",
+            LIST_FOLDER_NOT_FOUND = "List folder not found",
         }
         "vndb_not_found" {
             VNDB_WORK_NOT_FOUND = "VNDB work not found",
@@ -435,6 +436,12 @@ messages! {
         "list_deleted" {
             LIST_DELETED = "Restore this list before editing",
             SMART_LIST_DELETED = "Restore the smart list before editing",
+        }
+        "list_cover_invalid" {
+            LIST_COVER_INVALID = "Choose a work or an uploaded picture for this list",
+        }
+        "list_transfer_same" {
+            LIST_TRANSFER_SAME = "Choose another list",
         }
         "list_edition_needed" {
             LIST_EDITION_NEEDED = "Save a local edition before selecting a preference",

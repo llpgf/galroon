@@ -21,6 +21,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '../core/api';
 import { APP_VERSION } from '../core/version';
+import { useLists } from '../features/lists/ListsProvider';
+import { SideLists } from '../features/lists/SideLists';
 import { IconButton } from '../ui/Button';
 import { useGlide } from '../ui/motion';
 import { Segmented } from '../ui/Segmented';
@@ -58,9 +60,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const { canFile, canWrite, connection, context, error, identity, jobPage, setError, summary, updates } =
     useCatalog();
   const { route, go } = useNavigation(),
-    { sidebarOpen, setSidebarOpen, theme, setTheme } = usePreferences();
+    { sidebarOpen, setSidebarOpen, theme, setTheme } = usePreferences(),
+    { beside } = useLists();
   const running = jobPage.items.filter(j => ['running', 'queued', 'pausing'].includes(j.state)).length;
-  const nav = useGlide<HTMLElement>('[aria-current="page"]', route.view);
+  const nav = useGlide<HTMLElement>('.nav-item[aria-current="page"]', route.view);
   const online = !isDesktop || connection.phase === 'connected';
   const item = (view: View, Icon: typeof House, badge?: { count: number; live?: boolean }) => (
     <button
@@ -108,6 +111,8 @@ export function Shell({ children }: { children: ReactNode }) {
               <div className="nav-section" key={index}>
                 {group
                   .filter(([view]) => (view === 'quarantine' ? canFile : canWrite || view !== 'organize'))
+                  // With room for the lists themselves, their own heading takes the place of this entry.
+                  .filter(([view]) => view !== 'lists' || !beside)
                   .map(([view, Icon]) =>
                     item(
                       view,
@@ -121,6 +126,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   )}
               </div>
             ))}
+            {beside && <SideLists />}
             <div className="nav-section nav-foot">{item('settings', Settings)}</div>
           </nav>
           <Segmented

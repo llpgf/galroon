@@ -585,6 +585,8 @@ const PERSONAL: &[&str] = &[
     "curated_lists",
     "list_entries",
     "smart_lists",
+    "list_folders",
+    "list_details",
     "entity_overrides",
     "entity_favourites",
     "relation_overrides",

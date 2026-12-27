@@ -261,7 +261,10 @@ function TagsIndex({
                 {found.map(tag => (
                   <li key={tag.id} className="tag-tile" data-tag-id={tag.id}>
                     <button type="button" className="list-tile" onClick={() => openTag(tag.id)}>
-                      <CoverPile keys={tag.cover_keys || []} works={works} safe={safe} />
+                      <CoverPile
+                        works={(tag.cover_keys || []).flatMap(key => works.get(key) || [])}
+                        safe={safe}
+                      />
                       <strong>{tag.name}</strong>
                       <span className="list-tile-facts">
                         <span>{t('listCount', { count: tag.work_count })}</span>

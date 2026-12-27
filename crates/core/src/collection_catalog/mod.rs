@@ -22,6 +22,7 @@ mod changes;
 mod index;
 mod load;
 mod shared;
+pub mod statistics;
 use index::Index;
 pub(crate) use shared::SharedIndex;
 
@@ -36,6 +37,22 @@ pub struct Request {
     query: Option<String>,
     before: Option<String>,
     limit: Option<usize>,
+}
+impl Request {
+    /// What was asked for, checked; without one it is the whole collection.
+    fn query(&self) -> Result<Query, ApiError> {
+        let query = match &self.query {
+            Some(raw) if raw.len() > 32768 => {
+                return Err(ApiError(crate::say::COLLECTION_QUERY_TOO_LONG.into()));
+            }
+            Some(raw) => {
+                serde_json::from_str(raw).map_err(|_| ApiError("Invalid collection query".into()))?
+            }
+            None => Query::default(),
+        };
+        query.validate().map_err(ApiError)?;
+        Ok(query)
+    }
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -428,16 +445,7 @@ pub async fn get(
     HttpQuery(request): HttpQuery<Request>,
 ) -> crate::Result<Value> {
     crate::auth(&app, &headers)?;
-    let query = if let Some(raw) = request.query {
-        if raw.len() > 32768 {
-            return Err(ApiError(crate::say::COLLECTION_QUERY_TOO_LONG.into()));
-        }
-        serde_json::from_str::<Query>(&raw).map_err(|_| ApiError("Invalid collection query".into()))?
-    } else {
-        Query::default()
-    };
-    query.validate().map_err(ApiError)?;
-    let query = with_names(&app, query).await?;
+    let query = with_names(&app, request.query()?).await?;
     // Filesystem checks and collation run off the async executor.
     let (instance, db) = (app.instance_id.clone(), app.db.clone());
     run_observed(app, move |c, roots, cancelled| {

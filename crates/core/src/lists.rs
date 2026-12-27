@@ -16,13 +16,41 @@ pub struct Member {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    Create { name: String },
-    Duplicate { name: String },
-    Update { name: String, description: String, pinned: bool },
-    Add { members: Vec<Member> },
-    Remove { entry_id: String },
-    Move { entry_id: String, position: usize },
-    Annotate { entry_id: String, notes: String, preferred_release_id: Option<String> },
+    Create {
+        name: String,
+    },
+    Duplicate {
+        name: String,
+    },
+    Update {
+        name: String,
+        description: String,
+        pinned: bool,
+    },
+    Add {
+        members: Vec<Member>,
+    },
+    Remove {
+        entry_id: String,
+    },
+    RemoveMany {
+        entry_ids: Vec<String>,
+    },
+    /// Puts works on another list with their notes; without `keep` they leave this one.
+    Transfer {
+        entry_ids: Vec<String>,
+        to: String,
+        keep: bool,
+    },
+    Move {
+        entry_id: String,
+        position: usize,
+    },
+    Annotate {
+        entry_id: String,
+        notes: String,
+        preferred_release_id: Option<String>,
+    },
     Delete,
     Restore,
 }
@@ -38,7 +66,7 @@ fn validate_text(s: &str, max: usize) -> R<()> {
     }
     Ok(())
 }
-fn name(s: &str) -> R<&str> {
+pub(crate) fn name(s: &str) -> R<&str> {
     let s = s.trim();
     validate_text(s, 80)?;
     if s.is_empty() {
@@ -105,6 +133,7 @@ pub fn merge_work(c: &Connection, source: &str, target: &str) -> R<()> {
         order(c, &ordered(c, &list)?)?;
         c.execute("UPDATE curated_lists SET revision=revision+1 WHERE id=?1", [list])?;
     }
+    crate::list_shelf::merge_work(c, source, target)?;
     Ok(())
 }
 fn ordered(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
@@ -117,6 +146,98 @@ fn order(c: &Connection, ids: &[String]) -> rusqlite::Result<()> {
         c.execute("UPDATE list_entries SET position=?2 WHERE id=?1", params![id, n as i64])?;
     }
     Ok(())
+}
+/// Entries named by an edit, in the order of the list. All of them must still be on it.
+fn chosen(c: &Connection, id: &str, entry_ids: &[String]) -> R<Vec<String>> {
+    let wanted = entry_ids.iter().collect::<std::collections::HashSet<_>>();
+    if wanted.is_empty() || entry_ids.len() > 10000 {
+        return Err(ApiError(crate::say::LIST_SELECT_10000.into()));
+    }
+    let found = ordered(c, id)?.into_iter().filter(|entry| wanted.contains(entry)).collect::<Vec<_>>();
+    if found.len() != wanted.len() {
+        return Err(ApiError(crate::say::LIST_ENTRY_CHANGED.into()));
+    }
+    Ok(found)
+}
+fn remove(c: &Connection, entry: &str) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM list_entry_variants WHERE entry_id=?1", [entry])?;
+    c.execute("DELETE FROM list_entries WHERE id=?1", [entry])?;
+    Ok(())
+}
+/// A second entry for the same work on another list, with everything that was kept with the first.
+fn copy_entry(
+    c: &Connection,
+    entry: &str,
+    list: &str,
+    position: i64,
+    added: Option<i64>,
+) -> rusqlite::Result<()> {
+    let id = crate::db::id();
+    c.execute("INSERT INTO list_entries(id,list_id,work_key,title,position,notes,preferred_release_id,added) SELECT ?2,?3,work_key,title,?4,notes,preferred_release_id,coalesce(?5,added) FROM list_entries WHERE id=?1",params![entry,id,list,position,added])?;
+    let variants = {
+        let mut q =
+            c.prepare("SELECT original_json FROM list_entry_variants WHERE entry_id=?1 ORDER BY rowid")?;
+        let rows = q.query_map([entry], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    for variant in variants {
+        c.execute(
+            "INSERT INTO list_entry_variants(id,entry_id,original_json) VALUES(?1,?2,?3)",
+            params![crate::db::id(), id, variant],
+        )?;
+    }
+    Ok(())
+}
+/// A work the other list has already keeps its entry there. When it should leave this list but something private is
+/// kept with it here, it stays instead of taking that along into nothing.
+fn transfer(c: &Connection, id: &str, entry_ids: &[String], to: &str, keep: bool) -> R<Value> {
+    if to == id {
+        return Err(ApiError(crate::say::LIST_TRANSFER_SAME.into()));
+    }
+    match c
+        .query_row("SELECT deleted FROM curated_lists WHERE id=?1", [to], |r| r.get::<_, bool>(0))
+        .optional()?
+    {
+        None => return Err(ApiError(crate::say::LIST_NOT_FOUND.into())),
+        Some(true) => return Err(ApiError(crate::say::LIST_DELETED.into())),
+        Some(false) => {}
+    }
+    let entries = chosen(c, id, entry_ids)?;
+    let key = |entry: &str| {
+        c.query_row("SELECT work_key FROM list_entries WHERE id=?1", [entry], |r| r.get::<_, String>(0))
+    };
+    let there = ordered(c, to)?;
+    let mut position = there.len() as i64;
+    let mut known = std::collections::HashSet::new();
+    for entry in &there {
+        known.insert(identity(c, &key(entry)?)?);
+    }
+    let (mut added, mut skipped, mut left) = (0, 0, 0);
+    for entry in &entries {
+        if known.insert(identity(c, &key(entry)?)?) {
+            copy_entry(c, entry, to, position, Some(crate::db::now()))?;
+            position += 1;
+            added += 1;
+        } else {
+            skipped += 1;
+            let private: bool = c.query_row("SELECT notes<>'' OR preferred_release_id IS NOT NULL OR EXISTS(SELECT 1 FROM list_entry_variants WHERE entry_id=list_entries.id) FROM list_entries WHERE id=?1", [entry], |r| r.get(0))?;
+            if private && !keep {
+                left += 1;
+                continue;
+            }
+        }
+        if !keep {
+            remove(c, entry)?;
+        }
+    }
+    if added > 0 {
+        c.execute("UPDATE curated_lists SET revision=revision+1 WHERE id=?1", [to])?;
+        crate::list_shelf::touch(c, to, false)?;
+    }
+    if !keep {
+        order(c, &ordered(c, id)?)?;
+    }
+    Ok(json!({"added":added,"skipped":skipped,"left":left}))
 }
 pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
     use sha2::{Digest, Sha256};
@@ -156,30 +277,21 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
             return Err(ApiError(crate::say::LIST_DELETED.into()));
         }
     }
-    let mut result = json!({"id":id,"revision":input.revision+1});
+    // Copying from a list leaves it as it was.
+    let unchanged = matches!(input.edit, Action::Transfer { keep: true, .. });
+    let mut result = json!({"id":id,"revision":input.revision + i64::from(!unchanged)});
+    let mut touched = !matches!(input.edit, Action::Delete | Action::Restore | Action::Transfer { .. });
     match &input.edit {
         Action::Duplicate { name: n } => {
             let new_id = crate::db::id();
             c.execute("INSERT INTO curated_lists(id,name,description) SELECT ?2,?3,description FROM curated_lists WHERE id=?1",params![id,new_id,name(n)?])?;
             // Copy all persisted entries, independent of the page loaded by the client.
-            for entry in ordered(c, id)? {
-                let new_entry = crate::db::id();
-                c.execute("INSERT INTO list_entries(id,list_id,work_key,title,position,notes,preferred_release_id,added) SELECT ?2,?3,work_key,title,position,notes,preferred_release_id,added FROM list_entries WHERE id=?1",params![entry,new_entry,new_id])?;
-                let variants = {
-                    let mut q =
-                        c.prepare("SELECT original_json FROM list_entry_variants WHERE entry_id=?1")?;
-                    let rows = q
-                        .query_map([&entry], |r| r.get::<_, String>(0))?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
-                    rows
-                };
-                for variant in variants {
-                    c.execute(
-                        "INSERT INTO list_entry_variants(id,entry_id,original_json) VALUES(?1,?2,?3)",
-                        params![crate::db::id(), new_entry, variant],
-                    )?;
-                }
+            for (n, entry) in ordered(c, id)?.iter().enumerate() {
+                copy_entry(c, entry, &new_id, n as i64, None)?;
             }
+            crate::list_shelf::copy(c, id, &new_id)?;
+            crate::list_shelf::touch(c, &new_id, false)?;
+            touched = false;
             result = json!({"id":new_id,"revision":1,"source_id":id,"source_revision":input.revision});
         }
         Action::Create { name: n } => {
@@ -187,6 +299,12 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
         }
         Action::Update { name: n, description, pinned } => {
             validate_text(description, 10000)?;
+            // Pinning is about where a list stands, not about what it is.
+            touched = c.query_row(
+                "SELECT name<>?2 OR description<>?3 FROM curated_lists WHERE id=?1",
+                params![id, name(n)?, description],
+                |r| r.get(0),
+            )?;
             c.execute(
                 "UPDATE curated_lists SET name=?2,description=?3,pinned=?4 WHERE id=?1",
                 params![id, name(n)?, description, pinned],
@@ -243,6 +361,7 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
                     skipped += 1;
                 }
             }
+            touched = added > 0;
             result["added"] = json!(added);
             result["skipped"] = json!(skipped);
         }
@@ -252,6 +371,21 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
             }
             c.execute("DELETE FROM list_entry_variants WHERE entry_id=?1", [entry_id])?;
             order(c, &ordered(c, id)?)?;
+        }
+        Action::RemoveMany { entry_ids } => {
+            let entries = chosen(c, id, entry_ids)?;
+            for entry in &entries {
+                remove(c, entry)?;
+            }
+            order(c, &ordered(c, id)?)?;
+            result["removed"] = json!(entries.len());
+        }
+        Action::Transfer { entry_ids, to, keep } => {
+            let done = transfer(c, id, entry_ids, to, *keep)?;
+            touched = !keep && done["left"] != json!(entry_ids.len());
+            for key in ["added", "skipped", "left"] {
+                result[key] = done[key].clone();
+            }
         }
         Action::Move { entry_id, position } => {
             let mut ids = ordered(c, id)?;
@@ -297,8 +431,11 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
             )?;
         }
     }
-    if !matches!(input.edit, Action::Create { .. } | Action::Duplicate { .. }) {
+    if !matches!(input.edit, Action::Create { .. } | Action::Duplicate { .. }) && !unchanged {
         c.execute("UPDATE curated_lists SET revision=revision+1 WHERE id=?1", [id])?;
+    }
+    if touched {
+        crate::list_shelf::touch(c, id, false)?;
     }
     c.execute(
         "INSERT INTO list_requests(id,digest,result) VALUES(?1,?2,?3)",

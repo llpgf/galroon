@@ -10,6 +10,7 @@ export function Popover({
   text,
   badge,
   align = 'end',
+  floating,
   children,
   className = '',
 }: {
@@ -19,6 +20,8 @@ export function Popover({
   text?: ReactNode;
   badge?: number;
   align?: 'start' | 'end';
+  /** For a button inside something that scrolls and would cut the panel off: it is placed on the window instead. */
+  floating?: boolean;
   children: ReactNode | ((close: () => void) => ReactNode);
   className?: string;
 }) {
@@ -27,6 +30,12 @@ export function Popover({
     id = useId();
   useLayoutEffect(() => {
     if (!open) return;
+    if (floating && root.current) {
+      // Kept on the anchor, so the copy that fades out on closing stands in the same place.
+      const box = root.current.getBoundingClientRect();
+      root.current.style.setProperty('--float-x', `${box.left}px`);
+      root.current.style.setProperty('--float-y', `${box.bottom + 6}px`);
+    }
     root.current?.querySelector(':scope > [data-leaving]')?.remove();
     const panel = root.current?.querySelector<HTMLElement>(':scope > .popover');
     const anchor = root.current;
@@ -47,6 +56,7 @@ export function Popover({
     };
     document.addEventListener('pointerdown', press);
     document.addEventListener('keydown', key, true);
+    if (floating) window.addEventListener('resize', close);
     root.current
       ?.querySelector<HTMLElement>('.popover [data-autofocus], .popover button, .popover input')
       ?.focus();
@@ -56,6 +66,7 @@ export function Popover({
     return () => {
       document.removeEventListener('pointerdown', press);
       document.removeEventListener('keydown', key, true);
+      if (floating) window.removeEventListener('resize', close);
     };
   }, [open]);
   const trigger = { 'aria-expanded': open, 'aria-controls': id, onClick: () => setOpen(!open) };
@@ -74,7 +85,7 @@ export function Popover({
         </button>
       )}
       {open && (
-        <div id={id} className={`popover popover-${align}`}>
+        <div id={id} className={`popover popover-${floating ? 'floating' : align}`}>
           {typeof children === 'function' ? children(close) : children}
         </div>
       )}

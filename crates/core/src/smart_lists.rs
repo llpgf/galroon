@@ -156,7 +156,17 @@ pub fn change(c: &Connection, id: &str, input: &Edit) -> R<Value> {
             if !broken_dependencies(c, definition)?.is_empty() {
                 return Err(ApiError(crate::say::RULE_REPAIR_SAVE.into()));
             }
-            c.execute("INSERT INTO smart_lists(id,name,description,pinned,revision,definition) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,pinned=excluded.pinned,revision=excluded.revision,definition=excluded.definition",params![id,name.trim(),description,pinned,input.revision+1,serde_json::to_string(definition).map_err(|e|ApiError(e.to_string()))?])?;
+            let written = serde_json::to_string(definition).map_err(|e| ApiError(e.to_string()))?;
+            // Pinning saves the whole list again, but is not a change to it.
+            let same: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM smart_lists WHERE id=?1 AND name=?2 AND description=?3 AND definition=?4)",
+                params![id, name.trim(), description, written],
+                |r| r.get(0),
+            )?;
+            c.execute("INSERT INTO smart_lists(id,name,description,pinned,revision,definition) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,pinned=excluded.pinned,revision=excluded.revision,definition=excluded.definition",params![id,name.trim(),description,pinned,input.revision+1,written])?;
+            if !same {
+                crate::list_shelf::touch(c, id, true)?;
+            }
         }
         Action::Delete => {
             c.execute("UPDATE smart_lists SET deleted=1,revision=revision+1 WHERE id=?1", [id])?;

@@ -4,7 +4,9 @@ import i18n from 'i18next';
 import type { Work } from '../../core/api';
 import { HomePanel } from '../home/HomePanel';
 import { LibraryBrowser } from './LibraryBrowser';
-import { StatsPanel } from '../stats/StatsPanel';
+import type { CollectionPage } from '../../core/useCollectionPage';
+import { fromCollection, START } from '../stats/statistics';
+import { StatsBoard } from '../stats/StatsPanel';
 import { ALL_STATUSES } from '../../ui/Status';
 import { WorkActions } from '../work/WorkActions';
 import { newCondition } from '../lists/smartLists';
@@ -90,7 +92,28 @@ it('offers no status as a collection segment and badges only the explicit status
   expect(html).toContain('想玩');
 });
 it('includes no status in statistics while new smart conditions remain want-to-play', () => {
-  const html = renderToStaticMarkup(<StatsPanel generation={0} titleMode="display" onCollection={noop} />);
+  const html = renderToStaticMarkup(
+    <StatsBoard
+      data={fromCollection({
+        items: [],
+        total: 2,
+        filtered: 2,
+        options: { studio: [], year: [], language: [], tag: [] },
+        status_counts: { all: 2, none: 1, backlog: 1 },
+      } as unknown as CollectionPage)}
+      shown=""
+      waiting={false}
+      view={START}
+      change={noop}
+      titleMode="display"
+      safe
+      canWrite
+      onCollection={noop}
+      onWork={noop}
+      onWorkId={noop}
+      onPerson={noop}
+    />,
+  );
   expect(html).toContain('data-status="none"');
   expect(html).toContain('無狀態');
   expect(html).toContain('想玩');

@@ -16,7 +16,15 @@ export type ListSummary = {
   /** Unknown until a smart list's results have been read. */
   count: number | null;
   covers: string[];
+  /** When its content or its words were last changed, in seconds; null while that was never recorded. */
+  modified: number | null;
+  folder: string | null;
+  /** A picture of its own: the key of a work, or an uploaded image. */
+  cover: string | null;
 };
+export type ListFolder = { id: string; name: string };
+/** What a Core from before folders, dates and pictures cannot tell. */
+const PLAIN = { modified: null, folder: null, cover: null };
 export type ListEntry = {
   id: string;
   work_key: string;
@@ -24,6 +32,8 @@ export type ListEntry = {
   current_title?: string;
   notes: string;
   position: number;
+  /** When it was put on the list, in seconds. */
+  added?: number;
   reference_state: 'external' | 'merged' | 'local' | 'missing';
   local_files?: 'available' | 'missing' | 'none';
   local_work_id?: string;
@@ -43,7 +53,9 @@ export type ManualList = {
   entries: ListEntry[];
 };
 type Page<T> = { lists: T[]; next_after: string | null };
-type ManualRow = Omit<ListSummary, 'smart' | 'covers' | 'count'> & { count: number; cover_keys?: string[] };
+type OldRow = Omit<ListSummary, 'smart' | 'covers' | 'count' | keyof typeof PLAIN>;
+type ManualRow = OldRow & { count: number; cover_keys?: string[] };
+type ShelfRow = Omit<ListSummary, 'covers' | 'folder'> & { cover_keys: string[]; folder_id: string | null };
 
 /** Every page of an index: Core orders lists by id, so sorting needs them all. */
 async function everyList<T>(path: string, includeDeleted: boolean) {
@@ -57,23 +69,80 @@ async function everyList<T>(path: string, includeDeleted: boolean) {
   } while (after);
   return rows;
 }
-export async function manualLists(includeDeleted: boolean): Promise<ListSummary[]> {
+async function manualLists(includeDeleted: boolean): Promise<ListSummary[]> {
   const rows = await everyList<ManualRow>('/lists', includeDeleted);
-  return rows.map(({ cover_keys = [], ...row }) => ({ ...row, smart: false, covers: cover_keys }));
+  return rows.map(({ cover_keys = [], ...row }) => ({ ...row, ...PLAIN, smart: false, covers: cover_keys }));
 }
-export async function smartLists(includeDeleted: boolean): Promise<ListSummary[]> {
-  const rows = await everyList<Omit<ListSummary, 'smart' | 'count' | 'covers' | 'description'>>(
-    '/smart-lists',
-    includeDeleted,
-  );
-  return rows.map(row => ({ ...row, description: '', smart: true, count: null, covers: [] }));
+async function smartLists(includeDeleted: boolean): Promise<ListSummary[]> {
+  const rows = await everyList<Omit<OldRow, 'description'>>('/smart-lists', includeDeleted);
+  return rows.map(row => ({ ...row, ...PLAIN, description: '', smart: true, count: null, covers: [] }));
 }
-/** Pinned lists first, then by name the way people read it. */
-export function sortLists(lists: ListSummary[], locale: string) {
+/** Every list in one answer. An older Core has none, so its two indexes are read instead: `folders` is null then. */
+export async function readLists(
+  includeDeleted: boolean,
+): Promise<{ lists: ListSummary[]; folders: ListFolder[] | null }> {
+  try {
+    const { lists, folders } = await api<{ lists: ShelfRow[]; folders: ListFolder[] }>(
+      `/list-shelf?include_deleted=${includeDeleted}`,
+    );
+    return {
+      lists: lists.map(({ cover_keys, folder_id, ...row }) => ({
+        ...row,
+        covers: cover_keys,
+        folder: folder_id,
+      })),
+      folders,
+    };
+  } catch (e) {
+    if (!(e instanceof ApiRequestError) || (e.status !== 404 && e.status !== 403)) throw e;
+    const [manual, smart] = await Promise.all([manualLists(includeDeleted), smartLists(includeDeleted)]);
+    return { lists: [...manual, ...smart], folders: null };
+  }
+}
+/** The works whose covers stand for a list. */
+export const faceKeys = ({ covers, cover }: ListSummary) =>
+  cover && !cover.startsWith('local://') ? [cover, ...covers] : covers;
+/** What a list looks like: the picture chosen for it, or else the covers it starts with. */
+export function faceOf(list: ListSummary, works: ReadonlyMap<string, Work>) {
+  const chosen = list.cover && works.get(list.cover);
+  return {
+    picture: list.cover?.startsWith('local://') ? list.cover : undefined,
+    works: chosen ? [chosen] : list.covers.flatMap(key => works.get(key) || []),
+  };
+}
+/** Lists that stand by themselves, and the folders by name with the lists in each. */
+export function byFolder(lists: ListSummary[], folders: ListFolder[], locale: string) {
   const names = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+  const known = new Set(folders.map(folder => folder.id));
+  return {
+    loose: lists.filter(list => !list.folder || !known.has(list.folder)),
+    groups: [...folders]
+      .sort((a, b) => names.compare(a.name, b.name) || a.id.localeCompare(b.id))
+      .map(folder => ({ folder, lists: lists.filter(list => list.folder === folder.id) })),
+  };
+}
+export type Sorting<K extends string> = { key: K; descending: boolean };
+export type ListSortKey = 'name' | 'count' | 'modified';
+export const LISTS_BY_NAME: Sorting<ListSortKey> = { key: 'name', descending: false };
+/**
+ * Pinned lists first, then by name the way people read it, by how many works they hold, or by when they were last
+ * changed. A list whose number or date is not known stands last either way.
+ */
+export function sortLists(lists: ListSummary[], locale: string, { key, descending } = LISTS_BY_NAME) {
+  const names = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+  const turn = descending ? -1 : 1;
+  const compare = (a: ListSummary, b: ListSummary) => {
+    if (key === 'name') return turn * names.compare(a.name, b.name);
+    const one = a[key],
+      other = b[key];
+    return (
+      (one === null || other === null
+        ? Number(one === null) - Number(other === null)
+        : turn * (one - other)) || names.compare(a.name, b.name)
+    );
+  };
   return [...lists].sort(
-    (a, b) =>
-      Number(b.pinned) - Number(a.pinned) || names.compare(a.name, b.name) || a.id.localeCompare(b.id),
+    (a, b) => Number(b.pinned) - Number(a.pinned) || compare(a, b) || a.id.localeCompare(b.id),
   );
 }
 
@@ -136,6 +205,17 @@ export function moved(entries: ListEntry[], id: string, position: number): ListE
 export const dropPosition = (from: number, target: number, after: boolean) =>
   from < target ? (after ? target : target - 1) : after ? target + 1 : target;
 
+/** The works behind `local:` and `vndb:` keys that are in the collection. */
+export async function resolveKeys(keys: string[], signal: AbortSignal) {
+  const resolve = async (prefix: 'local:' | 'vndb:') => {
+    const ids = keys.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
+    if (!ids.length) return [];
+    const local = prefix === 'local:';
+    const found = await createOwnedResolver(signal, local).resolve(ids);
+    return found.map(work => [prefix + (local ? work.id : work.vndb_id), work] as const);
+  };
+  return (await Promise.all([resolve('local:'), resolve('vndb:')])).flat();
+}
 /**
  * Works behind `local:` and `vndb:` keys. What is known stays on screen while a changed collection is read again,
  * and a growing list only asks for the keys it has not seen.
@@ -153,17 +233,9 @@ export function useWorksByKey(keys: string[], generation: number, active = true)
     const fresh = (JSON.parse(wanted) as string[]).filter(key => !seen.current.keys.has(key));
     if (!fresh.length) return;
     const controller = new AbortController();
-    const resolve = async (prefix: 'local:' | 'vndb:') => {
-      const ids = fresh.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
-      if (!ids.length) return [];
-      const local = prefix === 'local:';
-      const found = await createOwnedResolver(controller.signal, local).resolve(ids);
-      return found.map(work => [prefix + (local ? work.id : work.vndb_id), work] as const);
-    };
-    void Promise.all([resolve('local:'), resolve('vndb:')])
-      .then(found => {
+    void resolveKeys(fresh, controller.signal)
+      .then(pairs => {
         if (controller.signal.aborted) return;
-        const pairs = found.flat();
         for (const key of fresh) seen.current.keys.add(key);
         setWorks(old => {
           const next = new Map(old);
@@ -182,61 +254,70 @@ export function useWorksByKey(keys: string[], generation: number, active = true)
   return { works, settled, error, retry: () => setAttempt(n => n + 1) };
 }
 
-/** All lists for the overview. Smart lists fill in their count and covers as their saved results arrive. */
-export function useListIndex(canWrite: boolean, generation: number, active: boolean) {
+/**
+ * All lists and folders, for the sidebar and the overview. With an older Core the number and the covers of a smart
+ * list take a request each, so they are only read while something shows them (`details`).
+ */
+export function useListIndex(canWrite: boolean, generation: number, active: boolean, details: boolean) {
   const [lists, setLists] = useState<ListSummary[] | null>(null),
+    [folders, setFolders] = useState<ListFolder[] | null>(null),
     [error, setError] = useState(''),
-    [version, setVersion] = useState(0);
-  const loaded = useRef('');
+    [version, setVersion] = useState(0),
+    [read, setRead] = useState<{ key: string; smart: string[] } | null>(null);
+  const loaded = useRef(''),
+    detailed = useRef('');
   useEffect(() => {
     const key = `${canWrite}:${generation}:${version}`;
     if (!active || loaded.current === key) return;
     let live = true;
-    void (async () => {
-      try {
-        const [manual, smart] = await Promise.all([manualLists(canWrite), smartLists(canWrite)]);
+    void readLists(canWrite)
+      .then(next => {
         if (!live) return;
         loaded.current = key;
         setError('');
+        setFolders(next.folders);
+        if (next.folders) return setLists(next.lists);
         setLists(old => {
           const known = new Map(old?.filter(list => list.smart).map(list => [list.id, list]));
-          return [
-            ...manual,
-            ...smart.map(list => {
-              const before = known.get(list.id);
-              return before ? { ...list, count: before.count, covers: before.covers } : list;
-            }),
-          ];
+          return next.lists.map(list => {
+            const before = list.smart && known.get(list.id);
+            return before ? { ...list, count: before.count, covers: before.covers } : list;
+          });
         });
-        for (const list of smart) {
-          if (list.deleted) continue;
-          const result = await api<SmartResult>(`/smart-lists/${encodeURIComponent(list.id)}/results`).catch(
-            () => null,
-          );
-          if (!live) return;
-          if (!result?.computed) continue;
-          setLists(
-            old =>
-              old?.map(row =>
-                row.id === list.id
-                  ? {
-                      ...row,
-                      count: result.total ?? null,
-                      covers: result.entries.slice(0, 4).map(entry => entry.work_key),
-                    }
-                  : row,
-              ) || old,
-          );
-        }
-      } catch (e) {
+        setRead({
+          key,
+          smart: next.lists.filter(list => list.smart && !list.deleted).map(list => list.id),
+        });
+      })
+      .catch(e => {
         if (live) setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
+      });
     return () => {
       live = false;
     };
   }, [canWrite, generation, version, active]);
-  return { lists, error, reload: () => setVersion(n => n + 1) };
+  useEffect(() => {
+    if (!details || !read || detailed.current === read.key) return;
+    let live = true;
+    void (async () => {
+      for (const id of read.smart) {
+        const result = await api<SmartResult>(`/smart-lists/${encodeURIComponent(id)}/results`).catch(
+          () => null,
+        );
+        if (!live) return;
+        if (!result?.computed) continue;
+        const count = result.total ?? null,
+          covers = result.entries.slice(0, 4).map(entry => entry.work_key);
+        setLists(old => old?.map(row => (row.id === id ? { ...row, count, covers } : row)) || old);
+      }
+      detailed.current = read.key;
+    })();
+    return () => {
+      live = false;
+    };
+  }, [details, read]);
+  const reload = useCallback(() => setVersion(n => n + 1), []);
+  return { lists, folders, error, reload };
 }
 
 /** One hand-made list with the pages read so far. Changes run one after another on the newest revision. */
@@ -344,24 +425,33 @@ export function useManualList(id: string, generation: number, onChanged: () => v
     },
     [edit, reorder],
   );
-  const more = useCallback(async () => {
-    const base = current.current;
-    if (!base || base.next_after === null || waiting.current) return;
-    setLoadingMore(true);
-    const mine = epoch.current;
-    try {
-      const page = await api<ManualList>(`${path}?revision=${base.revision}&after=${base.next_after}`).catch(
-        () => null,
-      );
-      if (mine !== epoch.current) return;
-      if (page) show({ ...page, entries: [...base.entries, ...page.entries] });
-      else await read(base.entries.length + 1);
-    } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [path, read, show]);
+  /** The next page, or with `all` everything that is left, shown in one go. */
+  const more = useCallback(
+    async (all = false) => {
+      const base = current.current;
+      if (!base || base.next_after === null || waiting.current) return;
+      setLoadingMore(true);
+      const mine = epoch.current;
+      try {
+        let page: ManualList | null = base;
+        const entries = [...base.entries];
+        do {
+          page = await api<ManualList>(`${path}?revision=${base.revision}&after=${page.next_after}`).catch(
+            () => null,
+          );
+          if (mine !== epoch.current) return;
+          if (page) entries.push(...page.entries);
+        } while (all && page && page.next_after !== null);
+        if (page) show({ ...page, entries });
+        else await read(all ? base.total : base.entries.length + 1);
+      } catch (e) {
+        setLoadError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingMore(false);
+      }
+    },
+    [path, read, show],
+  );
   /** The revision once every change of ours has landed. */
   const settled = useCallback(async () => {
     await queue.current;

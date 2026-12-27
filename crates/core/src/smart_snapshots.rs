@@ -423,6 +423,7 @@ pub fn convert(c: &Connection, list: &str, input: &Convert) -> R<Value> {
             params![crate::db::id(), id, key, title, position, added],
         )?;
     }
+    crate::list_shelf::touch(c, &id, false)?;
     let result = json!({"id":id,"revision":1,"count":total,"source_snapshot":input.snapshot});
     c.execute(
         "INSERT INTO smart_requests(id,digest,result) VALUES(?1,?2,?3)",
