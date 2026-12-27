@@ -392,7 +392,7 @@
   align-items: center;
   gap: 10px;
   height: var(--bar-h);
-  padding: 0 var(--gutter);
+  padding: 0 var(--page-edge);
   background: var(--bg);
 }
 .page-bar[data-stuck] {
@@ -440,7 +440,7 @@
   gap: 8px;
 }
 .page {
-  max-width: 1880px;
+  max-width: var(--page-w);
   margin: 0 auto;
   padding: 10px var(--gutter) 80px;
 }
@@ -455,6 +455,10 @@
   background: var(--fill);
   color: var(--muted);
   font-size: 13.5px;
+}
+.page-bar.overlay:not([data-stuck]) .search-pill {
+  background: color-mix(in srgb, var(--bg) 42%, transparent);
+  color: var(--text-2);
 }
 .search-pill:hover {
   background: var(--tint-3);
@@ -580,6 +584,7 @@
 .palette li .person-avatar {
   width: 36px;
   height: 36px;
+  --from-top: 0;
 }
 .palette li .person-avatar img {
   object-position: top;
@@ -776,22 +781,18 @@
     border: 0;
     border-top: 1px solid var(--line);
   }
-  .side-head,
-  .theme-switch,
-  .side-status {
-    display: none !important;
+  .side-head {
+    display: none;
   }
   .side nav {
     flex-direction: row;
-    overflow: auto hidden;
+    overflow: hidden;
     padding: 0 6px;
-  }
-  .nav-section {
-    display: contents;
   }
   .side .nav-item {
     position: relative;
-    flex: 0 0 66px;
+    flex: 1 1 0;
+    min-width: 0;
     flex-direction: column;
     justify-content: center;
     gap: 3px;
@@ -803,9 +804,28 @@
   }
   .side .nav-item > span {
     display: block !important;
+    max-width: 100%;
   }
-  .side .nav-item[aria-current="page"] {
+  .side .nav-item[aria-current] {
     color: var(--text);
+  }
+  /* The marker is a pill behind the icon, not the whole place. */
+  .side nav[data-glide]::before {
+    top: 6px;
+    left: calc(var(--glide-w) / 2 - 27px);
+    width: 54px;
+    height: 28px;
+    border-radius: 99px;
+  }
+  .nav-dot {
+    position: absolute;
+    top: 9px;
+    left: calc(50% + 9px);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--sidebar-bg);
   }
   .side .nav-item small {
     position: absolute;
@@ -843,4 +863,79 @@
   .toasts {
     bottom: 76px;
   }
+}
+
+/* What the bar has no room for, in a sheet from the lower edge */
+.more-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 86dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: var(--bg-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-2);
+}
+.more-sheet[open] {
+  animation: more-sheet 0.3s var(--ease);
+}
+.more-sheet[data-leaving] {
+  z-index: 90;
+  box-shadow: 0 0 0 100vmax var(--scrim);
+  animation: more-sheet-out 0.18s ease-in both;
+  pointer-events: none;
+}
+.more-sheet::backdrop {
+  background: var(--scrim);
+  animation: fade 0.2s;
+}
+@keyframes more-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes more-sheet-out {
+  to {
+    transform: translateY(100%);
+    box-shadow: 0 0 0 100vmax transparent;
+  }
+}
+.more-sheet nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 14px 12px 10px;
+}
+.more-sheet .nav-item {
+  height: 48px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+.more-sheet footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 18px;
+  padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.more-sheet .side-status {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.more-sheet .theme-switch {
+  flex: none;
+  margin: 0;
+}
+.more-sheet .theme-switch button {
+  width: 44px;
+  height: 32px;
 }

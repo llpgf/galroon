@@ -453,6 +453,70 @@ test('keeps its place in the collection when returning from a work', async () =>
   await page.goBack();
   await expect(cards().first()).toBeAttached();
   await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(before, -1);
+  // The mouse leaves no ring behind; the keyboard goes on from the same card.
+  await expect(card).not.toBeFocused();
+  await card.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.work-info h1')).toBeVisible();
+  await page.goBack();
+  await expect(card).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBeCloseTo(before, -1);
+});
+
+test('a phone reaches every page from the bar below', async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go('#/home');
+  const bar = page.locator('.side nav').first(),
+    more = bar.getByRole('button', { name: 'More' }),
+    sheet = page.getByRole('dialog', { name: 'More' });
+  // Nothing in the bar has to be scrolled to.
+  expect(await bar.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await more.click();
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(more).toBeFocused();
+  for (const [name, hash] of [
+    ['Statistics', 'stats'],
+    ['Settings', 'settings'],
+  ]) {
+    await more.click();
+    await sheet.getByRole('button', { name }).click();
+    await expect(page).toHaveURL(new RegExp('#/' + hash));
+    await expect(sheet).toHaveCount(0);
+    await expect(more).toHaveAttribute('aria-current', /./);
+  }
+  await more.click();
+  await page.mouse.click(200, 60);
+  await expect(sheet).toHaveCount(0);
+});
+
+test('a cover fills its frame without being cropped by the browser', async () => {
+  await go('#/library');
+  await expect(cards().first().locator('.cover-frame[data-shape]')).toBeVisible();
+  const covers = await page.locator('.cover-frame[data-shape="tall"] .cover-art').evaluateAll(all =>
+    all.map(node => {
+      const art = node.getBoundingClientRect(),
+        frame = node.parentElement!.getBoundingClientRect(),
+        { naturalWidth, naturalHeight } = node as HTMLImageElement;
+      return {
+        fit: getComputedStyle(node).objectFit,
+        covered:
+          art.left <= frame.left + 0.5 &&
+          art.right >= frame.right - 0.5 &&
+          art.top <= frame.top + 0.5 &&
+          art.bottom >= frame.bottom - 0.5,
+        stretch: art.width / art.height / (naturalWidth / naturalHeight),
+      };
+    }),
+  );
+  expect(covers.length).toBeGreaterThan(3);
+  for (const cover of covers) {
+    expect(cover).toMatchObject({ fit: 'fill', covered: true });
+    expect(cover.stretch).toBeCloseTo(1, 1);
+  }
 });
 
 test('narrows the collection by status, studio and tag, and clears again', async () => {
@@ -526,4 +590,28 @@ test('leads from what is waiting to where it is handled', async () => {
     .getByRole('button', { name: /To match/ })
     .click();
   await expect(page).toHaveURL(/#\/organize$/);
+});
+
+test('the statuses take a row of their own before one of them is cut off', async () => {
+  await go('#/library');
+  await expect(cards().first()).toBeVisible();
+  const before = page.viewportSize()!;
+  const tabs = page.locator('.status-tabs');
+  for (const [width, rows] of [
+    [1800, 1],
+    [1440, 2],
+    [1100, 2],
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('.library-bar[data-rows]')).toHaveCount(rows - 1);
+    expect(await tabs.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  // What opens from the second row stays on the page and clear of the sidebar.
+  await page.locator('.tag-filter > button').click();
+  const menu = (await page.locator('.tag-filter .popover').boundingBox())!,
+    side = (await page.locator('.side').boundingBox())!;
+  expect(menu.x).toBeGreaterThanOrEqual(side.x + side.width);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(1100);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize(before);
 });

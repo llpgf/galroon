@@ -655,7 +655,7 @@ const en = {
   statsVotes_other: '{{count}} votes',
   statsLikes: 'What you like',
   statsLikesOf:
-    'Works marked or rated 8 and up: {{works}}. Favourite characters: {{characters}}. Favourite voices: {{voices}}.',
+    'Works marked or rated 8 and up: {{works}}. Favourite characters: {{characters}}. Favourite voices: {{voices}}. What sets your favourites apart most comes first.',
   statsLikesNone:
     'Mark works, characters or voices as favourites, or rate a work 8 or higher, and this shows what they have in common.',
   statsTastePending_one: ' Details of {{count}} more entry are on their way from VNDB.',
@@ -676,6 +676,7 @@ const en = {
   statsComma: ', ',
   statsKinks: 'Kinks',
   statsKinksOf: 'Works with erotic tags: {{works}}. Adult characters with traits: {{characters}}.',
+  statsKinksOfTraits: 'Adult characters with traits: {{characters}}.',
   statsKinksShow: 'Show',
   statsKinkTags: 'Erotic themes',
   statsKinkTraits: 'Traits of adult characters',
@@ -816,6 +817,7 @@ const en = {
   timelineTaskSnapshotHint: 'Fetched when opened or refreshed. This may differ from the recorded event.',
   skipToContent: 'Skip to content',
   primaryNavigation: 'Main navigation',
+  navMore: 'More',
   smartOrganization_organized: 'In managed folder',
   smartOrganization_unorganized: 'Outside managed folder',
   smartOrganization_pending: 'Approved or executing move',

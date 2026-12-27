@@ -22,7 +22,7 @@ const narrowed = open(async page => {
     .locator('.segmented button')
     .last()
     .click();
-  await page.locator('.stats-legend button').nth(2).click();
+  await page.locator('.stats-legend button', { has: page.locator('[data-status="completed"]') }).click();
   await settled(page);
   await page.locator('.stats-columns [aria-label^="2018"]').click();
   await settled(page);

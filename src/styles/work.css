@@ -175,7 +175,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin: 20px 0;
 }
 .work-actions .btn {
@@ -303,6 +303,9 @@
 .quick-files li[data-online="false"] {
   opacity: 0.6;
 }
+.quick-files > .btn-link {
+  margin-left: -4px;
+}
 .role-icon {
   display: grid;
   flex: none;
@@ -391,6 +394,19 @@
   scroll-margin-top: calc(var(--bar-h) + 56px);
 }
 
+/* Beside the files there is just room for these in one row. */
+@media (min-width: 1021px) and (max-width: 1200px) {
+  .work-actions {
+    gap: 5px;
+  }
+  .work-actions .btn-m {
+    padding: 0 9px;
+  }
+  .work-actions .btn-icon {
+    width: 34px;
+    padding: 0;
+  }
+}
 @media (max-width: 1360px) {
   .detail {
     grid-template-columns: minmax(0, 1fr) 292px;

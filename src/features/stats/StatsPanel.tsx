@@ -8,7 +8,7 @@ import { Cover, titleLang } from '../../ui/Cover';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
 import { calm } from '../../ui/motion';
 import { Segmented } from '../../ui/Segmented';
-import { PLAY_STATUSES, StatusLabel } from '../../ui/Status';
+import { StatusLabel } from '../../ui/Status';
 import { titleFor, type Filters } from '../library/library';
 import { BoardContext, useBoard, type Board } from './board';
 import { Moving, Section, Ticker } from './parts';
@@ -26,7 +26,6 @@ import {
 import { Kinks, Likes } from './Taste';
 import { STACK, Timeline } from './Timeline';
 
-const STATUSES = [...PLAY_STATUSES, 'none'] as const;
 const AVAILABILITY = ['available', 'offline', 'missing', 'unverified', 'no_resources', 'unknown'] as const;
 type Actions = Omit<Board, 'view' | 'change' | 'pick' | 'countsOnly'> & {
   onCollection: (status?: string, filters?: Partial<Filters>) => void;
@@ -310,7 +309,7 @@ function Statuses({ data }: { data: Statistics }) {
   const { t } = useTranslation();
   const { amount, show, percent, chosen, pick, countsOnly } = useBoard();
   const state = chosen('status');
-  const whole = STATUSES.reduce((sum, status) => sum + amount(data.statuses[status]), 0);
+  const whole = STACK.reduce((sum, status) => sum + amount(data.statuses[status]), 0);
   return (
     <Section id="stats-status" title={t('statsStatus')}>
       <div
@@ -329,7 +328,7 @@ function Statuses({ data }: { data: Statistics }) {
         ))}
       </div>
       <ul className="stats-legend">
-        {STATUSES.map(status => (
+        {STACK.map(status => (
           <li key={status}>
             <button
               type="button"

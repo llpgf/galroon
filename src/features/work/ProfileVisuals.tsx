@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useArtwork } from '../../core/useArtwork';
 import { UserRound } from 'lucide-react';
+import { fitPicture } from '../../ui/picture';
 import { initials, imageAllowed, type Artwork } from './exploration';
 
 function useAllowedArtwork(image: Artwork | undefined, hidden: boolean) {
@@ -15,7 +16,11 @@ export function Portrait({ image, hidden }: { image?: Artwork; hidden: boolean }
   const { target, url, fail } = useAllowedArtwork(image, hidden);
   return (
     <span ref={target} className="portrait" aria-hidden="true">
-      {url ? <img src={url} alt="" loading="lazy" onError={fail} /> : <UserRound strokeWidth={1.25} />}
+      {url ? (
+        <img src={url} alt="" loading="lazy" onLoad={fitPicture} onError={fail} />
+      ) : (
+        <UserRound strokeWidth={1.25} />
+      )}
     </span>
   );
 }
@@ -23,7 +28,7 @@ export function Avatar({ name, image, hidden = false }: { name: string; image?: 
   const { target, url, fail } = useAllowedArtwork(image, hidden);
   return (
     <span ref={target} className="person-avatar" aria-hidden="true">
-      {url ? <img src={url} alt="" onError={fail} /> : initials(name)}
+      {url ? <img src={url} alt="" onLoad={fitPicture} onError={fail} /> : initials(name)}
     </span>
   );
 }

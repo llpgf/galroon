@@ -9,7 +9,12 @@ import { useBoard } from './board';
 import { Section, Tip } from './parts';
 import { tasteGaps, type Gem, type Pair, type Point, type ScoreSite, type Statistics } from './statistics';
 
-const SCORES = Array.from({ length: 10 }, (_, at) => at + 1);
+/** Scores down to 5 always have a place; lower ones only once somebody gave them, or half of the chart stands empty. */
+const scale = (...sides: (Record<string, Pair> | undefined)[]) => {
+  const given = sides.flatMap(side => Object.keys(side || {}).filter(score => side![score][0] > 0));
+  const from = Math.max(1, Math.min(5, ...given.map(Number)));
+  return Array.from({ length: 11 - from }, (_, at) => from + at);
+};
 type Sites = NonNullable<Statistics['sites']>;
 const name = (point: { title: string; original_title: string }, mode: 'display' | 'original') =>
   mode === 'original' ? point.original_title || point.title : point.title || point.original_title;
@@ -109,7 +114,7 @@ function Histogram({
   const sum = (counts?: Record<string, Pair>) =>
     Object.values(counts || {}).reduce((sum, [count]) => sum + count, 0);
   const totals = { mine: sum(mine), theirs: sum(theirs) };
-  const rows = SCORES.map(score => ({
+  const rows = scale(mine, theirs).map(score => ({
     score,
     mine: mine[score]?.[0] || 0,
     theirs: theirs?.[score]?.[0] || 0,
@@ -118,7 +123,7 @@ function Histogram({
     0.01,
     ...rows.flatMap(row => [row.mine / (totals.mine || 1), row.theirs / (totals.theirs || 1)]),
   );
-  const told = tip && rows[tip.score - 1];
+  const told = tip && rows.find(row => row.score === tip.score);
   return (
     <div ref={box} className="stats-histogram" onPointerLeave={() => setTip(null)}>
       <ol>
