@@ -16,7 +16,7 @@ Galroon works out which title each folder belongs to, keeps the game, bonuses, s
 
 ### Press `Ctrl K` and there it is
 
-![Typing the romanized title and opening the work](docs/images/en/search.gif)
+![Typing part of the English title, finding the Japanese work and opening the work](docs/images/en/search.gif)
 
 A part of it is enough: the title, the original, romanized or translated one, a studio, a tag, a character or a voice. A typo or two does no harm. Then open its folder, or copy it to your PC.
 
@@ -85,7 +85,7 @@ Right-click a cover, hold a finger on it or press `X` to choose several works, t
 
 Away from home, open the collection on your NAS in the browser of a phone or computer. This is off until you turn it on: see [Away from home](#away-from-home).
 
-There is also [translation of descriptions](#translating-descriptions) with your own AI service or Ollama, a [quarantine](#setting-duplicates-aside), unpacking of ZIP, 7z, RAR and ISO, and an [AI assistant](#an-ai-assistant-that-helps-matching) that can suggest matches.
+There is also [translation of descriptions](#translating-descriptions) with your own AI service or Ollama, a [quarantine](#setting-duplicates-aside), unpacking of ZIP, 7z, RAR and ISO, and an [AI assistant](#an-ai-assistant-that-helps-matching) that can suggest matches. Search remembers your last five searches, the text size of the desktop app can be changed, and a browser can sign out the others.
 
 ## Getting started
 

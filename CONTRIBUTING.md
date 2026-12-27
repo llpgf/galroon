@@ -46,7 +46,8 @@ Pictures land in `test-output/ui`. The `UI` workflow does the same for every pul
 The pictures and GIFs of the READMEs come from a demo collection of well-known works, listed in `tests/ui/demo/known.ts`.
 The first run asks VNDB, Bangumi and Steam about them and keeps the answers in `/tmp/galroon-ui/known`, never in the
 repository. Works and pictures for adults and photographs of people are left out. Take the pictures again when what they
-show changes, all of them or only the ones you name (GIFs need ffmpeg), and look at each before you commit it:
+show changes, all of them or only the ones you name (GIFs need ffmpeg), and look at each before you commit it. Without
+kept answers, matching is slow and shows as still running, so take them twice:
 
 ```bash
 node tests/ui/guide-pictures.ts
