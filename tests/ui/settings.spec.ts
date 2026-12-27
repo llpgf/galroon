@@ -164,6 +164,55 @@ test('sets an owner password, pairs a device and takes the code back', async () 
   await expect(row('Kitchen tablet')).toHaveCount(0);
 });
 
+test('pairs an assistant, and what is ticked is what it may do', async () => {
+  await go('#/settings/assistants');
+  await page.getByRole('button', { name: 'Pair an assistant' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Name').fill('Codex');
+  await expect(sheet.getByRole('switch', { checked: true })).toHaveCount(2);
+  await sheet.getByRole('switch', { name: /^Tags/ }).click();
+  await expect(sheet.getByLabel('Start from')).toHaveValue('custom');
+  await sheet.getByRole('button', { name: 'Create pairing code' }).click();
+  const code = await sheet.locator('.pair-code > strong').textContent();
+  await expect(sheet.locator('.pair-string code')).toContainText('galroon-mcp pair "');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+
+  // What galroon-mcp does with the code, and then with its credential.
+  const { url } = stage.core.session;
+  const send = (path: string, body: unknown, token?: string) =>
+    fetch(`${url}/api${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : { Origin: url }),
+      },
+      body: JSON.stringify(body),
+    });
+  const { token } = await (await send('/access/pair', { code })).json();
+  const tag = (name: string) => send('/custom-tags', { name }, token).then(r => r.status);
+  const list = () =>
+    send('/lists', { request_id: crypto.randomUUID(), name: 'From Codex' }, token).then(r => r.status);
+  expect(await tag('From Codex')).toBe(200);
+  expect(await list()).toBe(403);
+
+  // It appears by itself, and a change counts from the next request on.
+  const permissions = page.getByRole('button', { name: 'Permissions of Codex' });
+  await permissions.click();
+  await sheet.getByLabel('Start from').selectOption('read');
+  await expect(sheet.getByRole('switch', { checked: true })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(row('Codex').first()).toContainText('Read only');
+  expect(await tag('Another')).toBe(403);
+  await go('#/settings/devices');
+  await expect(row('Codex')).toHaveCount(0);
+  await go('#/settings/assistants');
+  await page.getByRole('button', { name: 'More options for Codex' }).click();
+  await page.locator('.menu-item', { hasText: 'Revoke access' }).click();
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click();
+  await expect(permissions).toHaveCount(0);
+  expect(await tag('Another')).toBe(401);
+});
+
 test('keeps what was typed while Core is away and carries on when it is back', async () => {
   await go('#/settings/collection');
   await page.getByLabel('Collection name').fill('Night shelf');

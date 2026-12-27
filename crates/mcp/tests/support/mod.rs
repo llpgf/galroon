@@ -58,7 +58,7 @@ impl Fixture {
         for (title, original, vndb) in
             [("Sakura Note", "さくらノート", "v90001"), ("Winter Lantern", "冬の灯籠", "v90002")]
         {
-            self.owner(Method::POST, "/works", Some(json!({"title": title, "original_title": original, "vndb_id": vndb, "developer": "Studio Test", "released": "2020-01-01", "tags": [{"name": "Romance"}]}))).await;
+            self.owner(Method::POST, "/works", Some(json!({"title": title, "original_title": original, "vndb_id": vndb, "developer": "Studio Test", "released": "2020-01-01", "tags": ["Romance"]}))).await;
         }
         let root =
             self.owner(Method::POST, "/roots", Some(json!({"path": self.source, "label": "Fixture"}))).await;

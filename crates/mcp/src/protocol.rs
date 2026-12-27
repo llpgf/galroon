@@ -8,8 +8,9 @@ const MAX_LINE: usize = 4 * 1024 * 1024;
 
 const INSTRUCTIONS: &str = "Galroon is a local catalog for visual novel (galgame) collections. \
 Works are titles; resources are scanned folders/files that should be matched to works; editions group resources. \
-Typical tidy-up: galroon_overview -> list_resources(status=unmatched) or list_issues -> search_vndb -> match_resource; \
-then update_work for play status/favorites and lists for curation. \
+Typical tidy-up: galroon_overview -> list_resources(status=unmatched) or list_issues -> search_vndb -> suggest_match, which the user confirms; \
+match_resource binds at once and is for when the user asks for that. Then update_work for play status/favorites, and lists and tags for curation. \
+The owner chooses what this connection may do; galroon_overview says it in `allowed`. When something is refused, describe the change to the user instead. \
 Catalog edits are revision-checked: always read the current revision first and pass it back. \
 This server never moves, deletes or quarantines files. preview_organize only drafts a plan that the user must review and approve inside Galroon.";
 

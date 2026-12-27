@@ -19,6 +19,7 @@ import { VNDB_SYNC, type VndbRow } from './vndb';
 
 const AccessPanel = lazyPanel(() => import('./AccessPanel').then(m => m.AccessPanel));
 const ArtworkCachePanel = lazyPanel(() => import('./ArtworkCachePanel').then(m => m.ArtworkCachePanel));
+const AssistantsPanel = lazyPanel(() => import('./AssistantsPanel').then(m => m.AssistantsPanel));
 const BackupPanel = lazyPanel(() => import('./BackupPanel').then(m => m.BackupPanel));
 const CorePanel = lazyPanel(() => import('./CorePanel').then(m => m.CorePanel));
 const DiagnosticsPanel = lazyPanel(() => import('./DiagnosticsPanel').then(m => m.DiagnosticsPanel));
@@ -182,6 +183,15 @@ export function SettingsPage() {
           )}
         </>
       ),
+    },
+    // Core lets these two in, and nobody from outside.
+    (owner || (identity?.role === 'web_owner' && !outside)) && {
+      id: 'assistants',
+      entries: [
+        { row: 'assistants', keys: ['assistants', 'pairAssistant', 'assistantPermission'] },
+        { row: 'assistant-connect', keys: ['assistantConnect'] },
+      ],
+      content: <AssistantsPanel />,
     },
     {
       id: 'core',

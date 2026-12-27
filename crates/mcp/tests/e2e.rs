@@ -93,7 +93,7 @@ async fn pairing_creates_a_private_revocable_desktop_credential() {
         .unwrap();
     assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
     let overview: Value = serde_json::from_slice(&check.stdout).unwrap();
-    assert_eq!(overview["can_write"], true);
+    assert_eq!(overview["permission"], "bypass");
 
     // The device is a paired desktop, not the owner: it cannot administer access.
     let token = saved["token"].as_str().unwrap();
@@ -160,6 +160,10 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     let overview = server.ok("galroon_overview", json!({})).await;
     assert_eq!(overview["counts"]["works"], 2);
     assert_eq!(overview["counts"]["unassigned"], 3);
+    assert_eq!(overview["permission"], "bypass");
+    let sources = server.ok("list_sources", json!({})).await;
+    assert_eq!(sources["sources"][0]["label"], "Fixture");
+    assert_eq!(sources["sources"][0]["online"], true);
 
     let found = server.ok("search_collection", json!({"query": "sakura"})).await;
     assert_eq!(found["matching"], 1);
@@ -244,6 +248,61 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     assert!(is_error, "{nothing}");
     let (path, is_error) = server.call("get_work", json!({"work_id": "../access/devices"})).await;
     assert!(is_error && path.as_str().unwrap().contains("Invalid id"));
+
+    // Clearing the status, the score, the details and the user's own tags.
+    let revision = |v: &Value| v["work"]["revision"].clone();
+    server
+        .ok(
+            "update_work",
+            json!({"work_id": sakura["id"], "revision": updated["revision"], "status": "none"}),
+        )
+        .await;
+    assert_eq!(server.ok("search_collection", json!({"status": "playing"})).await["matching"], 0);
+    let now = server.ok("get_work", json!({"work_id": sakura["id"]})).await;
+    for bad in [json!(5), json!("good")] {
+        let (error, is_error) = server
+            .call("rate_work", json!({"work_id": sakura["id"], "revision": revision(&now), "rating": bad}))
+            .await;
+        assert!(is_error, "{error}");
+    }
+    server.ok("rate_work", json!({"work_id": sakura["id"], "revision": revision(&now), "rating": 85})).await;
+    let best = server.ok("search_collection", json!({"sort": "rating"})).await;
+    assert_eq!(best["items"][0]["personal_rating"], 85, "{best}");
+    let now = server.ok("get_work", json!({"work_id": sakura["id"]})).await;
+    server
+        .ok(
+            "edit_metadata",
+            json!({"work_id": sakura["id"], "revision": revision(&now), "developer": "Studio Corrected"}),
+        )
+        .await;
+    let now = server.ok("get_work", json!({"work_id": sakura["id"]})).await;
+    assert_eq!(now["work"]["developer"], "Studio Corrected");
+    assert_eq!(now["work"]["title"], "Sakura Note");
+    let tagged = server.ok("tag_works", json!({"work_ids": [sakura["id"]], "new_tags": ["Short"]})).await;
+    assert_eq!(tagged["tags"][0]["added"], 1, "{tagged}");
+    let tags = server.ok("list_tags", json!({})).await["tags"].clone();
+    assert_eq!((&tags[0]["name"], &tags[0]["work_count"]), (&json!("Short"), &json!(1)));
+    let mine = server.ok("search_collection", json!({"tags": [tags[0]["key"]]})).await;
+    assert_eq!(mine["items"][0]["title"], "Sakura Note", "{mine}");
+    let both =
+        server.ok("search_collection", json!({"tags": [tags[0]["key"], "Romance"], "all_tags": true})).await;
+    assert_eq!(both["matching"], 1, "{both}");
+    let found = server.ok("find_anything", json!({"query": "sakura"})).await;
+    assert_eq!(found["groups"][0]["items"][0]["title"], "Sakura Note", "{found}");
+    // What a file is, and an issue set aside.
+    let now = server.ok("list_resources", json!({"status": "matched"})).await["items"][0].clone();
+    let kind = json!({"resource_id": now["id"], "revision": now["revision"], "work_id": sakura["id"], "kind": "patch"});
+    assert_eq!(server.ok("set_resource_kind", kind).await["changed"], 1);
+    // Back to the game itself: the plan further down files it as one.
+    let now = server.ok("list_resources", json!({"status": "matched"})).await["items"][0].clone();
+    let kind = json!({"resource_id": now["id"], "revision": now["revision"], "work_id": sakura["id"], "kind": "main"});
+    assert_eq!(server.ok("set_resource_kind", kind).await["changed"], 1);
+    let open = server.ok("list_issues", json!({})).await["items"][0].clone();
+    server
+        .ok("update_issue", json!({"issue_id": open["id"], "revision": open["revision"], "action": "defer"}))
+        .await;
+    let deferred = server.ok("list_issues", json!({"state": "deferred"})).await;
+    assert_eq!(deferred["items"][0]["id"], open["id"], "{deferred}");
 
     let created = server.ok("create_list", json!({"name": "Winter queue"})).await;
     let list_id = created["list_id"].as_str().unwrap().to_owned();

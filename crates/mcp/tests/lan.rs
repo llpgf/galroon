@@ -154,7 +154,7 @@ async fn lan_client_enforces_spki_pin_and_identity_headers() {
     assert_eq!(dev.as_deref(), Some(f.device_id.as_str()));
 
     let overview = Tools::fixed(pinned).call("galroon_overview", &json!({})).await.unwrap();
-    assert_eq!(overview["can_write"], true);
+    assert_eq!(overview["permission"], "bypass");
 
     // 3. Mismatched SPKI pin on authenticated requests is rejected.
     let bad_pin = client::Core::new_lan(
@@ -233,7 +233,7 @@ async fn cli_supports_lan_pairing_string_token_env_and_token_stdin() {
         .unwrap();
     assert!(check_saved.status.success(), "{}", String::from_utf8_lossy(&check_saved.stderr));
     let overview: Value = serde_json::from_slice(&check_saved.stdout).unwrap();
-    assert_eq!(overview["can_write"], true);
+    assert_eq!(overview["permission"], "bypass");
 
     // 3. Explicit --url + --fingerprint + --token-env + --library + --device works without credential file.
     let check_env = tokio::process::Command::new(env!("CARGO_BIN_EXE_galroon-mcp"))

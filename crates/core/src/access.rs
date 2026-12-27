@@ -1,5 +1,5 @@
 //! Single local owner, revocable desktop credentials, and browser cookies.
-use crate::permissions::{self, Mode};
+use crate::permissions::{self, Mode, Scopes};
 use crate::LockExt;
 use crate::Transport;
 use crate::{
@@ -81,6 +81,20 @@ pub fn migrate(c: &Connection, version: i64) -> rusqlite::Result<()> {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if !cols.iter().any(|v| v == "permission") {
             c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN permission TEXT NOT NULL DEFAULT 'bypass' CHECK(permission IN ('read','suggest','auto','bypass'));"))?;
+        }
+    }
+    // Schema 60: what the owner ticked one by one (`permissions::Mode::stored`), and which pairings are AI
+    // assistants. Until now a limited mode was the only sign of one, and full rights hid it.
+    for table in ["sessions", "pairing_codes"] {
+        let cols = c
+            .prepare(&format!("PRAGMA table_info({table})"))?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !cols.iter().any(|v| v == "scopes") {
+            c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN scopes TEXT;"))?;
+        }
+        if !cols.iter().any(|v| v == "assistant") {
+            c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN assistant INTEGER NOT NULL DEFAULT 0; UPDATE {table} SET assistant=1 WHERE role='desktop' AND permission!='bypass';"))?;
         }
     }
     // Active desktop pairings do not auto-expire (expires=0); already-expired rows stay invalid.
@@ -201,13 +215,19 @@ fn issue(
     let id = db::id();
     let now = db::now();
     let expires = lifetime.map_or(0, |seconds| now + seconds);
-    sql(c.execute("INSERT INTO sessions(token_hash,role,created,id,name,expires,last_used,permission) VALUES(?1,?2,?3,?4,?5,?6,?3,?7)",params![hash(&token),role,now,id,name,expires,permission.as_str()]))?;
+    let (mode, scopes) = permission.columns();
+    sql(c.execute("INSERT INTO sessions(token_hash,role,created,id,name,expires,last_used,permission,scopes) VALUES(?1,?2,?3,?4,?5,?6,?3,?7,?8)",params![hash(&token),role,now,id,name,expires,mode,scopes]))?;
     let expires_json = if lifetime.is_none() { Value::Null } else { json!(expires) };
     let mut value = json!({"id":id,"role":role,"expires":expires_json});
     if role == "desktop" {
-        value["permission"] = json!(permission.as_str());
+        describe(&mut value, permission);
     }
     Ok((token, value))
+}
+/// Says what a desktop credential may do, the way every answer about one does.
+fn describe(value: &mut Value, permission: Mode) {
+    value["permission"] = json!(permission.as_str());
+    value["scopes"] = json!(permission.scopes().map(Scopes::names));
 }
 fn owner_password(c: &Connection) -> R<Option<String>> {
     sql(c.query_row("SELECT value FROM settings WHERE key='owner_password'", [], |r| r.get(0)).optional())
@@ -247,12 +267,17 @@ fn create_pair(db: &Db, device_name: &str, role: &str, permission: Option<&str>)
         (_, None) => Mode::Bypass,
         (_, Some(v)) => Mode::parse(v).ok_or("Permission must be read, suggest, auto or bypass")?,
     };
+    // A limited mode has only ever been offered for an assistant.
+    create_code(db, device_name, role, permission, role == "desktop" && permission != Mode::Bypass)
+}
+fn create_code(db: &Db, device_name: &str, role: &str, permission: Mode, assistant: bool) -> R<Value> {
     let id = db::id();
     let device_name = name(device_name)?;
     let c = db.lock().map_err(|e| e.to_string())?;
     if !configured(&c)? {
         return Err(crate::say::OWNER_NEEDED_TO_PAIR.into());
     }
+    let (mode, scopes) = permission.columns();
     let code = uuid::Uuid::new_v4().simple().to_string()[..12].to_uppercase();
     let expires = db::now() + 300;
     sql(c.execute("DELETE FROM pairing_codes WHERE expires<=?1", [db::now()]))?;
@@ -261,14 +286,18 @@ fn create_pair(db: &Db, device_name: &str, role: &str, permission: Option<&str>)
         return Err(crate::say::TOO_MANY_PAIRING_CODES.into());
     }
     sql(c.execute(
-        "INSERT INTO pairing_codes(hash,name,expires,role,id,permission) VALUES(?1,?2,?3,?4,?5,?6)",
-        params![hash(&code), device_name, expires, role, id, permission.as_str()],
+        "INSERT INTO pairing_codes(hash,name,expires,role,id,permission,scopes,assistant) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+        params![hash(&code), device_name, expires, role, id, mode, scopes, assistant],
     ))?;
     let mut value = json!({"id":id,"role":role,"code":format!("{}-{}-{}",&code[..4],&code[4..8],&code[8..]),"expires":expires,"name":device_name});
     if role == "desktop" {
-        value["permission"] = json!(permission.as_str());
+        describe(&mut value, permission);
     }
     Ok(value)
+}
+/// Reads `permission` and, right after it, `scopes`.
+fn stored_mode(r: &rusqlite::Row, at: usize) -> rusqlite::Result<Mode> {
+    Ok(Mode::stored(&r.get::<_, String>(at)?, r.get::<_, Option<String>>(at + 1)?.as_deref()))
 }
 fn redeem_from(db: &Db, code: &str, role: &str, source: IpAddr) -> R<(String, Value)> {
     let mut c = db.lock().map_err(|e| e.to_string())?;
@@ -279,17 +308,19 @@ fn redeem_from(db: &Db, code: &str, role: &str, source: IpAddr) -> R<(String, Va
     }
     let tx = sql(c.transaction())?;
     let verifier = hash(&code);
-    let (device_name, permission) = sql(tx
+    let (device_name, permission, assistant) = sql(tx
         .query_row(
-            "SELECT name,permission FROM pairing_codes WHERE hash=?1 AND expires>?2 AND role=?3",
+            "SELECT name,permission,scopes,assistant FROM pairing_codes WHERE hash=?1 AND expires>?2 AND role=?3",
             params![verifier, db::now(), role],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            |r| Ok((r.get::<_, String>(0)?, stored_mode(r, 1)?, r.get::<_, bool>(3)?)),
         )
         .optional())?
     .ok_or(crate::say::PAIRING_CODE_INVALID)?;
-    let permission = Mode::parse(&permission).unwrap_or(Mode::Read);
     let (token, result) =
         issue(&tx, &device_name, role, permission, if role == "web" { Some(WEB_LIFETIME) } else { None })?;
+    if assistant {
+        sql(tx.execute("UPDATE sessions SET assistant=1 WHERE id=?1", [result["id"].as_str()]))?;
+    }
     sql(tx.execute("DELETE FROM pairing_codes WHERE hash=?1", [verifier]))?;
     sql(tx.commit())?;
     Ok((token, result))
@@ -335,7 +366,7 @@ pub fn authenticate(a: &App, h: &HeaderMap) -> R<Identity> {
         let c = a.db.read();
         sql(c
             .prepare_cached(
-                "SELECT id,role,permission,last_used FROM sessions WHERE token_hash=?1 AND role IN (?2,?3,?4) AND revoked=0 AND ((role='desktop' AND expires=0) OR expires>?5)",
+                "SELECT id,role,permission,scopes,last_used FROM sessions WHERE token_hash=?1 AND role IN (?2,?3,?4) AND revoked=0 AND ((role='desktop' AND expires=0) OR expires>?5)",
             )
             .and_then(|mut s| {
                 s.query_row(
@@ -347,13 +378,13 @@ pub fn authenticate(a: &App, h: &HeaderMap) -> R<Identity> {
                         now
                     ],
                     |r| {
-                        let permission = Mode::parse(&r.get::<_, String>(2)?).unwrap_or(Mode::Read);
+                        let permission = stored_mode(r, 2)?;
                         let mut role: String = r.get(1)?;
                         let remote = role == REMOTE_ROLE;
                         if remote {
                             role = "web_owner".into();
                         }
-                        Ok((Identity { id: r.get(0)?, role, permission, remote }, r.get::<_, i64>(3)?))
+                        Ok((Identity { id: r.get(0)?, role, permission, remote }, r.get::<_, i64>(4)?))
                     },
                 )
                 .optional()
@@ -636,7 +667,7 @@ pub async fn me(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiEr
     let desktop = who.role == "desktop";
     let mut value = json!({"id":who.id,"role":who.role,"can_write":who.role!="web"&&(!desktop||who.permission==Mode::Bypass),"can_manage_access":who.role=="owner"});
     if desktop {
-        value["permission"] = json!(who.permission.as_str());
+        describe(&mut value, who.permission);
     }
     Ok(Json(value))
 }
@@ -760,6 +791,17 @@ pub async fn pairing(
         None => "desktop",
         Some(v) => v.as_str().ok_or(ApiError("Role must be desktop or web".into()))?,
     };
+    let permission = match v.get("permission") {
+        None | Some(Value::Null) => None,
+        Some(p) => {
+            Some(p.as_str().ok_or(ApiError("Permission must be read, suggest, auto or bypass".into()))?)
+        }
+    };
+    let name = crate::text(&v, "name")?;
+    Ok(Json(with_pairing_string(&a, || create_pair(&a.db, &name, role, permission))?))
+}
+/// Makes a code and, while the home network can reach this Core, the string that says where and how to be sure of it.
+fn with_pairing_string(a: &App, create: impl FnOnce() -> R<Value>) -> Result<Value, ApiError> {
     let _gate = a.mutation_lock.lock().map_err(|e| ApiError(e.to_string()))?;
     let network = crate::network::NetworkSettings::load(&a.device_dir)?;
     let fingerprints = if let Some(settings) = network.as_ref().filter(|n| n.enabled()) {
@@ -771,13 +813,7 @@ pub async fn pairing(
     } else {
         None
     };
-    let permission = match v.get("permission") {
-        None | Some(Value::Null) => None,
-        Some(p) => {
-            Some(p.as_str().ok_or(ApiError("Permission must be read, suggest, auto or bypass".into()))?)
-        }
-    };
-    let mut result = create_pair(&a.db, &crate::text(&v, "name")?, role, permission)?;
+    let mut result = create()?;
     if let Some((fp, cert)) = fingerprints {
         let addr = network.unwrap().socket_addr();
         let host = match addr.ip() {
@@ -792,7 +828,7 @@ pub async fn pairing(
         )?);
         result["certificate_sha256"] = json!(cert);
     }
-    Ok(Json(result))
+    Ok(result)
 }
 pub(crate) async fn pair_from(
     State(a): State<App>,
@@ -823,9 +859,9 @@ pub async fn pairing_codes(State(a): State<App>, h: HeaderMap) -> Result<Json<Va
     local(&a, &h)?;
     crate::read_blocking(&a, move |c| {
         let mut s = c.prepare(
-            "SELECT id,name,role,expires,permission FROM pairing_codes WHERE expires>?1 ORDER BY expires,id",
+            "SELECT id,name,role,expires,permission,scopes,assistant FROM pairing_codes WHERE expires>?1 ORDER BY expires,id",
         )?;
-        let rows=s.query_map([db::now()],|r|{let role:String=r.get(2)?;let permission=if role=="desktop"{json!(r.get::<_,String>(4)?)}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"expires":r.get::<_,i64>(3)?,"permission":permission}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows=s.query_map([db::now()],|r|{let role:String=r.get(2)?;let permission=if role=="desktop"{json!(stored_mode(r,4)?.as_str())}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"expires":r.get::<_,i64>(3)?,"permission":permission,"assistant":r.get::<_,bool>(6)?}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Json(json!(rows)))
     })
     .await
@@ -858,8 +894,8 @@ pub async fn network_set(
 pub async fn devices(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiError> {
     local(&a, &h)?;
     crate::read_blocking(&a, move |c| {
-        let mut s=c.prepare("SELECT id,name,role,created,expires,last_used,revoked,permission FROM sessions WHERE id!='' ORDER BY created DESC")?;
-        let rows=s.query_map([],|r|{let role:String=r.get(2)?;let expires:i64=r.get(4)?;let expires_json=if role=="desktop"&&expires==0{Value::Null}else{json!(expires)};let permission=if role=="desktop"{json!(r.get::<_,String>(7)?)}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"created":r.get::<_,i64>(3)?,"expires":expires_json,"last_used":r.get::<_,i64>(5)?,"revoked":r.get::<_,bool>(6)?,"permission":permission}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut s=c.prepare("SELECT id,name,role,created,expires,last_used,revoked,permission,scopes,assistant FROM sessions WHERE id!='' ORDER BY created DESC")?;
+        let rows=s.query_map([],|r|{let role:String=r.get(2)?;let expires:i64=r.get(4)?;let expires_json=if role=="desktop"&&expires==0{Value::Null}else{json!(expires)};let permission=if role=="desktop"{json!(stored_mode(r,7)?.as_str())}else{Value::Null};Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"role":role,"created":r.get::<_,i64>(3)?,"expires":expires_json,"last_used":r.get::<_,i64>(5)?,"revoked":r.get::<_,bool>(6)?,"permission":permission,"assistant":r.get::<_,bool>(9)?}))})?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Json(json!(rows)))
     })
     .await
@@ -898,12 +934,13 @@ pub async fn revoke_browser(
     a.db.lock_or_recover().execute("UPDATE sessions SET revoked=1 WHERE id=?1 AND role!='desktop'", [id])?;
     Ok(Json(json!({"revoked":true})))
 }
+/// Limiting a desktop is how the owner says that it is an assistant.
 fn set_permission(db: &Db, id: &str, permission: &str) -> R<()> {
     let mode = Mode::parse(permission).ok_or("Permission must be read, suggest, auto or bypass")?;
     let c = db.lock().map_err(|e| e.to_string())?;
     if sql(c.execute(
-        "UPDATE sessions SET permission=?2 WHERE id=?1 AND id!='' AND role='desktop' AND revoked=0",
-        params![id, mode.as_str()],
+        "UPDATE sessions SET permission=?2,scopes=NULL,assistant=max(assistant,?3) WHERE id=?1 AND id!='' AND role='desktop' AND revoked=0",
+        params![id, mode.as_str(), mode != Mode::Bypass],
     ))? != 1
     {
         return Err("Only active paired desktops and AI assistants have a permission mode".into());
@@ -921,6 +958,93 @@ pub async fn permission(
     let permission = crate::text(&v, "permission")?;
     set_permission(&a.db, &id, &permission)?;
     Ok(Json(json!({"id":id,"permission":permission})))
+}
+/// AI assistants are managed by the local owner and, at home, by a browser that knows the owner password: a Core
+/// without a screen, such as one on a NAS, is only ever used that way. Everything else that is paired stays with
+/// the local owner, so these routes never touch a pairing that is not an assistant.
+fn assistant_owner(a: &App, h: &HeaderMap) -> Result<(), ApiError> {
+    if password_browser(a, h)?.remote {
+        return Err(ApiError(crate::say::AT_HOME_ONLY.into()));
+    }
+    Ok(())
+}
+/// `{permission}` for a ready-made mode, or `{permission:"custom", scopes:[...]}`.
+fn chosen(v: &Value) -> Result<Mode, ApiError> {
+    let wanted = v["permission"].as_str().unwrap_or("");
+    if wanted != "custom" {
+        return Mode::parse(wanted)
+            .ok_or(ApiError("Permission must be read, suggest, auto, bypass or custom".into()));
+    }
+    let names: Vec<&str> = v["scopes"]
+        .as_array()
+        .and_then(|a| a.iter().map(Value::as_str).collect())
+        .ok_or(ApiError("Scopes must be a list of names".into()))?;
+    Scopes::parse(names).map(Mode::custom).ok_or(ApiError("Unknown permission scope".into()))
+}
+pub async fn assistants(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, ApiError> {
+    assistant_owner(&a, &h)?;
+    crate::read_blocking(&a, move |c| {
+        let mut s = c.prepare("SELECT id,name,permission,scopes,created,last_used FROM sessions WHERE id!='' AND role='desktop' AND assistant=1 AND revoked=0 AND (expires=0 OR expires>?1) ORDER BY created DESC,id")?;
+        let paired = s
+            .query_map([db::now()], |r| {
+                let mut value = json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"created":r.get::<_,i64>(4)?,"last_used":r.get::<_,i64>(5)?});
+                describe(&mut value, stored_mode(r, 2)?);
+                Ok(value)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut s = c.prepare("SELECT id,name,permission,scopes,expires FROM pairing_codes WHERE assistant=1 AND expires>?1 ORDER BY expires,id")?;
+        let codes = s
+            .query_map([db::now()], |r| {
+                let mut value = json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"expires":r.get::<_,i64>(4)?});
+                describe(&mut value, stored_mode(r, 2)?);
+                Ok(value)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Json(json!({"configured":configured(c)?,"assistants":paired,"codes":codes})))
+    })
+    .await
+}
+pub async fn pair_assistant(
+    State(a): State<App>,
+    h: HeaderMap,
+    Json(v): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    assistant_owner(&a, &h)?;
+    let (name, permission) = (crate::text(&v, "name")?, chosen(&v)?);
+    Ok(Json(with_pairing_string(&a, || create_code(&a.db, &name, "desktop", permission, true))?))
+}
+/// Takes effect on the assistant's next request.
+pub async fn assistant_permission(
+    State(a): State<App>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(v): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    assistant_owner(&a, &h)?;
+    let permission = chosen(&v)?;
+    let (mode, scopes) = permission.columns();
+    let changed = a.db.lock_or_recover().execute(
+        "UPDATE sessions SET permission=?2,scopes=?3 WHERE id=?1 AND id!='' AND role='desktop' AND assistant=1 AND revoked=0",
+        params![id, mode, scopes],
+    )?;
+    if changed != 1 {
+        return Err(ApiError(crate::say::ASSISTANT_GONE.into()));
+    }
+    let mut value = json!({"id":id});
+    describe(&mut value, permission);
+    Ok(Json(value))
+}
+/// Ends an assistant's access, or takes back a code that nobody has used yet.
+pub async fn revoke_assistant(
+    State(a): State<App>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    assistant_owner(&a, &h)?;
+    let c = a.db.lock_or_recover();
+    c.execute("UPDATE sessions SET revoked=1 WHERE id=?1 AND id!='' AND assistant=1", [&id])?;
+    c.execute("DELETE FROM pairing_codes WHERE id=?1 AND assistant=1", [&id])?;
+    Ok(Json(json!({"revoked":true})))
 }
 pub async fn revoke(
     State(a): State<App>,

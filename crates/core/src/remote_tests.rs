@@ -355,6 +355,9 @@ async fn the_ordinary_loopback_address_refuses_a_tunnel() {
 #[test]
 fn every_change_is_either_allowed_outside_or_kept_at_home() {
     const AT_HOME: &[&str] = &[
+        "/api/access/assistants/pairing",
+        "/api/access/assistants/{id}/permission",
+        "/api/access/assistants/{id}/revoke",
         "/api/access/devices/{id}/permission",
         "/api/access/devices/{id}/revoke",
         "/api/access/login",
@@ -457,6 +460,9 @@ async fn outside_edits_the_collection_but_never_files_or_core() {
         ("POST", "/api/access/password"),
         ("POST", "/api/access/network"),
         ("GET", "/api/setup/restore/candidates"),
+        ("GET", "/api/access/assistants"),
+        ("POST", "/api/access/assistants/pairing"),
+        ("POST", "/api/access/assistants/a/permission"),
     ] {
         let response = there(method, path).send(&app).await;
         assert_eq!(response.status(), 403, "{method} {path}");

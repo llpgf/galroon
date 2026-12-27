@@ -16,8 +16,8 @@ import { paint, ROOT } from './stage.ts';
 export const HOST = 'nas.example-tailnet.ts.net';
 export const PASSWORD = 'a password only for this test';
 const CORE = process.env.GALROON_CORE || resolve(REPOSITORY, 'target/release/galroon-core');
-const LOOPBACK = 14861,
-  REMOTE = 14862;
+const LOOPBACK = Number(process.env.GALROON_UI_OUTSIDE_PORT) || 14861,
+  REMOTE = LOOPBACK + 1;
 
 /** What the authenticator app shows, `steps` half minutes from now. */
 export function codeFrom(key: string, steps = 0) {
@@ -37,6 +37,8 @@ export type Outside = {
   /** The key in the owner's phone. */
   key: string;
   owner: (...args: string[]) => string;
+  /** The same collection at home. */
+  home: string;
   stop: () => Promise<void>;
 };
 export async function goOutside(browser: Browser): Promise<Outside> {
@@ -91,6 +93,7 @@ export async function goOutside(browser: Browser): Promise<Outside> {
     port: (front.address() as AddressInfo).port,
     key,
     owner,
+    home: `http://127.0.0.1:${LOOPBACK}`,
     stop: async () => {
       front.closeAllConnections();
       front.close();

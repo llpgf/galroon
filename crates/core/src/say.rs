@@ -175,7 +175,7 @@ messages! {
             AT_HOME_ONLY = "This can only be done at home. From outside you can read and edit the collection, but not move files or change Core.",
         }
         "permission_mode" {
-            PERMISSION_MODE = "This device's permission mode ({mode}) does not allow this change. The owner can change it in Settings > Access.",
+            PERMISSION_MODE = "This device's permission mode ({mode}) does not allow this change. The owner can change it in Settings > AI assistants.",
         }
     }
     Conflict {
@@ -217,6 +217,9 @@ messages! {
         }
         "device_name_length" {
             DEVICE_NAME_LENGTH = "Choose a device name between 1 and 80 characters",
+        }
+        "assistant_gone" {
+            ASSISTANT_GONE = "This AI assistant is no longer paired. Reload the list.",
         }
         "pairing_code_invalid" {
             PAIRING_CODE_INVALID = "Pairing code is invalid or expired",

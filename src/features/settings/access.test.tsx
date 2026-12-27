@@ -187,44 +187,28 @@ describe('devices', () => {
     expect(calls('/access/pairing-codes/code-1/revoke')).toHaveLength(1);
     expect(row(page, 'Pending Tablet')).toBeUndefined();
   });
-  it('pairs an assistant in suggest mode by default and changes the mode of a paired one', async () => {
+  it('leaves assistants to their own section, and moves a desktop there when it turns out to be one', async () => {
     state['/access/devices'] = [
-      device('dev-ai', 'Claude', 'desktop', { permission: 'suggest' }),
+      device('dev-ai', 'Claude', 'desktop', { permission: 'custom', assistant: true }),
+      device('dev-old', 'Old pairing', 'desktop', { permission: 'bypass', assistant: false }),
       device('dev-web', 'Kitchen PC', 'web', { expires: now + 600 }),
     ];
-    mock.api.mockImplementation(async (path: string, body?: any) => {
-      if (path === '/access/pairing')
-        return { ...body, id: 'code-3', code: 'AAAA-BBBB-CCCC', expires: now + 300 };
-      if (path === '/access/devices/dev-ai/permission') {
-        state['/access/devices'][0].permission = body.permission;
-        return {};
-      }
-      return state[path];
+    state['/access/pairing-codes'].push({
+      id: 'code-ai',
+      name: 'Codex',
+      role: 'desktop',
+      expires: now + 240,
+      assistant: true,
     });
     await open();
-    // Only desktop credentials carry a mode that can be changed.
-    expect(page.all(h => h.type === 'select', row(page, 'Kitchen PC'))).toHaveLength(0);
-    const mode = 'pairPermissionFor:{"name":"Claude"}';
-    expect(page.field(mode).props.value).toBe('suggest');
-    await page.type(mode, 'auto');
-    expect(calls('/access/devices/dev-ai/permission')[0][1]).toEqual({ permission: 'auto' });
-    expect(page.field(mode).props.value).toBe('auto');
-
+    expect(row(page, 'Claude')).toBeUndefined();
+    expect(row(page, 'Codex')).toBeUndefined();
+    expect(row(page, 'Kitchen PC')).toBeDefined();
+    await page.press('moreOptionsFor:{"name":"Old pairing"}');
+    await page.press('assistantMark');
+    expect(calls('/access/devices/dev-old/permission')[0][1]).toEqual({ permission: 'suggest' });
     await page.press('pairDevice');
-    await page.type('deviceName', 'Claude Desktop');
-    page.all(h => h.props.type === 'radio' && h.props.value === 'assistant')[0].props.onChange();
-    await page.settle();
-    const sheet = page.all(h => h.type === 'dialog')[0];
-    expect(page.field(/^pairPermission/, sheet).props.value).toBe('suggest');
-    expect(textOf(sheet)).toContain('permissionHint');
-    await page.type(/^pairPermission/, 'read', sheet);
-    await page.press('createPairCode');
-    expect(calls('/access/pairing')[0][1]).toEqual({
-      name: 'Claude Desktop',
-      role: 'desktop',
-      permission: 'read',
-    });
-    expect(textOf(page.all(h => h.type === 'dialog')[0])).toContain('permission_read');
+    expect(page.all(h => h.props.type === 'radio' && h.props.value === 'assistant')).toHaveLength(0);
   });
   it('puts revoked and expired devices away without any control', async () => {
     state['/access/devices'] = [

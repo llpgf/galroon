@@ -313,6 +313,7 @@ const CHANGES: &[&str] = &[
 ];
 /// Reads that serve only what is left out above.
 const HIDDEN: &[&str] = &[
+    "/api/access/assistants",
     "/api/backups",
     "/api/backups/schedule",
     "/api/resources/{id}/acquire-preview",

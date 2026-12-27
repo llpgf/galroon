@@ -586,6 +586,35 @@
   font-size: 14px;
   font-weight: 560;
 }
+.set-scopes {
+  display: grid;
+}
+.set-scopes legend {
+  padding: 0 0 4px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.set-scopes label {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.set-scopes label + label {
+  border-top: 1px solid var(--line);
+}
+.set-scopes span {
+  display: grid;
+  gap: 1px;
+}
+.set-scopes strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 560;
+}
 .set-steps {
   display: grid;
   gap: 18px;

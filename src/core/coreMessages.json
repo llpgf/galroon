@@ -59,6 +59,9 @@
     "Artwork download failed",
     "Artwork download interrupted"
   ],
+  "assistant_gone": [
+    "This AI assistant is no longer paired. Reload the list."
+  ],
   "at_home_only": [
     "This can only be done at home. From outside you can read and edit the collection, but not move files or change Core."
   ],
@@ -490,7 +493,7 @@
     "Use a password of at least 12 characters and at most 1024 bytes"
   ],
   "permission_mode": [
-    "This device's permission mode ({mode}) does not allow this change. The owner can change it in Settings > Access."
+    "This device's permission mode ({mode}) does not allow this change. The owner can change it in Settings > AI assistants."
   ],
   "plan_changed": [
     "Plan has changed or is not awaiting approval",

@@ -154,7 +154,7 @@ async fn list_and_revoke_pending_codes_are_owner_only_and_never_expose_secrets()
     let list = body(list).await;
     assert_eq!(
         list,
-        json!([{"id":code["id"],"role":"desktop","name":"Default desktop","expires":code["expires"],"permission":"bypass"}])
+        json!([{"id":code["id"],"role":"desktop","name":"Default desktop","expires":code["expires"],"permission":"bypass","assistant":false}])
     );
     let response = router
         .oneshot(

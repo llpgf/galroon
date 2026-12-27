@@ -7,7 +7,8 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const MAX_OUTPUT: usize = 100_000;
-const STATUSES: [&str; 5] = ["backlog", "playing", "completed", "on_hold", "dropped"];
+const STATUSES: [&str; 6] = ["none", "backlog", "playing", "completed", "on_hold", "dropped"];
+const KINDS: [&str; 7] = ["main", "patch", "extra", "soundtrack", "drama", "save", "unknown"];
 
 pub struct Tools {
     options: config::Options,
@@ -91,14 +92,15 @@ pub fn definitions() -> Vec<Value> {
     let cursor = json!({"type": "string", "description": "Opaque `next` value from the previous page"});
     let revision = |what: &str| json!({"type": "integer", "description": format!("Current {what} revision, read just before editing")});
     vec![
-        tool("galroon_overview", "Collection overview", "Collection name, counts (works, resources, unassigned resources, files), open issue count and this connection's permissions. Start here.", true, json!({}), &[]),
+        tool("galroon_overview", "Collection overview", "Collection name, counts (works, resources, unassigned resources, files), open issue count and what the owner allows this connection to change (`allowed`). Start here.", true, json!({}), &[]),
         tool("search_collection", "Search collection", "Search and filter works in the collection. Returns up to 60 compact works per page plus totals.", true, json!({
             "query": {"type": "string", "description": "Fuzzy title/alias/studio search"},
-            "status": {"type": "string", "enum": ["all", "favorite", "backlog", "playing", "completed", "on_hold", "dropped"]},
-            "sort": {"type": "string", "enum": ["added", "title", "newest", "oldest"]},
-            "tags": {"type": "array", "items": {"type": "string"}, "description": "Match works with any of these tags (names). Personal tags use their custom:<id> key."},
+            "status": {"type": "string", "enum": ["all", "favorite", "none", "backlog", "playing", "completed", "on_hold", "dropped"], "description": "none = no play status yet"},
+            "sort": {"type": "string", "enum": ["added", "title", "newest", "oldest", "status_changed", "released", "rating"], "description": "newest/oldest go by release year, rating by the user's own score"},
+            "tags": {"type": "array", "items": {"type": "string"}, "description": "Match works with any of these tags (names). Personal tags use the key from list_tags (custom:<id>)."},
+            "all_tags": {"type": "boolean", "description": "Require every tag instead of any"},
             "exclude_tags": {"type": "array", "items": {"type": "string"}},
-            "studio": {"type": "string"}, "year": {"type": "string"},
+            "studio": {"type": "string"}, "year": {"type": "string"}, "language": {"type": "string", "description": "Language code of an edition, e.g. ja"},
             "availability": {"type": "string", "enum": ["available", "missing", "unverified", "offline", "unknown", "no_resources"]},
             "cursor": cursor,
         }), &[]),
@@ -106,7 +108,7 @@ pub fn definitions() -> Vec<Value> {
         tool("list_resources", "List resources", "Scanned folders/files. Use status=unmatched to find resources not yet matched to a work.", true, json!({
             "status": {"type": "string", "enum": ["matched", "unmatched"]},
             "query": {"type": "string", "description": "Search by path/title"},
-            "root_id": {"type": "string", "description": "Limit to one source folder"},
+            "root_id": {"type": "string", "description": "Limit to one source folder (id from list_sources)"},
             "cursor": cursor,
         }), &[]),
         tool("list_resource_files", "List resource files", "File names, sizes and availability inside one resource (relative to its source folder), 60 per page. Use the names, brands, dates and IDs in them to identify the work before search_vndb.", true, json!({
@@ -135,14 +137,51 @@ pub fn definitions() -> Vec<Value> {
             "query": {"type": "string", "description": "The search_vndb query that returned vndb_id"},
             "edition": {"type": "string", "description": "Edition label, e.g. 'Steam' or 'Limited edition'. Defaults to 'Unclassified edition'."},
         }), &["resource_id", "revision"]),
-        tool("update_work", "Update work", "Set play status, favorite or personal notes of a work.", false, json!({
+        tool("update_work", "Update work", "Set play status, favorite or personal notes of a work. Status none clears it.", false, json!({
             "work_id": {"type": "string"},
             "revision": revision("work"),
             "status": {"type": "string", "enum": STATUSES},
             "favorite": {"type": "boolean"},
             "notes": {"type": "string"},
         }), &["work_id", "revision"]),
-        tool("list_lists", "List curated lists", "The user's manual lists.", true, json!({"cursor": cursor}), &[]),
+        tool("edit_metadata", "Edit work details", "Correct a work's title, studio, release date, description or aliases. Give only the fields to change; the user can return each to its source in Galroon.", false, json!({
+            "work_id": {"type": "string"},
+            "revision": revision("work"),
+            "title": {"type": "string"}, "original_title": {"type": "string"},
+            "developer": {"type": "string"},
+            "released": {"type": "string", "description": "YYYY, YYYY-MM or YYYY-MM-DD"},
+            "description": {"type": "string"},
+            "aliases": {"type": "array", "items": {"type": "string"}, "description": "Replaces all aliases"},
+        }), &["work_id", "revision"]),
+        tool("rate_work", "Rate work", "Set or clear the user's own score of a work. Only when the user says what they think of it. With account sync on, Galroon also sends it to VNDB.", false, json!({
+            "work_id": {"type": "string"},
+            "revision": revision("work"),
+            "rating": {"type": ["integer", "null"], "minimum": 10, "maximum": 100, "description": "10-100 (85 = 8.5), null clears it"},
+        }), &["work_id", "revision", "rating"]),
+        tool("list_tags", "List personal tags", "The user's own tags with their work counts. `key` is what search_collection takes.", true, json!({}), &[]),
+        tool("tag_works", "Tag works", "Give works personal tags: existing ones by id, or new ones by name. Never removes a tag.", false, json!({
+            "work_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500},
+            "tag_ids": {"type": "array", "items": {"type": "string"}, "description": "Ids from list_tags"},
+            "new_tags": {"type": "array", "items": {"type": "string"}, "description": "Names; one that exists is reused"},
+        }), &["work_ids"]),
+        tool("find_anything", "Find works, people, characters and companies", "Search the collection by any name, forgiving spelling. Gives the ids that set_favourite takes.", true, json!({"query": {"type": "string"}}), &["query"]),
+        tool("set_favourite", "Set favourite", "Mark a character (c...), person (s...) or company (p...) as a favourite, or take the mark away. For a work use update_work. With favourites sync on, Galroon also sends it to Bangumi.", false, json!({
+            "entity_id": {"type": "string", "description": "Id from find_anything"},
+            "favourite": {"type": "boolean"},
+        }), &["entity_id", "favourite"]),
+        tool("set_resource_kind", "Set file type", "Say what a matched resource is to its work: the game itself (main), a patch, extra material, a soundtrack, a drama CD or save data.", false, json!({
+            "resource_id": {"type": "string"},
+            "revision": revision("resource"),
+            "work_id": {"type": "string"},
+            "kind": {"type": "string", "enum": KINDS},
+        }), &["resource_id", "revision", "work_id", "kind"]),
+        tool("update_issue", "Update issue", "Set an issue aside (defer), reopen it (open), or look for a match again (retry, matching issues only).", false, json!({
+            "issue_id": {"type": "integer"},
+            "revision": revision("issue"),
+            "action": {"type": "string", "enum": ["defer", "open", "retry"]},
+        }), &["issue_id", "revision", "action"]),
+        tool("list_sources", "List source folders", "The folders Galroon reads or files into, with their id, path and role, and whether each can be reached now.", true, json!({}), &[]),
+        tool("list_lists", "List curated lists", "The user's manual lists.", true, json!({"cursor": {"type": "string", "description": "`next_after` from the previous page"}}), &[]),
         tool("get_list", "Get list", "A manual list with its entries (50 per page) and revision.", true, json!({
             "list_id": {"type": "string"},
             "cursor": {"type": "integer", "description": "`next_after` from the previous page"},
@@ -157,7 +196,7 @@ pub fn definitions() -> Vec<Value> {
         tool("list_plans", "List file plans", "Organize/quarantine plans and their states.", true, json!({}), &[]),
         tool("preview_organize", "Preview organize", "Draft a plan that would move a matched resource into a managed folder as <Work [id]>/<Edition>. Files are hashed but NOT moved: the user must review, approve and execute the plan in Galroon. Hashing large resources can take minutes. Calling it again for the same resource and destination returns the existing ready plan instead of creating a duplicate.", false, json!({
             "resource_id": {"type": "string"},
-            "destination": {"type": "string", "description": "Existing managed folder path"},
+            "destination": {"type": "string", "description": "Path of an existing managed folder (list_sources, role managed)"},
         }), &["resource_id", "destination"]),
     ]
 }
@@ -292,6 +331,7 @@ fn work(v: &Value) -> Value {
             "released",
             "status",
             "favorite",
+            "personal_rating",
             "resources",
             "revision",
         ],
@@ -372,14 +412,20 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 core.get("/access/me", &[]),
                 core.get("/issues", &[])
             )?;
+            // Full access has no list. Cores before schema 60 only name the mode.
+            let allowed = match (&me["scopes"], me["permission"].as_str()) {
+                (Value::Array(_), _) => me["scopes"].clone(),
+                (_, Some("bypass")) => json!("everything a paired desktop can do"),
+                _ => Value::Null,
+            };
             Ok(json!({
                 "collection": pick(&context["library"], &["id", "name"]),
                 "core_version": context["core"]["version"],
                 "counts": pick(&dashboard, &["works", "resources", "unassigned", "files", "bytes", "roots"]),
                 "open_issues_first_page": issues["items"].as_array().map_or(0, Vec::len),
                 "more_issues": !issues["next"].is_null(),
-                "can_write": me["can_write"],
                 "permission": me["permission"],
+                "allowed": allowed,
             }))
         }
         "search_collection" => {
@@ -406,7 +452,7 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 "query": opt(args, "query").unwrap_or(""),
                 "status": opt(args, "status").unwrap_or("all"),
                 "sort": opt(args, "sort").unwrap_or("added"),
-                "filters": {"tags": tags, "excludedTags": excluded, "studio": value("studio"), "year": value("year"), "availability": opt(args, "availability").unwrap_or("")},
+                "filters": {"tags": tags, "excludedTags": excluded, "studio": value("studio"), "year": value("year"), "language": opt(args, "language").unwrap_or(""), "allTags": args["all_tags"] == true, "availability": opt(args, "availability").unwrap_or("")},
             });
             let mut params = vec![("query", query.to_string())];
             if let Some(cursor) = opt(args, "cursor") {
@@ -573,6 +619,107 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
                 return Err("Nothing to change: give status, favorite or notes".into());
             }
             core.post(&format!("/works/{id}"), &body).await
+        }
+        "edit_metadata" => {
+            let id = segment(need(args, "work_id")?)?;
+            let patch =
+                pick(args, &["title", "original_title", "developer", "released", "description", "aliases"]);
+            if patch.as_object().is_some_and(Map::is_empty) {
+                return Err("Nothing to change: give at least one field".into());
+            }
+            core.post(
+                &format!("/works/{id}/metadata"),
+                &json!({"revision": need_i64(args, "revision")?, "patch": patch}),
+            )
+            .await
+        }
+        "rate_work" => {
+            let id = segment(need(args, "work_id")?)?;
+            let rating = &args["rating"];
+            if args.get("rating").is_none()
+                || !(rating.is_null() || rating.as_i64().is_some_and(|r| (10..=100).contains(&r)))
+            {
+                return Err("rating must be 10 to 100, or null to clear it".into());
+            }
+            core.post(
+                "/vndb_sync/rating",
+                &json!({"work_id": id, "revision": need_i64(args, "revision")?, "rating": rating}),
+            )
+            .await
+        }
+        "list_tags" => {
+            let tags = core.get("/custom-tags", &[("summary", "true".into())]).await?;
+            let tags: Vec<Value> = tags
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| {
+                    let mut out = pick(t, &["id", "name", "work_count", "revision"]);
+                    out["key"] = json!(format!("custom:{}", t["id"].as_str().unwrap_or("")));
+                    out
+                })
+                .collect();
+            Ok(json!({"tags": tags}))
+        }
+        "tag_works" => {
+            let (works, add, create) =
+                (strings(args, "work_ids"), strings(args, "tag_ids"), strings(args, "new_tags"));
+            if works.is_empty() || works.len() > 500 {
+                return Err("work_ids must contain 1 to 500 ids".into());
+            }
+            if add.is_empty() && create.is_empty() {
+                return Err("Give tag_ids or new_tags".into());
+            }
+            // Either form of the id that list_tags shows.
+            let add: Vec<&str> = add.iter().map(|id| id.strip_prefix("custom:").unwrap_or(id)).collect();
+            core.post("/custom-tags/batch", &json!({"request_id": uuid::Uuid::new_v4().to_string(), "work_ids": works, "add": add, "create": create})).await
+        }
+        "find_anything" => {
+            let found = core.get("/search", &[("q", need(args, "query")?.to_owned())]).await?;
+            let groups: Vec<Value> = found["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|g| {
+                    let show = if g["kind"] == "work" {
+                        |i: &Value| work(&i["work"])
+                    } else {
+                        |i: &Value| pick(i, &["id", "name", "original", "matched", "roles", "works"])
+                    };
+                    json!({"kind": g["kind"], "total": g["total"], "items": items(&g["items"], show)})
+                })
+                .collect();
+            Ok(json!({"groups": groups, "names_still_loading": found["pending"]}))
+        }
+        "set_favourite" => {
+            let id = segment(need(args, "entity_id")?)?;
+            let favourite = args["favourite"].as_bool().ok_or("favourite must be true or false")?;
+            core.post(&format!("/favourites/{id}"), &json!({"favourite": favourite})).await
+        }
+        "set_resource_kind" => {
+            let kind = need(args, "kind")?;
+            if !KINDS.contains(&kind) {
+                return Err(format!("kind must be one of {KINDS:?}"));
+            }
+            let item = json!({"resource_id": segment(need(args, "resource_id")?)?, "work_id": segment(need(args, "work_id")?)?, "revision": need_i64(args, "revision")?, "role": kind});
+            core.post("/resource-kinds/apply", &json!({"items": [item]})).await
+        }
+        "update_issue" => {
+            let (id, revision) = (need_i64(args, "issue_id")?, need_i64(args, "revision")?);
+            match need(args, "action")? {
+                "retry" => core.post(&format!("/issues/{id}/retry"), &json!({"revision": revision})).await,
+                action @ ("defer" | "open") => {
+                    let state = if action == "defer" { "deferred" } else { "open" };
+                    core.post(&format!("/issues/{id}"), &json!({"revision": revision, "state": state})).await
+                }
+                _ => Err("action must be defer, open or retry".into()),
+            }
+        }
+        "list_sources" => {
+            let roots = core.get("/roots", &[]).await?;
+            Ok(
+                json!({"sources": items(&roots, |r| pick(r, &["id", "label", "path", "role", "online", "missing", "unverified"]))}),
+            )
         }
         "list_lists" => {
             let params: Vec<_> = opt(args, "cursor").map(|c| ("after", c.to_owned())).into_iter().collect();
