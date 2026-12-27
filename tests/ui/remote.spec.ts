@@ -96,6 +96,8 @@ test('everything it shows out there works out there', async () => {
     ['library', '#/library'],
     ['lists', '#/lists'],
     ['tags', '#/tags'],
+    ['stats', '#/stats'],
+    ['favourites', '#/favourites'],
     ['organize', '#/organize'],
     ['tasks', '#/tasks'],
     ['sources', '#/sources'],
