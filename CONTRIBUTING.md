@@ -43,6 +43,20 @@ Pictures land in `test-output/ui`. The `UI` workflow does the same for every pul
 `screens` artifact; pushes to a `lab/*` branch also keep them on `shots/*`. Add a new screen or state to
 `tests/ui/screens.ts` when you add one to the app. [Interface design](docs/development/DESIGN.md) says what to look for.
 
+The pictures and GIFs of the READMEs come from a demo collection of well-known works, listed in `tests/ui/demo/known.ts`.
+The first run asks VNDB, Bangumi and Steam about them and keeps the answers in `/tmp/galroon-ui/known`, never in the
+repository. Works and pictures for adults and photographs of people are left out. Take the pictures again when what they
+show changes, all of them or only the ones you name (GIFs need ffmpeg), and look at each before you commit it. Without
+kept answers, matching is slow and shows as still running, so take them twice:
+
+```bash
+node tests/ui/guide-pictures.ts
+node tests/ui/guide-pictures.ts zh-TW home search.gif
+```
+
+The README is written in four languages. Change all of them together: `README.md`, `README.en.md`, `README.ja.md` and
+`README.zh-CN.md`.
+
 ## Upgrades from released versions
 
 `crates/core/fixtures/catalog-0.6.0` is a small fictional collection made by the released 0.6.0 Core itself, with that

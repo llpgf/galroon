@@ -23,12 +23,13 @@ export const visit = (hash: string) => async (page: Page) => {
   }, hash);
   await page.waitForTimeout(500);
 };
-const work = (title: string, then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
-  const works = await core.api<{ id: string; title: string }[]>('/works');
-  await visit(`#/library/work/${works.find(w => w.title === title)!.id}`)(page);
-  await page.waitForTimeout(2500);
-  await then?.(page);
-};
+export const work =
+  (title: string, then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
+    const works = await core.api<{ id: string; title: string }[]>('/works');
+    await visit(`#/library/work/${works.find(w => w.title === title)!.id}`)(page);
+    await page.waitForTimeout(2500);
+    await then?.(page);
+  };
 const list = (name: string, then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
   for (const [path, prefix] of [
     ['/lists', ''],
@@ -108,7 +109,7 @@ const press = (keys: string, then?: (page: Page) => Promise<void>) => async (pag
   await page.waitForTimeout(500);
 };
 /** A stage of Organize, then something on it. */
-const organize = (stage: 'unmatched' | 'to_file' | 'all', then?: (page: Page) => Promise<void>) => {
+export const organize = (stage: 'unmatched' | 'to_file' | 'all', then?: (page: Page) => Promise<void>) => {
   return async (page: Page) => {
     await visit('#/organize')(page);
     await page.locator('#stage-' + stage).click();
@@ -117,7 +118,7 @@ const organize = (stage: 'unmatched' | 'to_file' | 'all', then?: (page: Page) =>
   };
 };
 /** Opens an item of the matching list; on a phone that is what shows it. */
-const inboxItem = (name: string) => async (page: Page) => {
+export const inboxItem = (name: string) => async (page: Page) => {
   await page.locator('.inbox-list button', { hasText: name }).click();
   await page.locator('.finder-best').waitFor();
 };

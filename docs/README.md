@@ -4,6 +4,7 @@
 
 - User guide: [繁體中文](user/USER_GUIDE.zh-TW.md) · [English](user/USER_GUIDE.md)
 - [Platform support and limits](user/SUPPORT.md)
+- [Installing with an AI agent](user/AGENT_INSTALL.md)
 - [Core on a NAS](development/NAS.md)
 - Outside the home: [繁體中文](user/OUTSIDE.zh-TW.md) · [English](user/OUTSIDE.md)
 
