@@ -27,6 +27,63 @@ const singer = (() => {
   return { id, aid: Number(id.slice(1)), name, original, role: 'songs', eid: null, note: 'Ending' };
 })();
 
+/** What other readers think, spread the way real scores are: most between 6.5 and 8.5. */
+const publicScore = (n: number) => ({
+  rating: 62 + ((n * 37) % 27),
+  votecount: 40 + ((n * 97) % 900),
+  length_minutes: 240 + ((n * 53) % 40) * 75,
+});
+const tagNames = [...new Set([...works.flatMap(w => w.tags), ...crowdedTags])];
+const erotic = [
+  'Outdoor Sex',
+  'Bathroom Sex',
+  'Cosplay Sex',
+  'Light Bondage',
+  'Blindfold',
+  'Femdom',
+  'Handjob',
+];
+/** What the statistics ask for: tags by their identity only, spoiler marks and ratings with them. */
+const tagsById = (work: DemoWork, n: number) =>
+  [
+    ...work.tags.map(name => 100 + tagNames.indexOf(name)),
+    ...erotic.map((_, i) => 900 + i).filter(i => (n * 5 + i * 3) % 7 < 3),
+  ].map(id => ({ id: `g${id}`, rating: 2, spoiler: 0, lie: false }));
+const tagTerms = [
+  ...tagNames.map((name, i) => ({ id: `g${100 + i}`, name, category: 'cont' })),
+  ...erotic.map((name, i) => ({ id: `g${900 + i}`, name, category: 'ero' })),
+];
+const moreTraits = [
+  ['Hair', 'Short'],
+  ['Hair', 'Ponytail'],
+  ['Hair', 'Silver'],
+  ['Eyes', 'Red'],
+  ['Personality', 'Tsundere'],
+  ['Personality', 'Mysterious'],
+  ['Personality', 'Energetic'],
+  ['Clothes', 'Glasses'],
+  ['Clothes', 'Kimono'],
+  ['Clothes', 'Maid Uniform'],
+  ['Role', 'Singer'],
+  ['Role', 'Librarian'],
+  ['Body', 'Tall'],
+  ['Body', 'Slim'],
+  ['Body', 'Muscular'],
+  ['Engages in (Sexual)', 'Outdoor Sex'],
+  ['Engages in (Sexual)', 'Kissing'],
+].map(([group_name, name], i) => ({
+  id: `i${50 + i}`,
+  group_name,
+  name,
+  sexual: group_name.includes('Sexual'),
+}));
+const traitsById = (id: string) => {
+  const n = Number(id.slice(1));
+  return [
+    ...traits.filter((_, i) => (n + i) % 3 === 0),
+    ...moreTraits.filter((_, i) => (n * 7 + i * 5) % 4 === 0),
+  ];
+};
 function vn(work: DemoWork, n = works.indexOf(work)) {
   const cast = charactersOf(work),
     crowded = work.id === CROWDED;
@@ -44,6 +101,7 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
     description: crowded || n === 1 ? crowdedDescription : work.description,
     released: work.released,
     image: image(coverUrl(work.id)),
+    ...publicScore(n),
     developers: [developer(work.studio)],
     tags: (crowded ? crowdedTags : work.tags).map((name, i) => ({
       id: `g${100 + i}`,
@@ -193,7 +251,11 @@ function answer(endpoint: string, body: any): unknown[] {
           return true;
         }),
       )
-      .map(w => vn(w));
+      .map(w =>
+        String(body.fields).includes('tags.rating')
+          ? { ...vn(w), tags: tagsById(w, works.indexOf(w)) }
+          : vn(w),
+      );
     return [...known, ...others];
   }
   if (endpoint === 'character')
@@ -207,7 +269,16 @@ function answer(endpoint: string, body: any): unknown[] {
           return field !== 'search' || called(value, c.name, c.original);
         }),
       )
-      .map(({ c }) => character(c.id)!);
+      .map(({ c }) => {
+        const all = character(c.id)!;
+        // Not by name: the statistics look those up themselves.
+        return String(body.fields).includes('traits.name')
+          ? all
+          : { ...all, age: 20, traits: traitsById(c.id).map(({ id }) => ({ id, spoiler: 0, lie: false })) };
+      });
+  if (endpoint === 'tag') return tagTerms.filter(t => match(filters, (_, value) => t.id === value));
+  if (endpoint === 'trait')
+    return [...traits, ...moreTraits].filter(t => match(filters, (_, value) => t.id === value));
   if (endpoint === 'staff')
     return staff
       .filter(s =>

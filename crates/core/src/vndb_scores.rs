@@ -1,0 +1,324 @@
+//! What VNDB's readers know about the works in the collection, for the statistics page: scores, how long a work takes,
+//! its tags, who speaks whom, and the traits of its characters. Many works fit in one request, which needs no account.
+//! The answers are kept apart from the works and change none of them.
+use crate::App;
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicI64, Ordering},
+    time::Duration,
+};
+
+type R<T> = Result<T, String>;
+/// VNDB limits how long its queries run, so works with everything about them come in small portions.
+const WORKS: usize = 25;
+const CASTS: usize = 10;
+const TERMS: usize = 100;
+/// Averages of many votes move slowly.
+const AGAIN: i64 = 30 * 86400;
+const SPACING: Duration = Duration::from_millis(1600);
+/// The statistics page reads itself again every few seconds as long as something is on its way.
+const LOOKING: i64 = 30;
+static LOOKED: AtomicI64 = AtomicI64::new(0);
+/// Someone has the statistics open. Until they leave, this does not step aside for other background work.
+pub(crate) fn looked_at() {
+    LOOKED.store(crate::db::now(), Ordering::Relaxed);
+}
+
+fn sql<T>(result: rusqlite::Result<T>) -> R<T> {
+    result.map_err(|e| e.to_string())
+}
+/// Those that were never asked for come first, so a new one does not wait for old ones to be renewed.
+fn pending(c: &Connection, wanted: &str, kept: &str, most: usize) -> R<Vec<String>> {
+    let mut statement = sql(c.prepare_cached(&format!("SELECT DISTINCT w.id,s.key IS NOT NULL FROM ({wanted}) w LEFT JOIN settings s ON s.key='{kept}'||w.id WHERE s.key IS NULL OR json_extract(s.value,'$.checked')<?1 ORDER BY 2 LIMIT ?2")))?;
+    let rows = sql(statement.query_map(params![crate::db::now() - AGAIN, most as i64], |r| r.get(0)))?;
+    let ids = sql(rows.collect::<rusqlite::Result<Vec<String>>>())?;
+    Ok(ids.into_iter().filter(|id| known_id(id)).collect())
+}
+fn known_id(id: &str) -> bool {
+    ['v', 'c'].into_iter().any(|kind| crate::exploration::valid_id(id, kind))
+}
+const OWNED: &str = "SELECT vndb_id id FROM works WHERE merged_into IS NULL AND vndb_id<>''";
+/// A favourite character may come from a work that is not in the collection.
+const CAST_OF: &str = "SELECT vndb_id id FROM works WHERE merged_into IS NULL AND vndb_id<>'' UNION ALL SELECT entity_id FROM entity_favourites WHERE entity_id GLOB 'c[0-9]*'";
+
+/// The number in an identity such as `g32`: the kind of thing is known from where it is kept.
+fn number(id: &Value) -> Option<u64> {
+    id.as_str()?.get(1..)?.parse().ok()
+}
+/// Where to ask. Tests ask a stand-in without waiting.
+struct Vndb<'a> {
+    client: &'a reqwest::Client,
+    base: &'a str,
+    spacing: Duration,
+}
+impl Vndb<'_> {
+    async fn ask(&self, what: &str, body: Value) -> R<(Vec<Value>, bool)> {
+        let looking = || crate::db::now() - LOOKED.load(Ordering::Relaxed) < LOOKING;
+        crate::vndb_rate::wait_aside(self.spacing, looking).await;
+        let request = self.client.post(format!("{}/{what}", self.base)).json(&body);
+        let response = request.send().await.map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("VNDB answered {}", response.status()));
+        }
+        let mut answer: Value = response.json().await.map_err(|e| e.to_string())?;
+        let more = answer["more"] == true;
+        match answer["results"].take() {
+            Value::Array(results) => Ok((results, more)),
+            _ => Err("VNDB sent no results".into()),
+        }
+    }
+    /// The names of tags (`g`) or traits (`i`) that have not come up before.
+    async fn terms(&self, a: &App, ids: BTreeSet<String>) -> R<BTreeMap<String, Value>> {
+        let mut unknown = Vec::new();
+        {
+            let c = a.db.read();
+            let mut kept = sql(c.prepare_cached("SELECT 1 FROM settings WHERE key='vndb.term.'||?1"))?;
+            for id in ids {
+                if sql(kept.query_row([&id], |_| Ok(())).optional())?.is_none() {
+                    unknown.push(id);
+                }
+            }
+        }
+        let mut found = BTreeMap::new();
+        for ids in unknown.chunks(TERMS) {
+            let tags = ids[0].starts_with('g');
+            let (what, fields) =
+                if tags { ("tag", "name,category") } else { ("trait", "name,group_name,sexual") };
+            let body = json!({"filters":any(ids),"fields":fields,"results":TERMS});
+            for term in self.ask(what, body).await?.0 {
+                let Some(id) = term["id"].as_str() else { continue };
+                let group = if tags { &term["category"] } else { &term["group_name"] };
+                let sexual = term["sexual"] == true || term["category"] == "ero";
+                found.insert(
+                    format!("vndb.term.{id}"),
+                    json!({"name":term["name"],"group":group,"sexual":sexual}),
+                );
+            }
+        }
+        Ok(found)
+    }
+}
+fn any(ids: &[String]) -> Value {
+    let mut any = vec![json!("or")];
+    any.extend(ids.iter().map(|id| match id.starts_with('v') {
+        true => json!(["vn", "=", ["id", "=", id]]),
+        false => json!(["id", "=", id]),
+    }));
+    any.into()
+}
+/// What gives nothing away and is not known to be wrong.
+fn plain(terms: &Value) -> impl Iterator<Item = &Value> {
+    terms.as_array().into_iter().flatten().filter(|t| t["spoiler"] == 0 && t["lie"] != true)
+}
+fn save(a: &App, values: BTreeMap<String, Value>) -> R<()> {
+    let mut c = a.db.lock().map_err(|e| e.to_string())?;
+    let tx = sql(c.transaction())?;
+    for (key, value) in values {
+        sql(tx.execute(
+            "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value.to_string()],
+        ))?;
+    }
+    sql(tx.commit())
+}
+/// Scores, tags and voices of the next works. False when there are none.
+async fn works(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
+    let ids = pending(&a.db.read(), OWNED, "vndb.score.", (WORKS / part).max(1))?;
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    let mut any = vec![json!("or")];
+    any.extend(ids.iter().map(|id| json!(["id", "=", id])));
+    let fields = "rating,votecount,length_minutes,tags.id,tags.rating,tags.spoiler,tags.lie,va.staff.id,va.character.id";
+    let (found, _) = vndb.ask("vn", json!({"filters":any,"fields":fields,"results":WORKS})).await?;
+    let mut terms = BTreeSet::new();
+    let mut values = BTreeMap::new();
+    for id in ids {
+        // One that VNDB no longer has is not asked for again and again either.
+        let vn = found.iter().find(|v| v["id"] == *id).unwrap_or(&Value::Null);
+        // Below one, more readers doubt the tag than back it.
+        let tags = plain(&vn["tags"]).filter(|t| t["rating"].as_f64().is_some_and(|r| r >= 1.0));
+        let tags = tags.filter_map(|t| t["id"].as_str()).collect::<Vec<_>>();
+        terms.extend(tags.iter().map(|id| (*id).to_owned()));
+        let tags = tags.into_iter().filter_map(|id| number(&json!(id))).collect::<Vec<_>>();
+        let voices = vn["va"].as_array().into_iter().flatten();
+        let voices =
+            voices.filter_map(|va| Some([number(&va["staff"]["id"])?, number(&va["character"]["id"])?]));
+        let voices = voices.collect::<BTreeSet<_>>();
+        values.insert(format!("vndb.score.{id}"), json!({"checked":crate::db::now(),"rating":vn["rating"].as_f64(),"votes":vn["votecount"].as_i64(),"minutes":vn["length_minutes"].as_i64(),"tags":tags,"voices":voices}));
+    }
+    values.extend(vndb.terms(a, terms).await?);
+    save(a, values)?;
+    Ok(true)
+}
+/// The characters of the next works, or the next favourite characters. False when there are none.
+async fn casts(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
+    /// Enough for ten works with the largest casts there are.
+    const PAGES: usize = 20;
+    let ids = pending(&a.db.read(), CAST_OF, "vndb.cast.", (CASTS / part).max(1))?;
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    let mut casts = ids.iter().map(|id| (id.clone(), Vec::new())).collect::<BTreeMap<_, _>>();
+    let mut terms = BTreeSet::new();
+    for page in 1..=PAGES {
+        let fields = "age,traits.id,traits.spoiler,traits.lie,vns.id,vns.spoiler";
+        let body = json!({"filters":any(&ids),"fields":fields,"results":100,"page":page,"sort":"id"});
+        let (found, more) = vndb.ask("character", body).await?;
+        for character in found {
+            let (Some(id), Some(at)) = (character["id"].as_str(), number(&character["id"])) else { continue };
+            let traits = plain(&character["traits"]).filter_map(|t| t["id"].as_str()).collect::<Vec<_>>();
+            terms.extend(traits.iter().map(|id| (*id).to_owned()));
+            let traits = traits.into_iter().filter_map(|id| number(&json!(id))).collect::<Vec<_>>();
+            let kept = json!([at, character["age"].as_i64(), traits]);
+            // That someone appears in a work can be a surprise as well.
+            let vns = character["vns"].as_array().into_iter().flatten().filter(|v| v["spoiler"] == 0);
+            let places = vns.filter_map(|v| v["id"].as_str()).chain([id]).collect::<BTreeSet<_>>();
+            for place in places {
+                if let Some(cast) = casts.get_mut(place) {
+                    cast.push(kept.clone());
+                }
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    let kept = casts
+        .into_iter()
+        .map(|(id, cast)| (format!("vndb.cast.{id}"), json!({"checked":crate::db::now(),"characters":cast})));
+    let mut values = kept.collect::<BTreeMap<_, _>>();
+    values.extend(vndb.terms(a, terms).await?);
+    save(a, values)?;
+    Ok(true)
+}
+/// Scores first: they are what most of the page shows. `part` asks for that much less at a time.
+async fn step(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
+    Ok(works(a, vndb, part).await? || casts(a, vndb, part).await?)
+}
+
+pub struct Worker(tokio::task::JoinHandle<()>);
+impl Worker {
+    pub fn request_stop(&self) {
+        self.0.abort();
+    }
+}
+pub fn start(a: App) -> Worker {
+    Worker(tokio::spawn(async move {
+        let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(25)).build() else { return };
+        let (mut failures, mut part) = (0, 1);
+        loop {
+            let base = crate::matching::vndb_api();
+            let wait = match step(&a, &Vndb { client: &client, base: &base, spacing: SPACING }, part).await {
+                Ok(true) => {
+                    failures = 0;
+                    0
+                }
+                Ok(false) => {
+                    (failures, part) = (0, 1);
+                    30
+                }
+                Err(error) => {
+                    crate::diagnostics::record("warn", "statistics.scores", &error, None);
+                    // VNDB gives up on questions that take it too long. Smaller ones get through.
+                    // They stay small until everything has arrived.
+                    part = (part * 2).min(WORKS);
+                    failures = (failures + 1).min(5);
+                    [15, 60, 300, 600, 600][failures - 1]
+                }
+            };
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{http::StatusCode, routing::post, Json, Router};
+
+    #[tokio::test]
+    async fn everything_is_asked_for_once_and_a_refusal_is_no_answer() {
+        let t = tempfile::tempdir().unwrap();
+        let a = crate::initialize(t.path().join("state")).unwrap();
+        a.db.lock().unwrap().execute_batch("INSERT INTO works(id,title,original_title,vndb_id) VALUES('album','WHITE ALBUM2','WHITE ALBUM2','v7771'),('gone','Gone','Gone','v2');INSERT INTO works(id,title,original_title) VALUES('local','Local','Local');
+            INSERT INTO entity_favourites(entity_id,added,data) VALUES('c9',1,'{}'),('s5',1,'{}');").unwrap();
+        let term = |id: &str, spoiler: i64, rating: f64| json!({"id":id,"spoiler":spoiler,"lie":false,"rating":rating});
+        let album = json!({"id":"v7771","rating":90,"votecount":4809,"length_minutes":4800,
+            "tags":[term("g1", 0, 2.5), term("g2", 2, 2.9), term("g3", 0, 0.4)],
+            "va":[{"staff":{"id":"s5"},"character":{"id":"c7"}}]});
+        let cast = json!([
+            {"id":"c7","age":20,"traits":[term("i1", 0, 0.0),term("i2", 1, 0.0)],"vns":[{"id":"v7771","spoiler":0}]},
+            {"id":"c8","age":null,"traits":[],"vns":[{"id":"v7771","spoiler":2}]},
+            {"id":"c9","age":null,"traits":[term("i1", 0, 0.0)],"vns":[{"id":"v999","spoiler":0}]},
+        ]);
+        let results = |rows: Value| Json(json!({"more":false,"results":rows}));
+        let router = Router::new()
+            .route(
+                "/vn",
+                post(move |Json(body): Json<Value>| async move {
+                    assert_eq!(
+                        body["filters"].as_array().unwrap().len(),
+                        3,
+                        "only works on VNDB, in one request"
+                    );
+                    results(json!([album]))
+                }),
+            )
+            .route(
+                "/character",
+                post(move |Json(body): Json<Value>| async move {
+                    assert_eq!(body["filters"].as_array().unwrap().len(), 4, "two works and the favourite");
+                    results(cast)
+                }),
+            )
+            .route(
+                "/tag",
+                post(move |Json(body): Json<Value>| async move {
+                    assert_eq!(body["filters"], json!(["or", ["id", "=", "g1"]]));
+                    results(json!([{"id":"g1","name":"Drama","category":"cont"}]))
+                }),
+            )
+            .route(
+                "/trait",
+                post(move |Json(body): Json<Value>| async move {
+                    assert_eq!(body["filters"], json!(["or", ["id", "=", "i1"]]));
+                    results(json!([{"id":"i1","name":"Black","group_name":"Hair","sexual":false}]))
+                }),
+            )
+            .route("/down/vn", post(|| async { StatusCode::TOO_MANY_REQUESTS }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = reqwest::Client::new();
+        let revisions = || -> String {
+            a.db.read().query_row("SELECT json_group_array(revision) FROM works", [], |r| r.get(0)).unwrap()
+        };
+        let before = revisions();
+        let down = format!("{base}/down");
+        assert!(step(&a, &Vndb { client: &client, base: &down, spacing: Duration::ZERO }, 1).await.is_err());
+        let vndb = Vndb { client: &client, base: &base, spacing: Duration::ZERO };
+        assert!(step(&a, &vndb, 1).await.unwrap());
+        assert!(step(&a, &vndb, 1).await.unwrap());
+        assert!(!step(&a, &vndb, 1).await.unwrap());
+        let kept = |key: &str| -> Value {
+            let raw: String =
+                a.db.read()
+                    .query_row("SELECT value FROM settings WHERE key='vndb.'||?1", [key], |r| r.get(0))
+                    .unwrap();
+            serde_json::from_str(&raw).unwrap()
+        };
+        let score = kept("score.v7771");
+        assert_eq!((&score["rating"], &score["minutes"]), (&json!(90.0), &json!(4800)));
+        // No spoilers, and nothing that most readers doubt.
+        assert_eq!((&score["tags"], &score["voices"]), (&json!([1]), &json!([[5, 7]])));
+        assert_eq!(kept("score.v2")["rating"], Value::Null);
+        assert_eq!(kept("cast.v7771")["characters"], json!([[7, 20, [1]]]));
+        assert_eq!(kept("cast.c9")["characters"], json!([[9, null, [1]]]));
+        assert_eq!(kept("term.i1"), json!({"name":"Black","group":"Hair","sexual":false}));
+        assert_eq!(revisions(), before);
+        server.abort();
+    }
+}

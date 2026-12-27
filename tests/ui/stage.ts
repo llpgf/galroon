@@ -1,6 +1,7 @@
 // The demo collection as something a browser can open: shared by the screenshots and the flow tests.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { Browser, Page, Route } from '@playwright/test';
 import { coverSvg, portraitSvg } from './demo/art.ts';
 import { calendarTitles, charactersOf, VOICE_WITH_PHOTO, works } from './demo/catalog.ts';
@@ -46,11 +47,26 @@ export async function paint(browser: Browser) {
     );
   await page.close();
 }
+/** What a sync would have found out about most works, down to their Bangumi scores. */
+function scoreOnBangumi(state: string) {
+  const catalog = new DatabaseSync(join(state, 'library.sqlite'));
+  const found = catalog.prepare('SELECT id,original_title name,vndb_id FROM works WHERE vndb_id IS NOT NULL');
+  const keep = catalog.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)');
+  for (const work of found.all() as { id: string; name: string; vndb_id: string }[]) {
+    const n = works.findIndex(demo => demo.id === work.vndb_id);
+    if (n % 5 === 4) continue;
+    const title = { checked: 1, subject: 700000 + n, name: work.name, name_cn: '' };
+    const score = Number((5.8 + ((n * 23) % 31) / 10).toFixed(1));
+    keep.run(`bangumi.title.${work.id}`, JSON.stringify({ ...title, score, rank: 60 + ((n * 131) % 4000) }));
+  }
+  catalog.close();
+}
 export type Stage = { core: DemoCore; stop: () => Promise<void> };
 /** A Core of its own with the demo collection, a stand-in VNDB, and the painted covers. */
 export async function setStage(browser: Browser, name: string): Promise<Stage> {
   const state = join(ROOT, name, 'state');
   await seed(state, join(ROOT, name, 'NAS/Galgame'));
+  scoreOnBangumi(state);
   await paint(browser);
   const vndb = await new DemoVndb().start();
   const core = await DemoCore.start(state, {

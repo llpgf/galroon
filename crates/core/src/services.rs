@@ -6,6 +6,7 @@ pub struct Services {
     vndb_sync: crate::vndb_sync::Worker,
     bangumi: crate::bangumi::Worker,
     titles: crate::finder::Worker,
+    scores: crate::vndb_scores::Worker,
     steam: crate::steam_links::Worker,
     downloads: crate::collection_download::Worker,
     updates: crate::updates::Worker,
@@ -25,6 +26,7 @@ impl Services {
         let vndb_sync = crate::vndb_sync::start(app.clone());
         let bangumi = crate::bangumi::start(app.clone());
         let titles = crate::finder::start(app.clone());
+        let scores = crate::vndb_scores::start(app.clone());
         let steam = crate::steam_links::start(app.clone());
         let updates = crate::updates::start(app.updates.clone());
         let backups = crate::backup_schedule::start(app.clone());
@@ -35,6 +37,7 @@ impl Services {
             vndb_sync,
             bangumi,
             titles,
+            scores,
             steam,
             downloads,
             watching,
@@ -51,6 +54,7 @@ impl Services {
         self.vndb_sync.request_stop();
         self.bangumi.request_stop();
         self.titles.request_stop();
+        self.scores.request_stop();
         self.steam.request_stop();
         self.downloads.request_stop();
         self.updates.request_stop();

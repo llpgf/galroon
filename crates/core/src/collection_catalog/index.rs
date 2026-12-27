@@ -15,7 +15,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::{
         atomic::{AtomicU64, Ordering as Atomic},
-        Arc, Mutex, OnceLock, RwLock,
+        Arc, Mutex, OnceLock, RwLock, RwLockReadGuard,
     },
 };
 
@@ -29,7 +29,7 @@ pub(super) const OFFLINE: u8 = 1 << 4;
 pub(super) const UNKNOWN: u8 = 1 << 5;
 pub(super) const NO_RESOURCES: u8 = 1 << 6;
 /// Availability names of the API, in the order of the bits above.
-const STATES: [&str; 7] =
+pub(super) const STATES: [&str; 7] =
     ["has_resources", "available", "missing", "unverified", "offline", "unknown", "no_resources"];
 /// Title orders kept per index. The locale comes from the client, so the number has to be bounded.
 const TITLE_ORDERS: usize = 4;
@@ -151,6 +151,13 @@ impl Terms {
     pub(super) fn key_of(&self, label: u32) -> u32 {
         self.label_keys[label as usize]
     }
+    /// The identity that a key stands for.
+    pub(super) fn name(&self, key: u32) -> &str {
+        self.keys.name(key)
+    }
+    pub(super) fn find(&self, key: &str) -> Option<u32> {
+        self.keys.get(key)
+    }
     /// Join folded pieces and labels into the text and words that search looks at.
     pub(super) fn search_text<'a>(
         &mut self,
@@ -259,9 +266,22 @@ impl Index {
     pub(super) fn len(&self) -> usize {
         self.works.len()
     }
+    pub(super) fn terms(&self) -> RwLockReadGuard<'_, Terms> {
+        self.terms.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+    /// The works matching a query, by title.
+    pub(super) fn matching(&self, q: &Query) -> Vec<&Work> {
+        let wanted = Wanted::new(&self.terms(), q);
+        self.works.iter().map(|work| &**work).filter(|work| wanted.matches(work)).collect()
+    }
+    /// What the filter menu calls each value of a facet.
+    pub(super) fn labels(&self, facet: &str) -> HashMap<&str, &str> {
+        let values = self.facets().options.get(facet).into_iter().flatten();
+        values.map(|(value, label)| (value.as_str(), label.as_str())).collect()
+    }
     /// The identities matching a query, in the order it asks for.
     pub(super) fn select(&self, q: &Query) -> R<Vec<Arc<str>>> {
-        let wanted = Wanted::new(&self.terms.read().unwrap_or_else(std::sync::PoisonError::into_inner), q);
+        let wanted = Wanted::new(&self.terms(), q);
         let work = |at: &u32| &self.works[*at as usize];
         let found = match q.sort.as_str() {
             // Neither order has ties to break by title: no two works share a row number.
@@ -324,9 +344,7 @@ impl Index {
         Ok(order)
     }
     pub(super) fn facets(&self) -> &Facets {
-        self.facets.get_or_init(|| {
-            Facets::count(&self.terms.read().unwrap_or_else(std::sync::PoisonError::into_inner), &self.works)
-        })
+        self.facets.get_or_init(|| Facets::count(&self.terms(), &self.works))
     }
     /// Filter options with their labels in the order of the locale.
     pub(super) fn options(&self, locale: &str) -> R<Value> {

@@ -1,0 +1,277 @@
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '../../ui/Button';
+import { useNames } from '../../ui/display';
+import { useBoard } from './board';
+import { Section } from './parts';
+import { CRAFTS, type Compared, type Share, type Taste } from './statistics';
+
+type Row = { key: string; name: string; share: Share; open?: () => void; chosen?: boolean };
+
+/**
+ * How common something is among the favourites and in everything, as two dots on one line: the longer the line between
+ * them, the more it says about the person.
+ */
+function Shares({ rows, whole }: { rows: Row[]; whole: Share }) {
+  const { t } = useTranslation();
+  const { percent } = useBoard();
+  const part = (n: number, of: number) => (of ? n / of : 0);
+  const top = Math.max(
+    0.01,
+    ...rows.flatMap(({ share }) => [part(share.liked, whole.liked), part(share.all, whole.all)]),
+  );
+  return (
+    <ol className="stats-shares">
+      {rows.map(({ key, name, share, open, chosen }, at) => {
+        const liked = percent(share.liked, whole.liked),
+          all = percent(share.all, whole.all);
+        const body = (
+          <>
+            <span className="stats-label" title={name}>
+              {name}
+            </span>
+            <span
+              className="stats-span"
+              aria-hidden="true"
+              style={
+                {
+                  '--liked': part(share.liked, whole.liked) / top,
+                  '--all': part(share.all, whole.all) / top,
+                } as CSSProperties
+              }
+            >
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="visually-hidden">{t('statsShareRow', { liked, all })}</span>
+            <span className="stats-count" aria-hidden="true">
+              <strong>{whole.liked ? liked : '—'}</strong>
+              <small>{all}</small>
+            </span>
+          </>
+        );
+        return (
+          <li key={key} style={{ '--at': at } as CSSProperties}>
+            {open ? (
+              <button type="button" aria-pressed={chosen} onClick={open}>
+                {body}
+              </button>
+            ) : (
+              <div>{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+function Keys({ liked, all }: { liked: string; all: string }) {
+  return (
+    <ul className="stats-keys">
+      <li data-side="liked">{liked}</li>
+      <li data-side="rest">{all}</li>
+    </ul>
+  );
+}
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h3>{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+/** What the person's favourite works, characters and voices have in common, set against the rest of the collection. */
+export function Likes({ taste }: { taste: Taste }) {
+  const { t } = useTranslation();
+  const { pick, chosen, onPerson, number, percent, score } = useBoard();
+  const names = useNames();
+  const { likes, pending } = taste;
+  const filter = (facet: 'tag' | 'studio') => (row: Compared & { value: string }) => ({
+    key: row.value,
+    name: row.label,
+    share: row,
+    chosen: chosen(facet) === row.value,
+    open: () => pick({ facet, value: row.value, label: row.label }),
+  });
+  const people = CRAFTS.map(craft => ({
+    craft,
+    rows: (likes.people[craft] || []).map(person => {
+      const card = { id: person.id, name: person.label, original: person.original };
+      return { key: person.id, name: names.name(card), share: person, open: () => onPerson(card) };
+    }),
+  })).filter(({ rows }) => rows.length);
+  const { characters } = likes;
+  const nothing = !likes.works.liked && !characters.characters.liked && !likes.voices.length;
+  return (
+    <Section id="stats-likes" title={t('statsLikes')}>
+      <p className="stats-note">
+        {nothing
+          ? t('statsLikesNone')
+          : t('statsLikesOf', {
+              works: number(likes.works.liked),
+              characters: number(characters.characters.liked),
+              voices: number(likes.voices.length),
+            })}
+        {pending > 0 && t('statsTastePending', { count: pending })}
+      </p>
+      {!nothing && (
+        <>
+          <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
+          <div className="stats-likes">
+            <Block title={t('statsLikedTags')}>
+              {likes.tags.length ? (
+                <Shares rows={likes.tags.map(filter('tag'))} whole={likes.works} />
+              ) : (
+                <p className="hint">{t('statsNoPattern')}</p>
+              )}
+            </Block>
+            <Block title={t('statsLikedTraits')}>
+              {characters.traits.length ? (
+                <Shares
+                  rows={characters.traits.map(row => ({
+                    key: row.id,
+                    name: `${row.label} · ${t('statsTrait_' + row.group, { defaultValue: row.group })}`,
+                    share: row,
+                  }))}
+                  whole={characters.characters}
+                />
+              ) : (
+                <p className="hint">
+                  {t(
+                    !characters.marked ? 'statsMarkCharacters' : pending ? 'statsOnTheWay' : 'statsNoPattern',
+                  )}
+                </p>
+              )}
+            </Block>
+            <Block title={t('statsLikedMakers')}>
+              {likes.studios.length || people.length ? (
+                <>
+                  {likes.studios.length > 0 && (
+                    <>
+                      <h4>{t('statsBoard_studio')}</h4>
+                      <Shares rows={likes.studios.map(filter('studio'))} whole={likes.works} />
+                    </>
+                  )}
+                  {people.map(({ craft, rows }) => (
+                    <div key={craft}>
+                      <h4>{t('staff_' + craft)}</h4>
+                      <Shares rows={rows.slice(0, 3)} whole={likes.works} />
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <p className="hint">{t('statsNoPattern')}</p>
+              )}
+            </Block>
+          </div>
+          {likes.voices.length > 0 && (
+            <div className="stats-voices">
+              <h3>{t('statsLikedVoices')}</h3>
+              <ul>
+                {likes.voices.map(voice => (
+                  <li key={voice.id}>
+                    <button type="button" onClick={() => onPerson(voice)}>
+                      <strong>{names.name(voice)}</strong>
+                      <span>
+                        {t('statsVoiceIn', {
+                          works: number(voice.count),
+                          characters: number(voice.characters),
+                        })}
+                        {' · '}
+                        {t('statsVoiceDone', { pct: percent(voice.completed, voice.count) })}
+                        {voice.average ? ` · ★ ${score(voice.average)}` : ''}
+                      </span>
+                      {voice.traits.length > 0 && (
+                        <small>{t('statsVoiceTraits', { traits: voice.traits.join(t('statsComma')) })}</small>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** The erotic side of the collection. Where pictures are hidden, this waits to be asked for as well. */
+export function Kinks({ taste }: { taste: Taste }) {
+  const { t } = useTranslation();
+  const { safe, number, chosen, pick } = useBoard();
+  const [shown, setShown] = useState(false);
+  const { kinks, pending } = taste;
+  if (!kinks.tags.length && !kinks.groups.length) {
+    if (!pending) return null;
+    return (
+      <Section id="stats-kinks" title={t('statsKinks')}>
+        <p className="hint">{t('statsTastePending', { count: pending })}</p>
+      </Section>
+    );
+  }
+  if (safe && !shown)
+    return (
+      <Section id="stats-kinks" title={t('statsKinks')}>
+        <Button size="s" onClick={() => setShown(true)}>
+          {t('statsKinksShow')}
+        </Button>
+      </Section>
+    );
+  return (
+    <Section id="stats-kinks" title={t('statsKinks')}>
+      <p className="stats-note">
+        {t('statsKinksOf', { works: number(kinks.works.all), characters: number(kinks.characters) })}
+        {pending > 0 && t('statsTastePending', { count: pending })}
+      </p>
+      <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
+      <div className="stats-kinks">
+        <Block title={t('statsKinkTags')}>
+          {kinks.tags.length ? (
+            <Shares
+              rows={kinks.tags.map(({ value, ...row }) => ({
+                key: row.id,
+                name: row.label,
+                share: row,
+                chosen: !!value && chosen('tag') === value,
+                open: value ? () => pick({ facet: 'tag', value, label: row.label }) : undefined,
+              }))}
+              whole={kinks.works}
+            />
+          ) : (
+            <p className="hint">{t('statsNoRows')}</p>
+          )}
+        </Block>
+        <div>
+          <h3>{t('statsKinkTraits')}</h3>
+          <p className="hint">
+            {t(kinks.groups.length ? 'statsAdultsHint' : pending ? 'statsOnTheWay' : 'statsNoRows')}
+          </p>
+          <div className="stats-groups">
+            {kinks.groups.map(({ group, rows }) => (
+              <div key={group}>
+                <h4>{t('statsTrait_' + group, { defaultValue: group })}</h4>
+                <ol>
+                  {rows.slice(0, 6).map((row, at) => (
+                    <li key={row.id} style={{ '--at': at } as CSSProperties}>
+                      <span className="stats-label" title={row.label}>
+                        {row.label}
+                      </span>
+                      <span className="stats-meter" aria-hidden="true">
+                        <span style={{ '--share': row.all / rows[0].all } as CSSProperties} />
+                      </span>
+                      <span className="stats-count">{number(row.all)}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Section>
+  );
+}
