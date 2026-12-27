@@ -109,7 +109,9 @@ export async function connect(page: Page, core: DemoCore, language: string) {
   );
   await page.route(`${ORIGIN}/api/**`, async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/artwork') return painted(route);
+    // An uploaded picture is Core's own.
+    if (url.pathname === '/api/artwork' && !url.searchParams.get('url')?.startsWith('local://'))
+      return painted(route);
     try {
       await route.fulfill({
         response: await route.fetch({ url: core.session.url + url.pathname + url.search }),

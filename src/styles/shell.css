@@ -184,6 +184,22 @@
   font-size: 12px;
   font-weight: 400;
 }
+.side-folder > svg:first-child {
+  margin: 0 -3px 0 -4px;
+  transition: rotate 0.16s var(--ease);
+}
+.side-folder[aria-expanded="true"] > svg:first-child {
+  rotate: 90deg;
+}
+.side-folder[data-here] {
+  color: var(--text);
+  font-weight: 600;
+}
+.side-lists li > ul {
+  margin: 0;
+  padding: 0 0 4px 18px;
+  list-style: none;
+}
 .side-list > svg {
   flex: none;
   color: var(--muted);

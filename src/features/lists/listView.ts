@@ -96,3 +96,16 @@ export function progressOf(rows: Row[], total: number) {
   if (!total || rows.length < total || !rows.some(row => row.work)) return null;
   return { done: rows.filter(row => row.work?.status === 'completed').length, total };
 }
+
+/** How long ago, in the words of the language: “3 days ago”. */
+export function ago(seconds: number, locale: string) {
+  const passed = seconds - Date.now() / 1000;
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  for (const [unit, size] of [
+    ['day', 86400],
+    ['hour', 3600],
+    ['minute', 60],
+  ] as const)
+    if (Math.abs(passed) >= size) return format.format(Math.round(passed / size), unit);
+  return format.format(0, 'minute');
+}

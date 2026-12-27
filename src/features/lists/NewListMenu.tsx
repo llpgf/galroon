@@ -1,4 +1,4 @@
-import { ListOrdered, Plus, Sparkles } from 'lucide-react';
+import { FolderPlus, ListOrdered, Plus, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { prepareRules, useLists } from './ListsProvider';
@@ -6,7 +6,7 @@ import { prepareRules, useLists } from './ListsProvider';
 /** Starts a list: one you fill yourself, or one that follows rules. */
 export function NewListMenu({ small }: { /** Only the plus, for the sidebar. */ small?: boolean }) {
   const { t } = useTranslation(),
-    { open } = useLists();
+    { open, folders } = useLists();
   return (
     <Popover
       label={t('listNew')}
@@ -35,6 +35,18 @@ export function NewListMenu({ small }: { /** Only the plus, for the sidebar. */ 
               <small>{t(kind === 'smart' ? 'smartWhat' : 'listManualWhat')}</small>
             </MenuItem>
           ))}
+          {folders && (
+            <MenuItem
+              icon={<FolderPlus size={17} />}
+              onSelect={() => {
+                close();
+                open({ kind: 'folder' });
+              }}
+            >
+              <strong>{t('listFolder')}</strong>
+              <small>{t('listFolderWhat')}</small>
+            </MenuItem>
+          )}
         </div>
       )}
     </Popover>

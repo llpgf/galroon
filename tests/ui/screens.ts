@@ -40,6 +40,26 @@ const list = (name: string, then?: (page: Page) => Promise<void>) => async (page
   await page.waitForTimeout(1200);
   await then?.(page);
 };
+/** The lists with two of them in a folder, as Core would answer; the demo itself stays as it is. */
+const foldered = (then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
+  await page.route('**/api/list-shelf?*', async route => {
+    const { pathname, search } = new URL(route.request().url());
+    const answer = await (await route.fetch({ url: core.session.url + pathname + search })).json();
+    for (const own of answer.lists) {
+      if (own.name === '音樂神作' || own.name === '今年想玩的') own.folder_id = 'demo';
+      own.modified = own.name === '等特價' ? null : Date.now() / 1000 - own.name.length * 30_000;
+    }
+    answer.folders = [
+      { id: 'demo', name: '這個夏天' },
+      { id: 'empty', name: '寫評論用' },
+    ];
+    await route.fulfill({ json: answer });
+  });
+  await page.reload();
+  await visit('#/lists')(page);
+  await page.waitForTimeout(900);
+  await then?.(page);
+};
 type Own = { id: string; name: string; revision: number };
 /** A tag's own page. Two characters and a studio have it as well. */
 const tag = (then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
@@ -210,6 +230,15 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
       await page.locator('.list-tile-menu .btn-icon').nth(1).click();
     },
   ],
+  ['lists-folders', foldered(), true],
+  [
+    'lists-file',
+    foldered(async page => {
+      await page.locator('.list-tiles > li').nth(1).hover();
+      await page.locator('.list-tile-menu .btn-icon').nth(1).click();
+      await page.locator('.list-tile-menu .menu-item').nth(3).click();
+    }),
+  ],
   [
     'side-lists',
     list('音樂神作', async page => {
@@ -235,6 +264,30 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     list('夏天要玩的', async page => {
       await page.locator('.list-columns .col-year button').click();
       await page.locator('.list-body .list-toolbar .popover-anchor button').first().click();
+    }),
+  ],
+  [
+    'list-picking',
+    list('夏天要玩的', async page => {
+      await page.locator('.list-row').nth(1).click({ button: 'right' });
+      await page.locator('.list-row').nth(2).click();
+    }),
+  ],
+  [
+    'list-picking-covers',
+    list('夏天要玩的', async page => {
+      await page.locator('.list-body .list-toolbar [role="radio"]').last().click();
+      await page.locator('.list-entry').nth(1).click({ button: 'right' });
+      await page.locator('.list-entry').nth(2).click();
+      await page.locator('.list-picked .popover-anchor button').first().click();
+    }),
+  ],
+  ['list-menu', list('夏天要玩的', async page => page.locator('.list-actions .btn-icon').click())],
+  [
+    'list-cover',
+    list('夏天要玩的', async page => {
+      await page.locator('.list-actions .btn-icon').click();
+      await page.locator('.list-actions .menu-item').nth(1).click();
     }),
   ],
   [
@@ -369,6 +422,9 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
 ];
 /** Every route in the usual dark window; these also in the light theme, on a phone and in English. */
 const LIGHT = [
+    'lists-folders',
+    'list-picking',
+    'list-picking-covers',
     'home',
     'home-calendar',
     'library',
@@ -396,6 +452,10 @@ const LIGHT = [
     'organize-file',
   ],
   PHONE = [
+    'lists-folders',
+    'list-picking',
+    'list-picking-covers',
+    'list-cover',
     'home',
     'home-calendar',
     'library',
@@ -428,6 +488,10 @@ const LIGHT = [
     'organize-all',
   ],
   ENGLISH = [
+    'lists-folders',
+    'list-picking',
+    'list-picking-covers',
+    'list-cover',
     'library-select',
     'library-tags',
     'favourites',

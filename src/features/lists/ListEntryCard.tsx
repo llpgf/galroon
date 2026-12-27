@@ -13,6 +13,7 @@ import { Button } from '../../ui/Button';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { dragProps, type Drag } from './ListRows';
 import type { ListEntry } from './lists';
+import { PickMark, usePickable, type Picking } from './picking';
 
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
@@ -61,34 +62,41 @@ export function entryParts({
   };
 }
 
-/** A work on a hand-made list: its card, your note on it, and its place, moved by dragging or with the arrows. */
+/** A work on a list: its card, and on a hand-made one your note on it and its place, moved by dragging or the arrows. */
 export function ListEntryCard({
-  entry,
+  id,
+  title,
+  pick,
   parts,
   dragging,
   dropSide,
   drag,
   children,
 }: {
-  entry: ListEntry;
-  parts: ReturnType<typeof entryParts>;
-  dragging: boolean;
+  id: string;
+  title: string;
+  pick?: Picking;
+  /** Only a hand-made list keeps something with a work. */
+  parts?: ReturnType<typeof entryParts>;
+  dragging?: boolean;
   dropSide?: 'before' | 'after';
   drag?: Drag;
   children: ReactNode;
 }) {
+  const pickable = usePickable(pick);
   return (
     <li
       className="list-entry"
-      data-entry-id={entry.id}
+      data-entry-id={id}
       data-dragging={dragging || undefined}
       data-drop={dropSide}
       {...dragProps(drag)}
+      {...pickable}
     >
       {children}
-      {parts.remark}
-      {parts.grip}
-      {parts.menu}
+      {parts?.remark}
+      {pick?.active ? <PickMark title={title} pick={pick} /> : parts?.grip}
+      {parts?.menu}
     </li>
   );
 }

@@ -141,6 +141,9 @@ mod tests {
             "/api/works/{id}/merge",
             "/api/works/{id}/split",
             "/api/works/{id}/cover",
+            "/api/list-shelf/{id}",
+            "/api/list-folders/{id}",
+            "/api/list-covers",
             "/api/backups",
             "/api/backups/run",
             "/api/updates/apply",
@@ -164,7 +167,7 @@ mod tests {
         for action in ["create", "add", "move", "annotate", "update", "duplicate", "restore"] {
             assert!(body_allowed(BodyRule::ListEdit, &json!({"edit":{"action":action}})), "{action}");
         }
-        for action in ["delete", "remove", "unknown"] {
+        for action in ["delete", "remove", "remove_many", "transfer", "unknown"] {
             assert!(!body_allowed(BodyRule::ListEdit, &json!({"edit":{"action":action}})), "{action}");
         }
         assert!(!body_allowed(BodyRule::ListEdit, &json!({"action":"add"})));

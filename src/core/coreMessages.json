@@ -336,6 +336,9 @@
   "kinds_too_many": [
     "Apply at most 1000 changes at a time"
   ],
+  "list_cover_invalid": [
+    "Choose a work or an uploaded picture for this list"
+  ],
   "list_deleted": [
     "Restore this list before editing",
     "Restore the smart list before editing"
@@ -352,11 +355,15 @@
   ],
   "list_not_found": [
     "List not found",
-    "Smart list not found"
+    "Smart list not found",
+    "List folder not found"
   ],
   "list_text_invalid": [
     "Invalid list text",
     "Description is too long or contains unsupported control characters"
+  ],
+  "list_transfer_same": [
+    "Choose another list"
   ],
   "managed_folder_fixed": [
     "This collection uses one managed folder: {folder}. Select that folder. To relink it after an external move, use Change source location."

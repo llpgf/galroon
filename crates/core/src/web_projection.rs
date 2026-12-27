@@ -97,6 +97,7 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/vns/{id}/steam", WebAccess::Unchanged),
     ("/api/lists", WebAccess::Unchanged),
     ("/api/lists/{id}", WebAccess::Unchanged),
+    ("/api/list-shelf", WebAccess::Unchanged),
     ("/api/vns/{id}/related-tags", WebAccess::Unchanged),
     ("/api/works/{id}/related-tags", WebAccess::Unchanged),
     ("/api/entity-tags/{id}", WebAccess::Unchanged),

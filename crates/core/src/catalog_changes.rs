@@ -19,6 +19,8 @@ pub const TABLES: &[&str] = &[
     "list_entries",
     "list_entry_variants",
     "smart_lists",
+    "list_folders",
+    "list_details",
     "relation_overrides",
     "relation_corrections",
     "entity_overrides",
