@@ -350,6 +350,59 @@ test('keeps the row chosen when a slower site adds something above it', async ()
   await page.unroute('**/api/search/online?**');
 });
 
+for (const [layout, viewport] of Object.entries({
+  desktop: { width: 1280, height: 800 },
+  phone: { width: 390, height: 844 },
+}))
+  test(`scrolls only the list while online results arrive and with the arrow keys (${layout})`, async () => {
+    await page.setViewportSize(viewport);
+    await go('#/stats');
+    let release = () => {};
+    const held = new Promise<void>(resolve => (release = resolve));
+    await page.route('**/api/search/online?**', async route => {
+      const source = new URL(route.request().url()).searchParams.get('source')!;
+      const items = Array.from({ length: 12 }, (_, n) => ({
+        ...{ vndb_id: source === 'vndb' ? 'v90' + n : null, title: `Work ${n} on ${source}`, alttitle: null },
+        ...{ page: `https://${source}.example/${n}`, released: null, image: null, developers: null },
+        ...{ matched: null, owned: null },
+      }));
+      if (source !== 'vndb') await held;
+      await route.fulfill({
+        json: { source, groups: [{ kind: 'work', more: false, items }], limited: false, failed: null },
+      });
+    });
+    const palette = page.locator('dialog.palette'),
+      list = page.locator('.palette-list'),
+      online = page.getByRole('group', { name: 'Works online' }).getByRole('option');
+    /** Only the list scrolls: the dialog has nowhere to go, and what is above and below the list stays. */
+    const still = async () => {
+      expect(await palette.evaluate(e => [e.scrollTop, e.scrollHeight - e.clientHeight])).toEqual([0, 0]);
+      const edge = (await palette.boundingBox())!,
+        field = (await palette.locator('.palette-input').boundingBox())!,
+        // A phone has no footer about keys.
+        end = (await (layout === 'phone' ? list : palette.locator('footer')).boundingBox())!;
+      expect(Math.abs(field.y - edge.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(end.y + end.height - edge.y - edge.height)).toBeLessThanOrEqual(1);
+    };
+    await page.keyboard.press('Control+k');
+    await palette.getByRole('combobox').fill('夏');
+    // The offer to look online comes first until the collection has answered.
+    await expect(palette.getByRole('option').first()).toHaveText(/^(?!Search).*夏/);
+    await page.keyboard.press('Shift+Enter');
+    await expect(online).toHaveCount(12);
+    await still();
+    release();
+    await expect(online).toHaveCount(36);
+    await still();
+    expect(await list.evaluate(e => e.scrollTop)).toBeGreaterThan(0);
+    for (const key of [...Array(10).fill('ArrowDown'), ...Array(14).fill('ArrowUp')]) {
+      await page.keyboard.press(key);
+      await expect(palette.getByRole('option', { selected: true })).toBeInViewport({ ratio: 1 });
+      await still();
+    }
+    await page.unroute('**/api/search/online?**');
+  });
+
 test('links a work of the collection to its pages elsewhere', async () => {
   // Paired in the background, soon after Core has started.
   await expect
