@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { lazyPanel } from '../../app/lazyPanel';
@@ -31,6 +32,24 @@ const FavouriteSync = lazyPanel(() => import('./FavouriteSync').then(m => m.Favo
 const ShortcutsPanel = lazyPanel(() => import('./ShortcutsPanel').then(m => m.ShortcutsPanel));
 const TranslationPanel = lazyPanel(() => import('./TranslationPanel').then(m => m.TranslationPanel));
 
+/** Whoever opens Settings looks around in it, so its sections are fetched right away. */
+const PANELS = [
+  AccessPanel,
+  ArtworkCachePanel,
+  BackupPanel,
+  CorePanel,
+  DiagnosticsPanel,
+  MetadataDefaults,
+  MissingFiles,
+  SkippedFiles,
+  OfflineArtworkPanel,
+  VndbSync,
+  BangumiSync,
+  FavouriteSync,
+  ShortcutsPanel,
+  TranslationPanel,
+];
+
 /** What each role may change decides which sections and rows exist at all. */
 export function SettingsPage() {
   const { t } = useTranslation();
@@ -47,7 +66,10 @@ export function SettingsPage() {
     setError,
     updates,
   } = useCatalog();
-  const { route } = useNavigation();
+  const { route, openSettings } = useNavigation();
+  useEffect(() => {
+    for (const panel of PANELS) panel.preload();
+  }, []);
   const owner = identity?.can_manage_access === true;
   const sections: (SettingsSection | false | null | undefined)[] = [
     {
@@ -210,7 +232,7 @@ export function SettingsPage() {
     <>
       <PageBar title={t('settings')} detail={t('settings_' + active.id)} />
       <div className="page">
-        <SettingsLayout sections={available} section={route.section} />
+        <SettingsLayout sections={available} section={route.section} onOpen={openSettings} />
       </div>
     </>
   );

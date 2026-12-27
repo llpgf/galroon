@@ -137,6 +137,7 @@ describe('release notice UI', () => {
             { id: 'about', entries: [], content: <p>About this app</p> },
           ]}
           section="about"
+          onOpen={() => {}}
         />,
       ),
     ).toMatch(/href="#\/settings\/about" aria-current="page".*About this app/);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatRoute } from '../../app/route';
@@ -15,8 +15,22 @@ const link = (section?: string) => formatRoute({ view: 'settings', work: null, s
  * Sections at the side, one column of settings beside them. Each section has its own address. On a phone the
  * bare address is the list of sections and a section fills the page.
  */
-export function SettingsLayout({ sections, section }: { sections: SettingsSection[]; section?: string }) {
+export function SettingsLayout({
+  sections,
+  section,
+  onOpen,
+}: {
+  sections: SettingsSection[];
+  section?: string;
+  onOpen: (section: string) => void;
+}) {
   const { t } = useTranslation();
+  /** A section opens at its top. Followed as a mere link it would count as Back and return to where it was left. */
+  const follow = (e: MouseEvent, id: string) => {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onOpen(id);
+  };
   const chosen = sections.find(s => s.id === section);
   const active = (chosen || sections[0])?.id;
   const [query, setQuery] = useState(''),
@@ -77,7 +91,8 @@ export function SettingsLayout({ sections, section }: { sections: SettingsSectio
               <li key={entry.section + entry.row}>
                 <a
                   href={link(entry.section)}
-                  onClick={() => {
+                  onClick={e => {
+                    follow(e, entry.section);
                     setTarget(entry.row);
                     setQuery('');
                   }}
@@ -92,7 +107,12 @@ export function SettingsLayout({ sections, section }: { sections: SettingsSectio
         ) : (
           <nav aria-label={t('settingsCategories')}>
             {sections.map(s => (
-              <a key={s.id} href={link(s.id)} aria-current={s.id === active ? 'page' : undefined}>
+              <a
+                key={s.id}
+                href={link(s.id)}
+                aria-current={s.id === active ? 'page' : undefined}
+                onClick={e => follow(e, s.id)}
+              >
                 {t('settings_' + s.id)}
                 <ChevronRight size={16} aria-hidden="true" />
               </a>
