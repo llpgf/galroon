@@ -138,12 +138,38 @@ const ACCESS = {
     name,
     role,
     permission,
+    assistant: name === 'Claude',
     created: now() - 900 * HOUR,
     expires: role === 'web' ? now() - 400 * HOUR : null,
     last_used: now() - Number(hours) * HOUR,
     revoked: false,
   })),
   '/access/pairing-codes': [{ id: 'c1', name: '臥室的筆電', role: 'desktop', expires: now() + 240 }],
+  '/access/assistants': {
+    configured: true,
+    codes: [
+      { id: 'c2', name: 'Codex', expires: now() + 240, permission: 'suggest', scopes: ['suggest', 'plans'] },
+    ],
+    assistants: [
+      ['Claude', 'custom', ['suggest', 'plans', 'progress', 'tags', 'ratings'], 2],
+      ['書房的助手', 'read', [], 26],
+    ].map(([name, permission, scopes, hours], i) => ({
+      id: `a${i}`,
+      name,
+      permission,
+      scopes,
+      created: now() - 900 * HOUR,
+      last_used: now() - Number(hours) * HOUR,
+    })),
+  },
+  '/access/assistants/pairing': {
+    name: 'Claude',
+    code: 'AB12-CD34-EF56',
+    expires: now() + 290,
+    permission: 'suggest',
+    scopes: ['suggest', 'plans'],
+    pairing_string: `galroon-pair:v1?addr=192.168.1.20:14830&code=AB12CD34EF56&fp=${'k7qx2m'.repeat(9).slice(0, 52)}`,
+  },
   '/access/network': {
     status: 'configured',
     settings: { version: 1, enabled: true, address: '192.168.1.20', port: 14830, hostnames: ['nas.local'] },
@@ -414,6 +440,20 @@ export const SETTINGS_ROUTES: [string, Go, boolean?][] = [
     section('devices', async page => {
       await page.locator('.set-row .popover-anchor > button').nth(1).click();
       await page.locator('.menu-item').click();
+    }),
+  ],
+  ['settings-assistants', section('assistants'), true],
+  [
+    'settings-assistant-rights',
+    section('assistants', press('.set-row:nth-of-type(2) .set-control > .btn')),
+    true,
+  ],
+  [
+    'settings-assistant-code',
+    section('assistants', async page => {
+      await page.locator('.set-group > header .btn-s').first().click();
+      await page.getByRole('dialog').locator('input').first().fill('Claude');
+      await page.locator('button[form="assistant"]').click();
     }),
   ],
   ['settings-care', care(press('#setting-skipped .btn')), true],

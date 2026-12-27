@@ -6,14 +6,11 @@ import { Drawer } from '../../ui/Drawer';
 import { Notice } from '../../ui/Feedback';
 import { CopyButton, messageOf } from './parts';
 
-export type Permission = 'read' | 'suggest' | 'auto' | 'bypass';
-export const PERMISSIONS: Permission[] = ['read', 'suggest', 'auto', 'bypass'];
-type Role = 'desktop' | 'assistant' | 'web';
-const ROLES: Role[] = ['desktop', 'web', 'assistant'];
+type Role = 'desktop' | 'web';
+const ROLES: Role[] = ['desktop', 'web'];
 type Created = {
   id?: string;
-  role: 'desktop' | 'web';
-  permission?: Permission | null;
+  role: Role;
   code: string;
   expires: number;
   name: string;
@@ -30,14 +27,13 @@ export function PairDrawer({
 }: {
   /** Seconds, ticking, for the countdown. */
   now: number;
-  kind: (role: string, permission?: Permission | null, detailed?: boolean) => string;
+  kind: (role: string) => string;
   onCreated: () => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(''),
     [role, setRole] = useState<Role>('desktop'),
-    [permission, setPermission] = useState<Permission>('suggest'),
     [pair, setPair] = useState<Created | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
@@ -45,14 +41,7 @@ export function PairDrawer({
     setBusy(true);
     setError('');
     try {
-      setPair(
-        await api<Created>(
-          '/access/pairing',
-          role === 'assistant'
-            ? { name: name.trim(), role: 'desktop', permission }
-            : { name: name.trim(), role },
-        ),
-      );
+      setPair(await api<Created>('/access/pairing', { name: name.trim(), role }));
       await onCreated();
     } catch (e) {
       setError(messageOf(e));
@@ -64,7 +53,7 @@ export function PairDrawer({
   return (
     <Drawer
       title={t('pairDevice')}
-      subtitle={pair ? `${pair.name} · ${kind(pair.role, pair.permission, true)}` : undefined}
+      subtitle={pair ? `${pair.name} · ${kind(pair.role)}` : undefined}
       onClose={onClose}
       footer={
         pair ? (
@@ -143,24 +132,6 @@ export function PairDrawer({
               </label>
             ))}
           </fieldset>
-          {role === 'assistant' && (
-            <label>
-              {t('pairPermission')}
-              <select
-                value={permission}
-                disabled={busy}
-                aria-describedby="pair-permission-hint"
-                onChange={e => setPermission(e.target.value as Permission)}
-              >
-                {PERMISSIONS.map(p => (
-                  <option key={p} value={p}>
-                    {t(`permission_${p}`)}
-                  </option>
-                ))}
-              </select>
-              <small id="pair-permission-hint">{t('permissionHint')}</small>
-            </label>
-          )}
         </form>
       )}
       {error && <Notice tone="danger">{error}</Notice>}

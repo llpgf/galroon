@@ -49,7 +49,7 @@ impl std::ops::Deref for Db {
         &self.writer
     }
 }
-pub const SCHEMA_VERSION: i64 = 59;
+pub const SCHEMA_VERSION: i64 = 60;
 pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     if path.parent().is_some_and(|p| p.join("restore-incomplete").exists()) {
         return Err("This restore is incomplete. Restore the backup again to a new collection.".into());
@@ -396,7 +396,7 @@ mod pairing_migration_tests {
         let db = open(&path).unwrap();
         let ids = {
             let c = db.lock().unwrap();
-            assert_eq!(SCHEMA_VERSION, 59);
+            assert_eq!(SCHEMA_VERSION, 60);
             assert_eq!(
                 c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(),
                 SCHEMA_VERSION

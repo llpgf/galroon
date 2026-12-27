@@ -422,6 +422,8 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
 ];
 /** Every route in the usual dark window; these also in the light theme, on a phone and in English. */
 const LIGHT = [
+    'settings-assistants',
+    'settings-assistant-rights',
     'lists-folders',
     'list-picking',
     'list-picking-covers',
@@ -451,6 +453,9 @@ const LIGHT = [
     'organize-file',
   ],
   PHONE = [
+    'settings-assistants',
+    'settings-assistant-code',
+    'settings-assistant-rights',
     'lists-folders',
     'list-picking',
     'list-picking-covers',
@@ -486,6 +491,8 @@ const LIGHT = [
     'organize-all',
   ],
   ENGLISH = [
+    'settings-assistants',
+    'settings-assistant-rights',
     'lists-folders',
     'list-picking',
     'list-picking-covers',

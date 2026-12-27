@@ -114,7 +114,7 @@ The local `owner` authenticates through its private control-channel credential; 
 
 ## Browser permission boundary
 
-The middleware denies `web` methods other than GET/HEAD before mutation handlers, except logout. `web` reads retain path projection and denied-route restrictions. `web_owner` responses are unprojected, include real Core paths, and can access desktop routes such as `/api/issues`. Every non-GET/HEAD cookie-authenticated request, including logout and `web_owner` writes, requires `origin_allowed`; missing Origin is rejected with 403 because SameSite=Strict does not separate ports. Login/pair are bootstrap routes with their own Origin checks. Setup, password changes, pairing-code management, network settings, devices, Core diagnostics, artwork cache clearing and full backup exports remain owner-only. Hiding an editing button is not the authorization boundary.
+The middleware denies `web` methods other than GET/HEAD before mutation handlers, except logout. `web` reads retain path projection and denied-route restrictions. `web_owner` responses are unprojected, include real Core paths, and can access desktop routes such as `/api/issues`. Every non-GET/HEAD cookie-authenticated request, including logout and `web_owner` writes, requires `origin_allowed`; missing Origin is rejected with 403 because SameSite=Strict does not separate ports. Login/pair are bootstrap routes with their own Origin checks. AI assistants (`/api/access/assistants` and below) may be paired, changed and revoked by `owner` and, except from outside, `web_owner`. Setup, password changes, other pairing-code management, network settings, devices, Core diagnostics, artwork cache clearing and full backup exports remain owner-only. Hiding an editing button is not the authorization boundary.
 
 On Unix/NAS, `galroon-core owner change-password` reads the new password from stdin, like `setup`, and revokes sessions through the private owner control channel. Browser folder pickers, restore and desktop diagnostics remain desktop-only.
 
@@ -225,6 +225,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/access/pairing-codes` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/access/network` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/access/devices` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
+| `/api/access/assistants` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/changes` | 原樣 | 無實體路徑欄位 |
 | `/api/dashboard` | 原樣 | 無實體路徑欄位 |
 | `/api/roots` | 投影 | 只留 id、label、role、online、missing、unverified |

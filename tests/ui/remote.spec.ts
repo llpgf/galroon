@@ -17,7 +17,8 @@ test.beforeAll(async ({ browser }) => {
   // The address leads to this computer; everything else about it is as it would be out there.
   away = await chromium.launch({
     channel: 'chrome',
-    args: [`--host-resolver-rules=MAP ${HOST}:443 127.0.0.1:${outside.port}`],
+    // A proxy set on this computer would look for the address on the internet.
+    args: [`--host-resolver-rules=MAP ${HOST}:443 127.0.0.1:${outside.port}`, '--no-proxy-server'],
   });
   page = await phone();
 });
@@ -108,7 +109,7 @@ test('everything it shows out there works out there', async () => {
   await expect(page.getByText('你正從外面連線')).toBeVisible();
   await expect(page.locator('nav [data-view="quarantine"]')).toHaveCount(0);
   await visit('#/settings');
-  for (const hidden of ['備份', '翻譯', '帳號同步'])
+  for (const hidden of ['備份', '翻譯', '帳號同步', 'AI 助手'])
     await expect(page.getByRole('link', { name: hidden })).toHaveCount(0);
 });
 
@@ -124,6 +125,27 @@ test('a change made outside is there after coming back', async () => {
   await page.waitForTimeout(500);
   await page.reload();
   await expect(favourite).toHaveAttribute('aria-pressed', before === 'true' ? 'false' : 'true');
+});
+
+test('the password manages assistants, but only at home', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'zh-TW', reducedMotion: 'reduce' });
+  const home = await context.newPage();
+  await home.goto(outside.home);
+  await home.getByRole('radio', { name: '擁有者密碼' }).click();
+  await home.locator('input[type=password]').fill(PASSWORD);
+  await home.getByRole('button', { name: '登入' }).click();
+  await expect(home.locator('nav [data-view="library"]')).toBeVisible();
+  await home.goto(`${outside.home}/#/settings/assistants`);
+  await home.getByRole('button', { name: '配對 AI 助手' }).click();
+  await home.getByRole('dialog').getByLabel('名稱').fill('Claude');
+  await home.getByRole('button', { name: '建立配對碼' }).click();
+  await expect(home.locator('.pair-code > strong')).toHaveText(/^[A-Z0-9-]{14}$/);
+  await home.getByRole('button', { name: '完成' }).click();
+  await home.locator('.set-row', { hasText: '等待配對' }).getByRole('button', { name: '取消配對碼' }).click();
+  await expect(home.locator('.set-row', { hasText: '等待配對' })).toHaveCount(0);
+  await context.close();
+  await visit('#/settings/assistants');
+  await expect(page.getByRole('button', { name: '配對 AI 助手' })).toHaveCount(0);
 });
 
 test('another phone can sign the lost one out', async () => {
