@@ -121,11 +121,15 @@ pub fn spki_fingerprint(cert_der: &[u8]) -> [u8; 32] {
     Sha256::digest(parsed.subject_public_key_info().as_ref()).into()
 }
 pub fn format_spki_fingerprint(fingerprint: &[u8; 32]) -> String {
+    base32(fingerprint)
+}
+/// RFC 4648 base32 without padding.
+pub(crate) fn base32(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let mut out = String::with_capacity(52);
+    let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
     let mut bits = 0;
     let mut buffer = 0u32;
-    for byte in fingerprint {
+    for byte in bytes {
         buffer = (buffer << 8) | u32::from(*byte);
         bits += 8;
         while bits >= 5 {

@@ -43,6 +43,10 @@ export type Catalog = {
   context: CollectionContext | null;
   identity: AccessIdentity | null;
   canWrite: boolean;
+  /** May also move, copy and isolate files, choose folders, and change backups, accounts and updates. */
+  canFile: boolean;
+  /** Signed in from outside the home (docs/features/REMOTE.md). */
+  outside: boolean;
   roots: Root[];
   jobPage: JobPage;
   plans: Plan[];
@@ -143,7 +147,10 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     if (isDesktop && connection.phase === 'connected') void enter().catch(reportError);
   }, [connection, enter, reportError]);
 
-  const canWrite = identity?.can_write === true;
+  const canWrite = identity?.can_write === true,
+    outside = context?.core.transport === 'remote',
+    // An older Core does not say; there everyone who may edit may also move files.
+    canFile = canWrite && context?.capabilities.file_operations !== false;
   useEffect(() => {
     if (ready && canWrite) void api('/matching/start', {}).catch(reportError);
   }, [ready, canWrite, reportError]);
@@ -194,6 +201,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     context,
     identity,
     canWrite,
+    canFile,
+    outside,
     roots,
     jobPage,
     plans,

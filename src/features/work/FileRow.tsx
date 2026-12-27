@@ -22,8 +22,9 @@ export type FileActions = {
   /** Point a source at the folder this computer knows it by. */
   onMap: (resource: Resource) => void;
   onReferences: (resource: Resource) => void;
-  onAcquire: (resource: Resource) => void;
-  onOrganize: (resource: Resource) => void;
+  /** Left out where files stay as they are, as they do from outside the home. */
+  onAcquire?: (resource: Resource) => void;
+  onOrganize?: (resource: Resource) => void;
 };
 
 /** One folder or archive: what it is, where it ends, its size, and one press to get to it. */
@@ -120,19 +121,23 @@ export function FileRow({
                 )}
                 {!readOnly && (
                   <>
-                    <MenuItem
-                      icon={<Download size={16} />}
-                      disabled={!available}
-                      onSelect={item(() => onAcquire(resource))}
-                    >
-                      {t('acquire')}
-                    </MenuItem>
+                    {onAcquire && (
+                      <MenuItem
+                        icon={<Download size={16} />}
+                        disabled={!available}
+                        onSelect={item(() => onAcquire(resource))}
+                      >
+                        {t('acquire')}
+                      </MenuItem>
+                    )}
                     <MenuItem icon={<Tags size={16} />} onSelect={item(() => onReferences(resource))}>
                       {t('fileReferences')}
                     </MenuItem>
-                    <MenuItem icon={<FolderInput size={16} />} onSelect={item(() => onOrganize(resource))}>
-                      {t('fileMove')}
-                    </MenuItem>
+                    {onOrganize && (
+                      <MenuItem icon={<FolderInput size={16} />} onSelect={item(() => onOrganize(resource))}>
+                        {t('fileMove')}
+                      </MenuItem>
+                    )}
                   </>
                 )}
                 {!isLocalDesktop() && (

@@ -9,7 +9,7 @@ import { useQuickEdit } from '../work/useQuickEdit';
 import { LibraryBrowser } from './LibraryBrowser';
 
 export function LibraryPage({ active }: { active: boolean }) {
-  const { canWrite, context, generation } = useCatalog(),
+  const { canFile, canWrite, context, generation } = useCatalog(),
     { open } = useDialogs(),
     { go, library, setLibrary, openList, openWork } = useNavigation(),
     { safe, titleMode, setTitleMode } = usePreferences();
@@ -31,7 +31,7 @@ export function LibraryPage({ active }: { active: boolean }) {
       canTag={canWrite && !!context?.capabilities.tag_batches}
       canMatchAll={!!context?.capabilities.tag_match_all}
       onAdd={() => open({ kind: 'match' })}
-      onSource={() => open({ kind: 'addSource' })}
+      onSource={canFile ? () => open({ kind: 'addSource' }) : undefined}
       onManageTags={() => go('tags')}
       onListed={id => {
         toast(t('listCreated'));

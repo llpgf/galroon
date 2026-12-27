@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Page, Route } from '@playwright/test';
 import { coverSvg, portraitSvg } from './demo/art.ts';
 import { calendarTitles, charactersOf, VOICE_WITH_PHOTO, works } from './demo/catalog.ts';
 import { DemoCore } from './demo/core.ts';
@@ -125,20 +125,7 @@ export async function connect(page: Page, core: DemoCore, language: string) {
   );
   await page.route(`${ORIGIN}/api/**`, async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/api/artwork') {
-      const wanted = url.searchParams.get('url') || '';
-      // The photograph of a voice is one of the painted portraits.
-      const [, kind, id] = wanted.startsWith('https://lain.bgm.tv/')
-        ? ['', 'ch', '23']
-        : /t\.vndb\.org\/(cv|ch)\/\d+\/(\d+)\.jpg/.exec(wanted) || [];
-      const file = join(
-        ART,
-        Number(id) >= 800000 && Number(id) < 900000 ? `calendar${Number(id) % 100}.jpg` : `${kind}${id}.jpg`,
-      );
-      return existsSync(file)
-        ? route.fulfill({ contentType: 'image/jpeg', body: readFileSync(file) })
-        : route.fulfill({ status: 404, body: '{}' });
-    }
+    if (url.pathname === '/api/artwork') return painted(route);
     try {
       await route.fulfill({
         response: await route.fetch({ url: core.session.url + url.pathname + url.search }),
@@ -147,4 +134,19 @@ export async function connect(page: Page, core: DemoCore, language: string) {
       await route.abort('connectionrefused').catch(() => {});
     }
   });
+}
+/** Answers a request for a picture with the painted one. */
+export function painted(route: Route) {
+  const wanted = new URL(route.request().url()).searchParams.get('url') || '';
+  // The photograph of a voice is one of the painted portraits.
+  const [, kind, id] = wanted.startsWith('https://lain.bgm.tv/')
+    ? ['', 'ch', '23']
+    : /t\.vndb\.org\/(cv|ch)\/\d+\/(\d+)\.jpg/.exec(wanted) || [];
+  const file = join(
+    ART,
+    Number(id) >= 800000 && Number(id) < 900000 ? `calendar${Number(id) % 100}.jpg` : `${kind}${id}.jpg`,
+  );
+  return existsSync(file)
+    ? route.fulfill({ contentType: 'image/jpeg', body: readFileSync(file) })
+    : route.fulfill({ status: 404, body: '{}' });
 }
