@@ -18,6 +18,7 @@ import {
   useWorksByKey,
   type ListSummary,
 } from './lists';
+import { ListsReload } from './listsReload';
 
 export type ListMember = { work_key: string; title: string };
 /** `left` works stayed behind, because something is written on them that the other list would not show. */
@@ -51,6 +52,7 @@ export function AddToList({
   const { t, i18n } = useTranslation(),
     toast = useToast();
   const post = useReceipts();
+  const reload = useContext(ListsReload);
   const [lists, setLists] = useState<ListSummary[] | null>(null),
     [query, setQuery] = useState(''),
     [target, setTarget] = useState(''),
@@ -115,6 +117,8 @@ export function AddToList({
         ? await transfer.send(list!.id)
         : { ...(await change(list!.id, list!.revision, { action: 'add', members })), left: 0 };
       rememberList(list!.id);
+      // The sidebar would only find out at its next look at the collection.
+      reload();
       toast(
         added
           ? t(transfer && !transfer.keep ? 'listMovedToList' : 'listAddedTo', {
