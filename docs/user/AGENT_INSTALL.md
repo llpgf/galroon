@@ -199,12 +199,12 @@ large folder. What it could not match waits under **Organize → To match**.
 
 ## 5. Let an assistant help (optional)
 
-`galroon-mcp` is an MCP server that lets you read the collection and suggest matches. It comes with the Windows
+`galroon-mcp` is an MCP server that lets you read the collection, suggest matches and do what else the person allows. It comes with the Windows
 installation. Elsewhere, build it with `cargo build --release -p galroon-mcp`. Galroon has to be running.
 
-1. The person opens **Settings → Devices & access → Pair a device**, chooses **AI assistant** and leaves the permission on
-   **Suggest**. Do not ask for more. They can change it later.
-2. The code works once, for five minutes. They run this in their own terminal, with their code:
+1. The person opens **Settings → AI assistants (MCP) → Pair an assistant** and leaves **Start from** on **Suggest**. Do not
+   ask for more. They can tick more later.
+2. The code works once, for five minutes. The page shows the command, and they run it in their own terminal:
 
    ```powershell
    & "$env:LOCALAPPDATA\Galroon\galroon-mcp.exe" pair ABCD-1234-EF56

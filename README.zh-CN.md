@@ -81,7 +81,7 @@ Galroon 认出每个文件夹是哪部作品，把本体、特典、原声带、
 | | |
 | --- | --- |
 | ![设备与访问](docs/images/zh-TW/devices.jpg) | ![备份与还原](docs/images/zh-TW/backup.jpg) |
-| **设备**：核心（Core）放在 Windows 电脑或 NAS，用配对码连上其他电脑、浏览器或 AI 助手 | **备份**：定时备份作品数据、列表、评分和图片。还原前先给你看内容 |
+| **设备**：核心（Core）放在 Windows 电脑或 NAS，用配对码连上其他电脑或浏览器 | **备份**：定时备份作品数据、列表、评分和图片。还原前先给你看内容 |
 
 出门在外，也能用手机或电脑的浏览器打开 NAS 上的收藏。这个功能默认关闭，见[在外面使用](#在外面使用)。
 
@@ -170,7 +170,7 @@ Core 放在 NAS 时，可以开一个给浏览器用的外网入口，只限自�
 
 ### 让 AI 助手帮忙匹配
 
-Galroon 附有 MCP 服务器，Claude、Codex 等助手可以查询收藏，并为认不出来的文件夹提出建议。默认权限是 **建議**，每一项都由你确认。设置方式见 [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional)。
+Galroon 附有 MCP 服务器，Claude、Codex 等助手可以查询收藏，并为认不出来的文件夹提出建议。在 **設定 → AI 助手（MCP）** 配对，并逐项勾选它能做什么。默认权限是 **建議**，每一项都由你确认。设置方式见 [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional)。
 
 ### 快捷键
 

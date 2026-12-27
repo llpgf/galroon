@@ -81,7 +81,7 @@ Right-click a cover, hold a finger on it or press `X` to choose several works, t
 | | |
 | --- | --- |
 | ![Devices and access](docs/images/en/devices.jpg) | ![Backup and restore](docs/images/en/backup.jpg) |
-| **Devices**: the Core that holds the collection runs on a Windows PC or a NAS. Pair other computers, browsers and AI assistants with a code | **Backups**: details, lists, ratings and artwork, on a schedule. You see what is inside before restoring |
+| **Devices**: the Core that holds the collection runs on a Windows PC or a NAS. Pair other computers and browsers with a code | **Backups**: details, lists, ratings and artwork, on a schedule. You see what is inside before restoring |
 
 Away from home, open the collection on your NAS in the browser of a phone or computer. This is off until you turn it on: see [Away from home](#away-from-home).
 
@@ -170,7 +170,7 @@ With the Core on a NAS, you can open an entrance for browsers outside, for your 
 
 ### An AI assistant that helps matching
 
-Galroon comes with an MCP server, so Claude, Codex and others can look through your collection and suggest what an unrecognised folder is. The permission starts at **Suggest**: you confirm each one. Set it up as in [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional).
+Galroon comes with an MCP server, so Claude, Codex and others can look through your collection and suggest what an unrecognised folder is. Pair it under **Settings → AI assistants (MCP)** and tick what it may do. It starts at **Suggest**: you confirm each one. Set it up as in [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional).
 
 ### Shortcuts
 

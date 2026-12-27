@@ -81,7 +81,7 @@ Galroon はフォルダーごとにどの作品かを見分け、本編、特典
 | | |
 | --- | --- |
 | ![機器とアクセス](docs/images/en/devices.jpg) | ![バックアップと復元](docs/images/en/backup.jpg) |
-| **機器**：コレクションを持つ Core は Windows PC か NAS で動きます。ほかの PC、ブラウザー、AI アシスタントはコードでつなぎます | **バックアップ**：作品情報、リスト、評価、画像を定期的に保存。復元前に中身を確認できます |
+| **機器**：コレクションを持つ Core は Windows PC か NAS で動きます。ほかの PC やブラウザーはコードでつなぎます | **バックアップ**：作品情報、リスト、評価、画像を定期的に保存。復元前に中身を確認できます |
 
 外出先でも、スマートフォンや PC のブラウザーから NAS のコレクションを開けます。初期状態ではオフです。[外出先で使う](#外出先で使う)をご覧ください。
 
@@ -170,7 +170,7 @@ Core を NAS に置いている場合は、外出先のブラウザー用の入�
 
 ### AI アシスタントに照合を手伝ってもらう
 
-Galroon には MCP サーバーが付属しています。Claude や Codex などがコレクションを調べ、見分けられなかったフォルダーの候補を提案できます。最初の権限は **Suggest** で、決めるのは必ずあなたです。設定は [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional)（英語）をご覧ください。
+Galroon には MCP サーバーが付属しています。Claude や Codex などがコレクションを調べ、見分けられなかったフォルダーの候補を提案できます。**Settings → AI assistants (MCP)** でつなぎ、できることを 1 つずつ選べます。最初の権限は **Suggest** で、決めるのは必ずあなたです。設定は [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional)（英語）をご覧ください。
 
 ### ショートカット
 
