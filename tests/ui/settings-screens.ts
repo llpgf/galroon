@@ -340,7 +340,7 @@ const SKIPPED = {
   total: 5,
   reasons: { backup: 1, excluded: 1, link: 1, system: 1, unknown: 1 },
 };
-const PREFERRED = {
+export const PREFERRED = {
   works: 214,
   fields: { title: 214, description: 180 },
   samples: works.slice(0, 5).map((work, i) => ({

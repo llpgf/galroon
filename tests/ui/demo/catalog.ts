@@ -17,6 +17,9 @@ export type DemoCharacter = {
 export type DemoWork = {
   id: string;
   title: string;
+  /** Where these are not the title itself and a painted cover. */
+  original?: string;
+  cover?: string;
   latin: string;
   studio: string;
   released: string;

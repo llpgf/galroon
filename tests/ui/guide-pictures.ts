@@ -1,48 +1,140 @@
-// Takes the pictures and GIFs of the README and the guides from the demo collection, in both interface languages.
+// Takes the pictures and GIFs of the README and the guides in both interface languages, from a demo collection of
+// well-known works (demo/known.ts). What VNDB, Bangumi and Steam know about them is asked for on the first run.
 //   node tests/ui/guide-pictures.ts [zh-TW|en] [names…]
 // Needs `npx vite build`, the ui_core example (or GALROON_UI_CORE) and, for the GIFs, ffmpeg.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { preview } from 'vite';
-import { works } from './demo/catalog.ts';
 import { DemoCore } from './demo/core.ts';
-import { DemoVndb } from './demo/vndb.ts';
-import { CHINESE, ENGLISH } from './guide-words.ts';
+import type { Providers } from './demo/providers.ts';
+import { castKnown, providers, setKnownStage, type Language } from './guide-stage.ts';
+import { ENGLISH } from './guide-words.ts';
 import { drawPointer, Recorder } from './recorder.ts';
-import { SCREENS } from './screens.ts';
-import { connect, ORIGIN, ROOT, setStage } from './stage.ts';
+import type { Screen } from './screens.ts';
+import { connect, ORIGIN, ROOT } from './stage.ts';
 
-type Language = 'zh-TW' | 'en';
 const [chosen, ...only] = process.argv.slice(2);
 const LANGUAGES = (['zh-TW', 'en'] as const).filter(l => !chosen || l === chosen);
 const OUT = resolve(import.meta.dirname, '../../docs/images');
 
-/** The file, the screen of screens.ts it shows, and whether it is about the lower part of the page. */
-const STILLS: [string, string, number?][] = [
+// The screens name works of the collection as soon as they are read, so the real ones have to be there first.
+const first = await providers('zh-TW');
+const names = await castKnown(first, 'zh-TW');
+await first.stop();
+const { SCREENS, inboxItem, organize, work } = await import('./screens.ts');
+const { PREFERRED } = await import('./settings-screens.ts');
+// With Bangumi first, works get their Chinese titles.
+const renamed = names.filter(({ japanese, chinese }) => chinese && chinese !== japanese);
+Object.assign(PREFERRED, {
+  works: renamed.length,
+  fields: { title: renamed.length },
+  samples: renamed.slice(0, 5).map(({ japanese, chinese }, i) => ({
+    id: `w${i}`,
+    title: japanese,
+    field: 'title',
+    before: japanese,
+    after: chinese,
+  })),
+});
+
+/** Words the demo writes itself, as they are replaced on the page. Longer ones come first. */
+const words = (language: Language): [string, string][] => {
+  const latin = names.map(({ japanese, latin }): [string, string] => [japanese, latin]);
+  const all = [...(language === 'en' ? [...latin.filter(([a, b]) => a !== b), ...ENGLISH] : [])];
+  return [...all, ['夏空のパレット', 'Summer Pockets'] as [string, string]].sort(
+    (a, b) => b[0].length - a[0].length,
+  );
+};
+
+const VOICE = /Fairouz|ファイルーズ/;
+/** The file, and the screen of screens.ts it shows or how to get there. */
+const STILLS: [string, string | Screen['go']][] = [
   ['home', 'home'],
-  ['calendar', 'home-calendar'],
+  [
+    'calendar',
+    async (page, core) => {
+      await SCREENS.find(s => s.name === 'home-calendar-dark')!.go(page, core);
+      const own = page.locator('.release-calendar button[data-owned]').first();
+      if (await own.count()) await own.click();
+    },
+  ],
   ['library', 'library-filter'],
-  ['work', 'work'],
-  ['voice', 'work-voice-many'],
-  ['match', 'organize'],
+  ['work', work('Summer Pockets')],
+  [
+    'voice',
+    work('Summer Pockets', async page => {
+      await page.locator('.cast-voice button', { hasText: VOICE }).first().click();
+      await page.waitForTimeout(2500);
+    }),
+  ],
+  ['match', organize('unmatched', inboxItem('9-nine-'))],
   ['file', 'organize-file'],
   ['smart-list', 'list-rules'],
   ['favourites', 'favourites'],
-  ['stats', 'stats'],
+  ['list', 'list'],
+  ['tag', 'tag'],
+  [
+    'online',
+    async page => {
+      await page.keyboard.press('Control+k');
+      await page.keyboard.type('ダンガンロンパ');
+      await page.waitForTimeout(600);
+      await page.keyboard.press('Shift+Enter');
+      await page.locator('.palette-source').first().waitFor();
+      await page.waitForTimeout(5000);
+      // The answers push the words that were typed out of the window.
+      await page.locator('.palette').evaluate(palette => palette.scrollTo(0, 0));
+    },
+  ],
+  ['care', 'settings-care'],
+  [
+    'sources',
+    async (page, core) => {
+      await SCREENS.find(s => s.name === 'settings-care-sources-dark')!.go(page, core);
+      // The covers above and below arrive late and push the choices away.
+      await page.waitForTimeout(3000);
+      await page.locator('.care-changes').evaluate(changes => changes.scrollIntoView({ block: 'end' }));
+    },
+  ],
+  [
+    'stats',
+    async page => {
+      await page.evaluate(() => {
+        location.hash = '#/stats';
+      });
+      // The names of people and the scores from VNDB arrive in the background.
+      await page.locator('.stats-gem').first().waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(8000);
+    },
+  ],
   ['sync', 'settings-sync'],
   ['backup', 'settings-backup'],
   ['devices', 'settings-devices'],
 ];
 
 /** People have their games on a NAS, not in a temporary folder: paths are shown, and understood, as that. */
-async function dress(page: Page, core: DemoCore, language: Language, home: string, shown: string) {
+async function dress(
+  page: Page,
+  core: DemoCore,
+  sites: Providers,
+  language: Language,
+  home: string,
+  shown: string,
+) {
   const real = [`/private${home}`, home].filter((path, i, all) => all.indexOf(path) === i);
-  const words = language === 'en' ? ENGLISH : CHINESE;
+  const own = language === 'en' ? ENGLISH : [];
   await page.route(`${ORIGIN}/api/**`, async route => {
     const request = route.request(),
       { pathname, search } = new URL(request.url());
-    if (pathname === '/api/artwork') return route.fallback();
+    if (pathname === '/api/artwork') {
+      const url = new URL(request.url()).searchParams.get('url') || '';
+      if (url.startsWith('local://')) return route.fallback();
+      return sites.picture(url).then(
+        body => route.fulfill({ contentType: 'image/jpeg', body }),
+        () => route.fulfill({ status: 404, body: '{}' }),
+      );
+    }
     const back = (text: string) =>
       text.replaceAll(shown, home).replaceAll(encodeURIComponent(shown), encodeURIComponent(home));
     try {
@@ -54,14 +146,21 @@ async function dress(page: Page, core: DemoCore, language: Language, home: strin
       });
       let body = await response.text();
       for (const path of real) body = body.replaceAll(path, shown);
-      for (const [from, to] of words) body = body.replaceAll(from, to);
+      for (const [from, to] of own) body = body.replaceAll(from, to);
       await route.fulfill({ response, body });
     } catch {
       await route.abort('connectionrefused').catch(() => {});
     }
   });
 }
-async function open(browser: Browser, core: DemoCore, language: Language, home: string, film: boolean) {
+async function open(
+  browser: Browser,
+  core: DemoCore,
+  sites: Providers,
+  language: Language,
+  home: string,
+  film: boolean,
+) {
   const context = await browser.newContext({
     viewport: film ? { width: 1200, height: 720 } : { width: 1280, height: 800 },
     deviceScaleFactor: film ? 1 : 1.5,
@@ -73,7 +172,7 @@ async function open(browser: Browser, core: DemoCore, language: Language, home: 
   // The app runs on Windows, and names its keys accordingly.
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Win32' }));
   await connect(page, core, language);
-  await dress(page, core, language, home, '/volume1');
+  await dress(page, core, sites, language, home, '/volume1');
   if (film) await drawPointer(page);
   return page;
 }
@@ -94,24 +193,18 @@ const quiet = async (core: DemoCore) => {
 type Film = (r: Recorder, core: DemoCore, language: Language) => Promise<void>;
 const FILMS: Record<string, Film> = {
   // From anywhere to the page of a work, by the name it has in another language.
-  async search(r, core, language) {
+  async search(r, _core, language) {
     const { page } = r;
     await ready(page);
-    const words = language === 'en' ? 'Garasu no' : '玻璃之城';
-    if (language === 'en') {
-      // A work matched to VNDB has its romanized title, too. The demo collection leaves it out.
-      const sonata = works[1];
-      const listed = await core.api<{ id: string; vndb_id: string; revision: number }[]>('/works');
-      const { id, revision } = listed.find(work => work.vndb_id === sonata.id)!;
-      await core.api(`/works/${id}`, { revision, title: sonata.latin });
-    }
+    const words = language === 'en' ? 'Witch on the' : '魔法使之夜';
     await page.keyboard.press('Control+k');
     // Names in other languages are read in the background.
     for (let i = 0; i < 40; i++) {
       await page.locator('.palette-input input').fill('');
       await page.locator('.palette-input input').fill(words);
       await page.waitForTimeout(1200);
-      if (/硝子の街|Garasu/.test((await page.getByRole('option').first().textContent()) || '')) break;
+      if (/魔法使いの夜|Mahoutsukai/.test((await page.getByRole('option').first().textContent()) || ''))
+        break;
     }
     await ready(page);
     r.roll();
@@ -132,24 +225,22 @@ const FILMS: Record<string, Film> = {
     await page.locator('.inbox-list button').first().waitFor();
     r.roll();
     await r.rest(500);
-    await r.click(page.locator('.inbox-list button', { hasText: '硝子の街' }), 200);
+    await r.click(page.locator('.inbox-list button', { hasText: '9-nine-' }), 200);
     await r.cut(() => page.locator('.finder-best h3').waitFor());
-    await r.rest(500);
-    const field = page.locator('.finder-search input');
-    await r.click(field, 150);
-    await field.press('ControlOrMeta+a');
-    await r.type('硝子の街のソナタ', 90);
-    await page.keyboard.press('Enter');
-    await r.cut(() => page.locator('.finder-best .btn-primary').waitFor({ timeout: 30_000 }));
-    await r.rest(700);
-    await r.click(page.locator('.finder-best .btn-primary'), 1300);
+    await r.rest(1200);
+    await r.scroll(200, 500);
+    await r.rest(400);
+    await r.click(page.locator('.finder li', { hasText: 'ゆきいろ' }).locator('button').last(), 1300);
     await r.click(page.locator('#stage-to_file'), 200);
     await r.cut(() => page.locator('.file-group').first().waitFor());
     await r.rest(500);
     const all = page.locator('.file-all input');
     await r.click(all, 400);
     // Files are read through before they move, so a small work keeps this short.
-    const small = page.locator('.file-group', { hasText: 'あの夏、君がいた教室' });
+    const small = page.locator('.file-group', { hasText: 'ATRI' });
+    // The dock covers the lower end of the page.
+    await small.evaluate(group => group.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+    await r.rest(700);
     await r.click(small.locator('input[type=checkbox]').first(), 500);
     const into = page.locator('.file-destination input');
     if (await into.count()) {
@@ -172,18 +263,57 @@ const FILMS: Record<string, Film> = {
     r.roll();
     await r.rest(500);
     await r.click(page.locator('.filter-toggle'), 700);
-    await r.click(page.locator('.facet').first().locator('button:not(header button)').nth(1), 1200);
+    await r.click(page.locator('.facet').first().locator('button:not(header button)').nth(0), 1200);
     await r.click(page.locator('.filter-toggle'), 900);
-    await r.click(page.locator('.work-grid .work-card .work-card-open').nth(1), 500);
+    const card = page.locator('.work-grid .work-card', { hasText: 'Summer Pockets' });
+    await r.click(card.locator('.work-card-open'), 500);
     await r.cut(() => page.locator('.cast-character').first().waitFor());
     await r.rest(900);
     await r.scroll(260, 700);
     await r.rest(500);
-    await r.click(page.locator('.cast-voice button', { hasText: 'Kanzaki' }).first(), 400);
+    await r.click(page.locator('.cast-voice button', { hasText: VOICE }).first(), 400);
     await r.cut(() => page.waitForLoadState('networkidle'));
     await r.rest(1300);
     await r.scroll(300, 700);
     await r.rest(1200);
+  },
+  // Several covers get a tag in one go, and the tag has a page of its own.
+  async tags(r, _core, language) {
+    const { page } = r;
+    const words = language === 'en' ? 'Winter nights' : '冬夜讀物';
+    await ready(page, '#/library');
+    const covers = page.locator('.work-grid .work-card-open');
+    r.roll();
+    await r.rest(600);
+    await r.point(covers.nth(1));
+    await covers.nth(1).click({ button: 'right' });
+    await r.rest(700);
+    for (const n of [2, 3]) await r.click(covers.nth(n), 350);
+    await r.rest(400);
+    await r.click(page.locator('.selection-bar .btn').first(), 300);
+    await r.cut(() => page.locator('.pick-row').first().waitFor());
+    await r.rest(500);
+    await r.click(page.locator('dialog.sheet[open] input').first(), 150);
+    await r.type(words, language === 'en' ? 70 : 200);
+    await r.rest(400);
+    await page.keyboard.press('Enter');
+    await r.rest(800);
+    await r.click(page.locator('dialog.sheet[open] .btn-primary'), 200);
+    await r.cut(() => page.locator('.toast').waitFor());
+    await r.rest(1500);
+    await page.keyboard.press('Escape');
+    await r.rest(500);
+    await r.click(page.locator('.nav-item[data-view="tags"]'), 300);
+    const own = page
+      .locator('main')
+      .getByRole('link', { name: words })
+      .or(page.locator('main').getByRole('button', { name: words }))
+      .first();
+    await r.cut(() => own.waitFor());
+    await r.rest(900);
+    await r.click(own, 300);
+    await r.cut(() => page.waitForLoadState('networkidle'));
+    await r.rest(1800);
   },
 };
 
@@ -193,15 +323,10 @@ async function start(browser: Browser, language: Language, file: string) {
     home = join(ROOT, `guide-${language}`, 'NAS');
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state, { recursive: true });
-  const vndb = await new DemoVndb().start();
-  const core = await DemoCore.start(state, {
-    GALROON_VNDB_API: vndb.url,
-    GALROON_BANGUMI_API: vndb.others,
-    GALROON_DLSITE_API: 'http://127.0.0.1:9',
-    GALROON_STEAM_API: vndb.others,
-  });
+  const sites = await providers(language);
+  const core = await DemoCore.start(state, sites.env);
   try {
-    const page = await open(browser, core, language, home, true);
+    const page = await open(browser, core, sites, language, home, true);
     // The folder dialog belongs to the system, so it only answers.
     await page.addInitScript(() => {
       const shell = (window as any).__TAURI_INTERNALS__,
@@ -229,7 +354,14 @@ async function start(browser: Browser, language: Language, file: string) {
     await r.click(page.locator('.nav-item[data-view="library"]'), 1200);
     await r.cut(async () => {
       // The scan is followed by matching, one folder after the other. A page of works is enough to see.
-      await page.locator('.work-grid .work-card').nth(8).waitFor({ timeout: 240_000 });
+      await page
+        .locator('.work-grid .work-card')
+        .nth(8)
+        .waitFor({ timeout: 240_000 })
+        .catch(async problem => {
+          await page.screenshot({ path: join(ROOT, 'start-failed.png') });
+          throw problem;
+        });
       await page.waitForTimeout(3000);
     });
     await r.rest(1300);
@@ -239,7 +371,7 @@ async function start(browser: Browser, language: Language, file: string) {
     await page.context().close();
   } finally {
     await core.stop();
-    await vndb.stop();
+    await sites.stop();
   }
 }
 
@@ -254,8 +386,7 @@ try {
     mkdirSync(out, { recursive: true });
     const name = `guide-${language}`,
       home = join(ROOT, name, 'NAS');
-    rmSync(join(ROOT, name), { recursive: true, force: true });
-    const stage = await setStage(browser, name);
+    const stage = await setKnownStage(name, language);
     mkdirSync(join(home, 'Visual Novels'), { recursive: true });
     try {
       const { library } = await stage.core.api<{ library: { revision: number } }>('/context');
@@ -266,28 +397,27 @@ try {
       await stage.core.api('/matching/start', {});
       await quiet(stage.core);
       for (const [file, screen] of STILLS.filter(([file]) => wanted(file))) {
-        const page = await open(browser, stage.core, language, home, false);
+        const page = await open(browser, stage.core, stage.sites, language, home, false);
         await ready(page);
-        await SCREENS.find(s => s.name === `${screen}-dark`)!.go(page, stage.core);
+        const go = typeof screen === 'string' ? SCREENS.find(s => s.name === `${screen}-dark`)!.go : screen;
+        await go(page, stage.core);
         await page.waitForLoadState('networkidle').catch(() => {});
+        await stage.sites.settled();
         await page.waitForTimeout(1200);
         // Some screens answer for Core themselves, so their words are replaced on the page.
-        await page.evaluate(
-          words => {
-            const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            while (texts.nextNode())
-              for (const [from, to] of words)
-                if (texts.currentNode.nodeValue!.includes(from))
-                  texts.currentNode.nodeValue = texts.currentNode.nodeValue!.replaceAll(from, to);
-          },
-          language === 'en' ? ENGLISH : CHINESE,
-        );
+        await page.evaluate(words => {
+          const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode())
+            for (const [from, to] of words)
+              if (texts.currentNode.nodeValue!.includes(from))
+                texts.currentNode.nodeValue = texts.currentNode.nodeValue!.replaceAll(from, to);
+        }, words(language));
         await page.screenshot({ path: join(out, `${file}.jpg`), type: 'jpeg', quality: 80 });
         await page.context().close();
         console.log(`${language}/${file}.jpg`);
       }
       for (const [file, film] of Object.entries(FILMS).filter(([file]) => wanted(`${file}.gif`))) {
-        const page = await open(browser, stage.core, language, home, true);
+        const page = await open(browser, stage.core, stage.sites, language, home, true);
         const recorder = await Recorder.on(page);
         await film(recorder, stage.core, language).catch(async problem => {
           await page.screenshot({ path: join(ROOT, `${file}-failed.png`) });

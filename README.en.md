@@ -10,7 +10,7 @@
 
 Galroon works out which title each folder belongs to, keeps the game, bonuses, soundtrack, saves and patches together, and finds the one you want to play. It manages files; it does not launch games. Your collection stays on your own machines.
 
-<sub>The titles, people and studios in the pictures are made up. Waiting is cut from the animations.</sub>
+<sub>The pictures show a demo collection with made-up ratings and progress. Its details come from [VNDB](https://vndb.org/). Covers and character art belong to their owners, who have nothing to do with Galroon. Waiting is cut from the animations.</sub>
 
 ## Features
 
@@ -21,6 +21,8 @@ Galroon works out which title each folder belongs to, keeps the game, bonuses, s
 A part of it is enough: the title, the original, romanized or translated one, a studio, a tag, a character or a voice. A typo or two does no harm. Then open its folder, or copy it to your PC.
 
 For what is not in your collection, press `Shift Enter` to search VNDB, Bangumi and Steam.
+
+![Searching online: results from VNDB, Bangumi and Steam](docs/images/en/online.jpg)
 
 ### It recognises your folders
 
@@ -46,15 +48,33 @@ Before anything is filed, each item shows where it will go. Contents are checked
 | **Collection**: filter by status, tag, studio, year and language | **A work**: files, progress, description, characters, voices and related titles |
 | ![The page of a voice actor](docs/images/en/voice.jpg) | ![The release calendar](docs/images/en/calendar.jpg) |
 | **Voices**: every role together, whichever name was credited | **Release calendar**: what each month brought, and which you have |
+
+### Keep order with tags and lists
+
+![Choosing a few works, tagging them at once and opening the page of the tag](docs/images/en/tags.gif)
+
+Right-click a cover, hold a finger on it or press `X` to choose several works, then tag them or put them on a list in one go. `Ctrl Z` takes the tags back.
+
+| | |
+| --- | --- |
+| ![A list](docs/images/en/list.jpg) | ![The page of a tag](docs/images/en/tag.jpg) |
+| **Lists**: always in the sidebar, as rows or covers. Put them in folders, give them a cover, export them as CSV | **Tags**: each has a page of its own, for works, characters and studios alike |
 | ![The rules of a smart list](docs/images/en/smart-list.jpg) | ![Favourites](docs/images/en/favourites.jpg) |
-| **Lists**: in your own order, or kept up by rules | **Favourites**: the characters, people and studios you love, on one page |
+| **Smart lists**: set the rules, and works join by themselves | **Favourites**: the games, characters, people and studios you love, on one page |
 
 ### It remembers where you were
 
 | | |
 | --- | --- |
 | ![Statistics](docs/images/en/stats.jpg) | ![Account sync](docs/images/en/sync.jpg) |
-| **Statistics**: how much you finished, what you have, what you like | **Account sync**: status stays in step with VNDB and Bangumi, ratings with VNDB |
+| **Statistics**: how much you finished, what you like, and how your ratings compare with VNDB and Bangumi. Click a chart to filter | **Account sync**: status stays in step with VNDB and Bangumi, ratings with VNDB |
+
+### Still tidy when it grows
+
+| | |
+| --- | --- |
+| ![Library care](docs/images/en/care.jpg) | ![Preferred sources](docs/images/en/sources.jpg) |
+| **Library care**: clear the records of missing files and see what scans skipped. Only records change, never files | **Preferred sources**: choose a site for titles, covers and descriptions, and see what changes before it does |
 
 ### One collection on all your devices
 
@@ -62,6 +82,8 @@ Before anything is filed, each item shows where it will go. Contents are checked
 | --- | --- |
 | ![Devices and access](docs/images/en/devices.jpg) | ![Backup and restore](docs/images/en/backup.jpg) |
 | **Devices**: the Core that holds the collection runs on a Windows PC or a NAS. Pair other computers, browsers and AI assistants with a code | **Backups**: details, lists, ratings and artwork, on a schedule. You see what is inside before restoring |
+
+Away from home, open the collection on your NAS in the browser of a phone or computer. This is off until you turn it on: see [Away from home](#away-from-home).
 
 There is also [translation of descriptions](#translating-descriptions) with your own AI service or Ollama, a [quarantine](#setting-duplicates-aside), unpacking of ZIP, 7z, RAR and ISO, and an [AI assistant](#an-ai-assistant-that-helps-matching) that can suggest matches.
 
@@ -108,11 +130,25 @@ The first time, you choose the folder everything is filed into. It has to be on 
 
 Press `Ctrl K`, type the title, open it and choose **Open folder**. For a game on the NAS, **Copy to this PC** brings it over and unpacks archives.
 
+### Many works at once
+
+1. In the **Collection**, right-click a cover, hold a finger on it or press `X`, then click the others. `Shift` takes everything in between.
+2. Press `T` to tag them, `L` to put them on a list, and `Esc` to leave.
+3. For a list that keeps itself up to date, filter first and choose **Save as smart list**.
+
 ### A wrong match, or two cards for one title
 
 - Wrong match: change it from the file's menu on the work's page, or under **Organize → All files**.
 - Two cards: open one and choose **Merge into another work** from its menu.
 - Fields you changed are marked as yours and survive every refresh.
+
+### Cleaning up sources and records
+
+- A source added by mistake: open its menu under **Sources** and choose **Remove source…**. It first lists what is forgotten and what stays.
+- Files that are gone, or a game that never shows up: **Settings → Library care**.
+- No automatic matching, or titles from Bangumi first: on the same page.
+
+This changes only Galroon's records. No file on the disk is moved or deleted.
 
 ### Setting duplicates aside
 
@@ -128,6 +164,10 @@ Core runs in Docker on an x86-64 NAS or Linux server. The steps are in [AGENT_IN
 
 Then create a code under **Settings → Devices & access → Pair a device**, and use **Add a Core** in Galroon on another PC. In a browser, open `https://ADDRESS-OF-THE-NAS:14830`.
 
+### Away from home
+
+With the Core on a NAS, you can open an entrance for browsers outside, for your own devices only or at a public address. Signing in takes the owner password and 6 digits from an authenticator app. Outside you can look through, search and edit; moving files, backups and account settings stay at home. Follow [these steps](docs/user/OUTSIDE.md), and never open the port to the internet directly.
+
 ### An AI assistant that helps matching
 
 Galroon comes with an MCP server, so Claude, Codex and others can look through your collection and suggest what an unrecognised folder is. The permission starts at **Suggest**: you confirm each one. Set it up as in [AGENT_INSTALL](docs/user/AGENT_INSTALL.md#5-let-an-assistant-help-optional).
@@ -140,6 +180,9 @@ Galroon comes with an MCP server, so Claude, Codex and others can look through y
 | `↑` `↓` `Enter` | Choose and open |
 | `Ctrl Enter` | Open the folder straight from the search |
 | `Shift Enter` | Search VNDB, Bangumi and Steam for the same words |
+| Collection: `X`, `Shift X` | Choose a work, or everything in between |
+| Collection: `T`, `L` | Tag the chosen works, or put them on a list |
+| `Ctrl Z` | Take back the tags just added |
 | To match: `↑` `↓` | Previous or next folder |
 | To match: `Enter`, `L`, `/` | This is it, later, search yourself |
 
@@ -158,7 +201,7 @@ and install Galroon for me. Ask me what you need to know first.
 
 **Will it touch my games?** Scanning only reads. You see every move before it happens, and a file already at the destination is never replaced.
 
-**Does anything leave my computer?** The collection stays with you. To match a folder, Core searches VNDB, DLsite, Bangumi and Steam for the title in its name. Status and ratings are sent only after you connect an account, and descriptions only after you set up a translation service.
+**Does anything leave my computer?** The collection stays with you. To match a folder, Core searches VNDB, DLsite, Bangumi and Steam for the title in its name. For the statistics it also asks VNDB for scores, play time and tags now and then. Status and ratings are sent only after you connect an account, descriptions only after you set up a translation service, and the words you type only when you press `Shift Enter`.
 
 **What if the NAS is offline?** Works and their files stay on record. Scan again once it is back.
 

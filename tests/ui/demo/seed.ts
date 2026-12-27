@@ -41,12 +41,12 @@ export async function seed(state: string, library: string, write = sparse) {
     for (const work of [...works].reverse()) {
       const { id } = await core.api<{ id: string }>('/works', {
         title: work.title,
-        original_title: work.title,
+        original_title: work.original ?? work.title,
         vndb_id: work.bare ? null : work.id,
         developer: work.studio,
         released: work.bare ? '' : work.released,
         description: work.id === CROWDED ? crowdedDescription : work.description,
-        cover: work.bare ? '' : coverUrl(work.id),
+        cover: work.bare ? '' : (work.cover ?? coverUrl(work.id)),
         tags: work.bare ? [] : work.tags,
       });
       ids.set(work.id, id);
@@ -122,7 +122,9 @@ export async function seed(state: string, library: string, write = sparse) {
       await core.api(`/releases/${id}`, { label, revision, work_ids, languages, platforms: ['Windows'] });
     }
 
-    const twice = await core.api(`/works/${ids.get(twoEditions.work)}/assets`);
+    const twice = ids.has(twoEditions.work)
+      ? await core.api(`/works/${ids.get(twoEditions.work)}/assets`)
+      : { editions: [] };
     for (const { id, label, revision, vndb_id } of twice.editions)
       await core.api(`/releases/${id}`, {
         label,

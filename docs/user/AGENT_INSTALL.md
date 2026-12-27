@@ -157,7 +157,8 @@ printf 'Owner password: '; read -rs P; echo; printf '%s\n' "$P" | docker exec -i
 It prints `"configured":true`.
 
 **The home network.** Core only answers on the server itself until this is set. Use the server's own address on the home
-network. Never open this port to the internet.
+network. Never open this port to the internet. If the person also wants Galroon away from home, that is a separate
+entrance: go through [Galroon outside the home](OUTSIDE.md) with them, and let them enter the codes and sign in.
 
 ```bash
 docker exec -i galroon /opt/galroon/entrypoint.sh owner network set --address 192.168.1.20 --port 14830 --enable \

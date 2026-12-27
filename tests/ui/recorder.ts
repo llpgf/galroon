@@ -143,7 +143,7 @@ export class Recorder {
     }
   }
 
-  async save(file: string, work: string, { fps = 10, hold = 1.6 } = {}) {
+  async save(file: string, work: string, { fps = 8, hold = 1.6 } = {}) {
     this.rolling = false;
     await this.cdp.send('Page.stopScreencast');
     rmSync(work, { recursive: true, force: true });
@@ -156,8 +156,8 @@ export class Recorder {
     });
     writeFileSync(join(work, 'list.txt'), [...lines, lines.at(-2)].join('\n'));
     const palette =
-      `fps=${fps},split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];` +
-      `[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`;
+      `fps=${fps},split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];` +
+      `[b][p]paletteuse=dither=none:diff_mode=rectangle`;
     execFileSync('ffmpeg', [
       ...['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', join(work, 'list.txt')],
       ...['-vf', palette, '-loop', '0', file],
