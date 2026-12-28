@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collectionStorageKey, readApi } from './api';
-import { coreCode } from './coreText';
+import { errorCode } from './coreText';
 
 /** Last first page per collection and path, so a remounted view can show it while it refreshes. */
 const remembered = new Map<string, unknown>();
@@ -16,8 +16,7 @@ export function forgetRememberedPages() {
 }
 
 /** Core serves at most two collection reads at once and rejects the rest; such a refusal is worth retrying. */
-export const isBusy = (error: unknown) =>
-  error instanceof Error && coreCode(error.message, (error as { code?: string }).code) === 'queries_busy';
+export const isBusy = (error: unknown) => errorCode(error) === 'queries_busy';
 
 /** Retries Core's busy refusals with growing delays; any other failure, or cancellation, ends at once. */
 export async function retryWhileBusy<T>(
@@ -54,7 +53,8 @@ export async function retryWhileBusy<T>(
 export function useCursorPage<T extends { next: string | null }>(
   path: string | null,
   generation: number,
-  staleMessage: string,
+  /** The code of the answer that says the pages no longer fit together. */
+  staleCode: string,
   keep = false,
 ) {
   const [retry, setRetry] = useState(0);
@@ -91,7 +91,7 @@ export function useCursorPage<T extends { next: string | null }>(
           .catch(error => {
             if (controller.signal.aborted) return;
             const message = error instanceof Error ? error.message : String(error);
-            if (before && message.startsWith(staleMessage)) {
+            if (before && errorCode(error) === staleCode) {
               setTrail({ key: path, cursors: [null], restarted: true });
               return;
             }
@@ -110,7 +110,7 @@ export function useCursorPage<T extends { next: string | null }>(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [path, before, generation, retry, staleMessage]);
+  }, [path, before, generation, retry, staleCode]);
   const current = path !== null && state.key === path && state.before === before;
   const kept =
     keep && path !== null && !current && !before

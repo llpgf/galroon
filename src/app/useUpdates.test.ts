@@ -99,7 +99,9 @@ describe('useUpdates apply', () => {
   });
   it('offers a forced retry when Core reports active background tasks', async () => {
     updatesMock.readUpdates.mockResolvedValue(base);
-    updatesMock.applyCoreUpdate.mockRejectedValue(new Error('Active background tasks are running'));
+    updatesMock.applyCoreUpdate.mockRejectedValue(
+      Object.assign(new Error('背景任務正在執行。'), { code: 'update_tasks_running' }),
+    );
     const render = mount();
     await settle();
     await render().apply();

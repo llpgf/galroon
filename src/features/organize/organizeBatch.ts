@@ -1,4 +1,5 @@
 import { api, type Binding, type Plan } from '../../core/api';
+import { errorCode } from '../../core/coreText';
 
 export type BatchItem = {
   resource_id: string;
@@ -30,7 +31,7 @@ export type BatchResult = {
 };
 type Call = <T>(path: string, body?: unknown) => Promise<T>;
 /** Core moves nothing while a scan, a match or another move is running. Nothing has happened yet then. */
-const isBusy = (e: unknown) => e instanceof Error && /^Pause running tasks/.test(e.message);
+const isBusy = (e: unknown) => errorCode(e) === 'tasks_running';
 /** Waits for running tasks instead of failing on them, until `giveUp` says otherwise. */
 export function patiently(
   call: Call,
