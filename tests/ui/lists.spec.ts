@@ -189,11 +189,15 @@ test('sorts all of a smart list for now and leaves its rules alone', async () =>
   const read = () => stage.core.api<{ revision: number; definition: object }>(`/smart-lists/${id}`);
   const before = await read();
   // What Core answers, handed out three at a time, so that this list has more than one page.
-  let pages = 0;
+  // The page asks for more by itself as soon as there is room for it, so the rest waits until the test lets it go.
+  let pages = 0,
+    letGo = () => {};
+  const rest = new Promise<void>(done => (letGo = done));
   await page.route(/\/smart-lists\/[^/]+\/results/, async route => {
     const url = new URL(route.request().url()),
       after = Number(url.searchParams.get('after') ?? -1);
     url.searchParams.delete('after');
+    if (after >= 0) await rest;
     const response = await route.fetch({ url: stage.core.session.url + url.pathname + url.search });
     const all = (await response.json()) as { entries: { position: number }[] };
     const left = all.entries.filter(entry => entry.position > after),
@@ -209,12 +213,15 @@ test('sorts all of a smart list for now and leaves its rules alone', async () =>
   await expect(page.locator('.list-progress')).toHaveCount(0);
   const first = pages;
   await heading('Year').getByRole('button').click();
+  letGo();
   await expect(entries()).toHaveCount(8);
   expect(pages).toBeGreaterThan(first);
   // Rows below the window are not drawn yet, so this reads what they hold.
-  const years = await page.locator('.list-row .col-year').allTextContents();
-  expect(years.every(year => /^\d{4}$/.test(year))).toBe(true);
-  expect(years).toEqual([...years].sort());
+  // They take their places once every work behind them is known, a moment after the last row is in.
+  const years = () => page.locator('.list-row .col-year').allTextContents();
+  await expect.poll(async () => (await years()).every(year => /^\d{4}$/.test(year))).toBe(true);
+  const sorted = (await years()).sort();
+  await expect.poll(years).toEqual(sorted);
   await expect(page.locator('.list-progress')).toHaveText('0 of 8 completed');
   expect(await read()).toMatchObject({ revision: before.revision, definition: before.definition });
 });

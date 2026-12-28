@@ -14,7 +14,7 @@ The loopback listener answers 403 to requests that carry `X-Forwarded-For`, `X-F
 
 ## Search everywhere (2026-12-26)
 
-`GET /api/search?q=` (any authenticated role, `WebAccess::Unchanged`, at most 200 UTF-16 units) returns `{groups, guess, pending}`. `groups` holds up to four `{kind, total, items}`, most likely meant first and without empty ones. `work` items are `{work, why}`: `work` as in `/works/{id}`, `why` null when the title matched, else `{kind, name, by?, characters?}` with kind `alias|translation|studio|tag|voice|staff|character|company`; `by` is the name that was looked for when the work credits another one of the same person. `person`, `character` and `company` items are `{id, name, original, image, matched, roles, works, title}`; `matched` is the alias that fit, null when a shown name did. `guess` says that nothing fits and these are only alike. `pending` says that names are still being read after a start; ask again shortly. An empty query returns no groups. It reads local data only.
+`GET /api/search?q=` (any authenticated role, `WebAccess::Unchanged`, at most 200 UTF-16 units) returns `{groups, guess, pending}`. `groups` holds up to four `{kind, total, items}`, most likely meant first and without empty ones. `work` items are `{work, why}`: `work` as in `/works/{id}`, `why` null when the title matched, else `{kind, name, by?, characters?}` with kind `alias|translation|studio|tag|voice|staff|character|company`; `by` is the name that was looked for when the work credits another one of the same person. `person`, `character` and `company` items are `{id, name, original, image, matched, roles, works, title}`; `matched` is the alias that fit, null when a shown name did. `guess` says that nothing fits and these are only alike. `pending` says that names are still being read after a start; ask again shortly. An empty query returns no groups. It reads local data only. With `files=true` (capability `search_files`) names of folders and archives count as well: `why` can then be `{kind: "file", name}`, after every work that is called that, and roles other than `web` also get `waiting: {total, items: [{id, title, path, source}]}`, the matching file groups without a work, with paths relative to their source. `/api/collection` always finds works by such names.
 
 `GET /collection` and `POST /collection/selection` include the works the same search finds. A client that meets a Core without this route (404) falls back to `/collection`.
 
@@ -246,7 +246,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/works/{id}/assets` | 投影 | resources 移除 root_path |
 | `/api/collection` | 原樣 | 無實體路徑欄位 |
 | `/api/statistics` | 原樣 | 無實體路徑欄位 |
-| `/api/search` | 原樣 | 無實體路徑欄位 |
+| `/api/search` | 原樣 | 無實體路徑欄位；`why` 可能是資料夾或壓縮檔名稱，`waiting` 不會回傳 |
 | `/api/search/online` | 原樣 | 無實體路徑欄位；`source=bangumi` 會用擁有者的帳號，因此回 403 |
 | `/api/issues` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |
 | `/api/diagnostics` | 拒絕（403） | 既有權限／編輯或檔案管理用途 |

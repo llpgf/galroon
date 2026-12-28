@@ -54,6 +54,9 @@ type Navigation = {
   /** The stage of Organize to show; '' lets the page open on the first one with something to do. */
   organizeStatus: OrganizeStage | '';
   setOrganizeStatus: (stage: OrganizeStage) => void;
+  /** Opens the files that wait for a work, narrowed to this name. */
+  openWaiting: (name: string) => void;
+  waiting: { name: string } | null;
   seedOf: (id: string) => { work: Work; search?: DiscoveryQuery } | undefined;
 };
 const NavigationContext = createContext<Navigation | null>(null);
@@ -72,6 +75,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const route = useMemo(() => parseRoute(hash) || HOME, [hash]);
   const [library, setLibraryState] = useState<LibraryView>({ status: 'all', query: '', seed: null });
   const [organizeStatus, setOrganizeStatus] = useState<OrganizeStage | ''>('');
+  const [waiting, setWaiting] = useState<Navigation['waiting']>(null);
   const [reference, setReference] = useState<DiscoveryWork | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const seeds = useRef(new Map<string, { work: Work; search?: DiscoveryQuery }>()).current;
@@ -242,6 +246,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     },
     organizeStatus,
     setOrganizeStatus,
+    openWaiting: name => {
+      setOrganizeStatus('unmatched');
+      setWaiting({ name });
+      push({ view: 'organize', work: null });
+    },
+    waiting,
     seedOf: id => seeds.get(id),
   };
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;

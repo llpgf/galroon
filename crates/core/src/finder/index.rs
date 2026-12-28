@@ -177,6 +177,7 @@ pub struct Finder {
     /// The latest finished list, for searches while a newer one is made.
     entities: Mutex<Option<Arc<Vec<Entity>>>>,
     told: AtomicU64,
+    pub(super) files: Mutex<super::files::Files>,
     /// What was found beyond the collection lately.
     pub(super) online: super::online::Cache,
 }

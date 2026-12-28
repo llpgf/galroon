@@ -192,6 +192,15 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     }),
   ],
   ['palette', press('Control+k', async page => page.keyboard.type('夏'))],
+  ['palette-files', press('Control+k', async page => page.keyboard.type('CGセーブデータ'))],
+  // A work, and something of its name that has no work yet.
+  [
+    'palette-waiting',
+    press('Control+k', async page => {
+      await page.keyboard.type('コトリの森');
+      await page.getByRole('group', { name: '待配對的檔案' }).waitFor();
+    }),
+  ],
   [
     'palette-recent',
     async (page, core) => {

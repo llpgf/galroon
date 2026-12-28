@@ -6,7 +6,7 @@ import type { Artwork } from '../features/work/exploration';
 
 /** Why a work is there when its title does not say it. */
 export type Why = {
-  kind: 'alias' | 'translation' | 'studio' | 'tag' | 'voice' | 'staff' | 'character' | 'company';
+  kind: 'alias' | 'translation' | 'studio' | 'tag' | 'voice' | 'staff' | 'character' | 'company' | 'file';
   name: string;
   /** The name that was looked for, when the work credits another one of the same person. */
   by?: string | null;
@@ -30,24 +30,33 @@ export type FoundEntity = {
 export type Group =
   | { kind: 'work'; total: number; items: FoundWork[] }
   | { kind: EntityKind; total: number; items: FoundEntity[] };
+/** A folder or archive that has no work yet. */
+export type WaitingFile = { id: string; title: string; path: string; source: string };
 type Answer = {
   /** Most likely meant first. */
   groups: Group[];
+  waiting?: { total: number; items: WaitingFile[] };
   /** Nothing fits; these are only alike. */
   guess: boolean;
   /** Core is still reading names, so there may be more in a moment. */
   pending: boolean;
 };
-type Order = { titleMode: string; locale: string };
+type Order = {
+  titleMode: string;
+  locale: string;
+  /** This Core also knows what files are called. */
+  files?: boolean;
+};
 
 /** Newest works while nothing is typed, and all a Core knows that is too old to search for people. */
-async function works(words: string, order: Order, signal: AbortSignal): Promise<Answer> {
+async function works(words: string, { titleMode, locale }: Order, signal: AbortSignal): Promise<Answer> {
   const query = {
     filters: emptyFilters,
     query: words,
     status: 'all',
     sort: words ? 'title' : 'added',
-    ...order,
+    titleMode,
+    locale,
   };
   const page = await readApi<CollectionPage>(
     '/collection?' + new URLSearchParams({ limit: '7', query: JSON.stringify(query) }),
@@ -63,7 +72,10 @@ async function works(words: string, order: Order, signal: AbortSignal): Promise<
 export async function search(words: string, order: Order, signal: AbortSignal): Promise<Answer> {
   if (!words) return works(words, order, signal);
   try {
-    return await readApi<Answer>('/search?' + new URLSearchParams({ q: words }), signal);
+    return await readApi<Answer>(
+      '/search?' + new URLSearchParams({ q: words, ...(order.files && { files: 'true' }) }),
+      signal,
+    );
   } catch (error) {
     // Unknown to this Core, or to the rules it has for this device.
     if (error instanceof ApiRequestError && [403, 404].includes(error.status))
@@ -79,7 +91,7 @@ const unreached = (error: unknown) => !(error instanceof ApiRequestError);
 
 const DELAY = 90,
   AGAIN = 600;
-export function usePaletteSearch(words: string, titleMode: string, locale: string) {
+export function usePaletteSearch(words: string, titleMode: string, locale: string, files: boolean) {
   const [found, setFound] = useState<(Answer & { query: string }) | null>(null),
     [error, setError] = useState<unknown>(null),
     [attempt, setAttempt] = useState(0);
@@ -89,7 +101,7 @@ export function usePaletteSearch(words: string, titleMode: string, locale: strin
     let timer: ReturnType<typeof setTimeout>,
       retried = false;
     const ask = () => {
-      search(words, { titleMode, locale }, controller.signal)
+      search(words, { titleMode, locale, files }, controller.signal)
         .then(answer => {
           if (controller.signal.aborted) return;
           setFound({ ...answer, query: words });
@@ -110,7 +122,7 @@ export function usePaletteSearch(words: string, titleMode: string, locale: strin
       clearTimeout(timer);
       controller.abort();
     };
-  }, [words, titleMode, locale, attempt]);
+  }, [words, titleMode, locale, files, attempt]);
   return {
     found,
     error,

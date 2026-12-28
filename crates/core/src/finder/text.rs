@@ -56,6 +56,11 @@ fn words(s: &str) -> String {
     kept.filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+/// The same without spaces: what a name has to contain to carry the words.
+pub(super) fn plain(s: &str) -> String {
+    words(s).replace(' ', "")
+}
+
 /// Kana by their Hepburn reading. Small kana follow the syllable they change.
 const KANA: &str = "あa いi うu えe おo かka きki くku けke こko がga ぎgi ぐgu げge ごgo さsa しshi すsu せse そso \
 ざza じji ずzu ぜze ぞzo たta ちchi つtsu てte とto だda ぢji づzu でde どdo なna にni ぬnu ねne のno はha ひhi \
@@ -342,6 +347,10 @@ impl Wanted {
     /// Long enough to say that someone's works are meant, not just any name that starts like this.
     pub(super) fn telling(&self) -> bool {
         self.native.chars.len() >= if self.native.text.is_ascii() { 3 } else { 2 }
+    }
+    /// What was typed as [`plain`] text.
+    pub(super) fn text(&self) -> &str {
+        &self.native.text
     }
     /// 0 for no likeness, up to 1000 for the name itself.
     pub(super) fn score(&self, key: &Key, scratch: &mut Scratch) -> u32 {

@@ -19,7 +19,7 @@ export function OrganizePage() {
   const { t } = useTranslation();
   const { busy, canFile, canWrite, context, generation, jobPage, refresh, roots, summary } = useCatalog(),
     { open, previewMove } = useDialogs(),
-    { openWork, organizeStatus, setOrganizeStatus } = useNavigation(),
+    { openWork, organizeStatus, setOrganizeStatus, waiting } = useNavigation(),
     { safe } = usePreferences();
   const { run } = useBatchRun();
   const batch = useBatch(canFile, generation, !!run);
@@ -85,6 +85,7 @@ export function OrganizePage() {
       >
         {stage === 'unmatched' ? (
           <MatchStage
+            find={waiting}
             generation={generation}
             hideArt={safe}
             jobs={jobPage.items}

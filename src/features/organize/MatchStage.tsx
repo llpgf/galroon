@@ -46,6 +46,7 @@ function savedLater(): string[] {
  * Accepting an answer moves on to the next, so a whole batch can be worked through with one key.
  */
 export function MatchStage({
+  find,
   generation,
   hideArt,
   jobs,
@@ -57,6 +58,8 @@ export function MatchStage({
   onReferences,
   onGroup,
 }: {
+  /** Someone came for the item with this name. */
+  find: { name: string } | null;
   generation: number;
   hideArt: boolean;
   jobs: Job[];
@@ -70,13 +73,21 @@ export function MatchStage({
   onGroup: (r: Resource) => void;
 }) {
   const { t } = useTranslation();
-  const [filter, setFilter] = useState(''),
+  const [filter, setFilter] = useState(find?.name || ''),
     [chosen, setChosen] = useState(''),
-    [reading, setReading] = useState(false),
+    [reading, setReading] = useState(!!find),
     [gone, setGone] = useState<string[]>([]),
     [later, setLater] = useState(savedLater),
     [last, setLast] = useState<(Matched & { id: string; name: string }) | null>(null),
     [error, setError] = useState('');
+  const asked = useRef(find);
+  useEffect(() => {
+    if (!find || asked.current === find) return;
+    asked.current = find;
+    setFilter(find.name);
+    setChosen('');
+    setReading(true);
+  }, [find]);
   const page = useResourcePage(filter, 'unmatched', generation);
   const suggestions = useSuggestionActions(true, generation, async () => {
     page.reload();

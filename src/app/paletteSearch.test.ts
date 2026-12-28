@@ -22,6 +22,13 @@ it.each([403, 404])('searches titles only when an older Core answers %i', async 
     pending: false,
   });
 });
+it('looks at the names of files only where Core knows them', async () => {
+  read.mockResolvedValue({ groups: [], guess: false, pending: false });
+  const signal = new AbortController().signal;
+  await search('RJ01', { ...order, files: true }, signal);
+  await search('RJ01', { ...order, files: false }, signal);
+  expect(read.mock.calls.map(([path]) => path)).toEqual(['/search?q=RJ01&files=true', '/search?q=RJ01']);
+});
 it.each([
   ['a dropped connection', () => new TypeError('Failed to fetch')],
   ['a broken answer', () => new ApiRequestError('Broken', 500)],

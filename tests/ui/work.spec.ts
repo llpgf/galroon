@@ -140,6 +140,7 @@ test('protects unsaved details, saves an own title, and goes back to the source'
   await sheet().locator('.source-option').first().click();
   await expect(title).not.toHaveValue('Moonlit Campanella');
   await button('Save', sheet()).click();
+  await expect(page.locator('.sheet[open]')).toHaveCount(0);
   await expect(page.locator('.work-info h1')).not.toHaveText('Moonlit Campanella');
   expect((await stage.core.api<Work>(`/works/${id}`)).title).not.toBe('Moonlit Campanella');
 });
