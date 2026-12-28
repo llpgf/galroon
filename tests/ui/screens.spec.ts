@@ -3,6 +3,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { audit } from './audit.ts';
 import { SCREENS } from './screens.ts';
 import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
 
@@ -51,6 +52,8 @@ for (const shot of SCREENS) {
       quality: 82,
       fullPage: shot.full,
     });
+    for (const line of await page.evaluate(audit, shot.width < 700))
+      console.log(`AUDIT ${shot.name} | ${line}`);
     expect(errors).toEqual([]);
     const sticksOut = await page.evaluate(() => {
       const edge = document.documentElement.clientWidth + 1;
