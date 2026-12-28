@@ -45,7 +45,7 @@ export function RemoveCopy({
       onClose={onClose}
       footer={
         <>
-          <Button autoFocus disabled={busy} onClick={onClose}>
+          <Button data-autofocus disabled={busy} onClick={onClose}>
             {t('cancel')}
           </Button>
           <Button variant="danger" icon={<Trash2 size={16} />} loading={busy} onClick={() => void remove()}>

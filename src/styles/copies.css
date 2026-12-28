@@ -25,7 +25,21 @@
   color: var(--muted);
 }
 .copies-page .copy-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 96px auto 32px;
   padding: 8px 0;
+}
+.copies-page .copy-list .status-label {
+  grid-column: 2;
+}
+.copies-page .copy-list .copy-size {
+  grid-column: 3;
+}
+.copies-page .copy-list li:not([data-state="present"]) .copy-size {
+  grid-column: 3 / 5;
+}
+.copies-page .copy-list li > :last-child {
+  grid-column: 5;
 }
 .copy-work {
   display: flex;
@@ -56,8 +70,6 @@
   font-size: 12.5px;
 }
 .copy-size {
-  flex: none;
-  min-width: 76px;
   color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;

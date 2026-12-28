@@ -99,7 +99,7 @@ test('remembers what is on this computer, opens it again and gives the space bac
   await page.locator('nav [data-view="copies"]').click();
   const rows = page.locator('.copies-page .copy-list li');
   await expect(rows).toHaveCount(2);
-  await expect(page.locator('.copy-drives')).toContainText('212 GB free');
+  await expect(page.locator('.copy-drives')).toContainText('212.0 GiB free');
   await expect(rows.nth(1)).toContainText('Not there any more');
   await button('Take Left the collection off this list').click();
   await expect(rows).toHaveCount(1);
