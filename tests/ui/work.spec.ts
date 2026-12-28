@@ -90,7 +90,7 @@ test('remembers what is on this computer, opens it again and gives the space bac
       state: 'gone',
     },
   ]);
-  await openWork(ONE);
+  await page.reload();
   const here = page.locator('.copies-here');
   await expect(here).toContainText('On this PC');
   await button('Open the copy on this PC', here).click();
