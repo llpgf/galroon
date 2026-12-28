@@ -49,7 +49,7 @@ impl std::ops::Deref for Db {
         &self.writer
     }
 }
-pub const SCHEMA_VERSION: i64 = 60;
+pub const SCHEMA_VERSION: i64 = 61;
 pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     if path.parent().is_some_and(|p| p.join("restore-incomplete").exists()) {
         return Err("This restore is incomplete. Restore the backup again to a new collection.".into());
@@ -205,6 +205,7 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     crate::suggestions::migrate(&tx)?;
     crate::bangumi::migrate(&tx)?;
     crate::vndb_sync::migrate(&tx)?;
+    migrate_added(&tx)?;
     crate::translation::migrate(&tx)?;
     crate::catalog_changes::migrate(&tx)?;
     crate::collection_download::migrate(&tx, version < 48)?;
@@ -264,6 +265,44 @@ pub fn open(path: &Path) -> anyhow_result::Result<Db> {
     let db = Db::new(c, path);
     db.collection.watch(&db.lock_or_recover())?;
     Ok(db)
+}
+/// Schema 61: when a work joined the collection (unix seconds). For works from before, the history of their files
+/// tells: a work was there at the latest when it was first given one, and also before every work with a higher row
+/// number. Nothing is known about a collection without such a history, and it stays that way.
+fn migrate_added(c: &Connection) -> rusqlite::Result<()> {
+    let known: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='added_at')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !known {
+        // `catalog_changes` makes its trigger again with the new column.
+        c.execute_batch(
+            "DROP TRIGGER IF EXISTS catalog_changed_works_UPDATE; ALTER TABLE works ADD COLUMN added_at INTEGER",
+        )?;
+        let mut works = c
+            .prepare("WITH first_file(work_id,created) AS MATERIALIZED (SELECT json_extract(b.value,'$.work_id'),min(h.created) FROM resource_history h JOIN json_each(CASE WHEN json_valid(h.after_json) THEN h.after_json ELSE '{}' END,'$.bindings') b GROUP BY 1) SELECT w.id,f.created FROM works w LEFT JOIN first_file f ON f.work_id=w.id ORDER BY w.rowid")?
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut later = None;
+        for (_, at) in works.iter_mut().rev() {
+            *at = match (*at, later) {
+                (Some(at), Some(later)) => Some(std::cmp::min(at, later)),
+                (at, later) => at.or(later),
+            };
+            later = *at;
+        }
+        // The newest have no file yet; they came after the last one that has.
+        let mut earlier = None;
+        let mut update = c.prepare("UPDATE works SET added_at=?2 WHERE id=?1")?;
+        for (id, at) in &works {
+            earlier = at.or(earlier);
+            if let Some(at) = earlier {
+                update.execute(params![id, at])?;
+            }
+        }
+    }
+    c.execute_batch("CREATE TRIGGER IF NOT EXISTS work_added_at AFTER INSERT ON works WHEN NEW.added_at IS NULL BEGIN UPDATE works SET added_at=CAST(strftime('%s','now') AS INTEGER) WHERE id=NEW.id; END;")
 }
 const PARTIAL_BACKUP: &str = "incomplete.partial";
 fn remove_partial_backup(path: &Path) -> std::io::Result<()> {
@@ -396,7 +435,7 @@ mod pairing_migration_tests {
         let db = open(&path).unwrap();
         let ids = {
             let c = db.lock().unwrap();
-            assert_eq!(SCHEMA_VERSION, 60);
+            assert_eq!(SCHEMA_VERSION, 61);
             assert_eq!(
                 c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(),
                 SCHEMA_VERSION
@@ -457,6 +496,30 @@ mod play_status_migration_tests {
             c.query_row("SELECT revision FROM smart_catalog_state", [], |r| r.get(0)).unwrap(),
             c.query_row("SELECT collection_revision FROM smart_catalog_state", [], |r| r.get(0)).unwrap(),
         )
+    }
+    #[test]
+    fn works_from_before_schema_61_get_the_day_their_files_tell() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("library.sqlite");
+        let db = open(&path).unwrap();
+        db.lock().unwrap().execute_batch("DROP TRIGGER work_added_at; DROP TRIGGER catalog_changed_works_UPDATE; ALTER TABLE works DROP COLUMN added_at;
+            INSERT INTO works(id,title,original_title) VALUES('early','A','A'),('wished','B','B'),('matched','C','C'),('late','D','D');
+            INSERT INTO resource_history(id,resource_id,before_json,after_json,created) VALUES
+                ('1','r','{}','{\"primary_work_id\":\"matched\",\"bindings\":[{\"work_id\":\"matched\"}]}',500),
+                ('2','r','{}','{\"bindings\":[{\"work_id\":\"matched\"},{\"work_id\":\"early\"}]}',900),('3','r','{}','broken',1);
+            PRAGMA user_version=60; UPDATE settings SET value='60' WHERE key='schema_version';").unwrap();
+        drop(db);
+        let db = open(&path).unwrap();
+        let c = db.lock().unwrap();
+        let added = |id: &str| {
+            c.query_row("SELECT added_at FROM works WHERE id=?1", [id], |r| r.get::<_, Option<i64>>(0))
+                .unwrap()
+        };
+        // Its first file came late, but it was there before the next one.
+        assert_eq!(added("early"), Some(500));
+        assert_eq!((added("wished"), added("matched"), added("late")), (Some(500), Some(500), Some(500)));
+        c.execute_batch("INSERT INTO works(id,title,original_title) VALUES('new','E','E')").unwrap();
+        assert!(added("new").unwrap() >= now() - 5);
     }
     #[test]
     fn schema_53_works_keep_no_first_status_date_until_they_get_one() {

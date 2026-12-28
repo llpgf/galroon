@@ -85,14 +85,29 @@ pub(super) fn answer(c: &Connection, roots: &Roots, q: &Query) -> Result<(Vec<St
     let filtered = visible.len();
     statuses.insert("all".into(), total);
     let ids = visible.iter().map(|e| e.id.clone()).collect();
+    let (mut kind_counts, mut added_counts) = (BTreeMap::new(), BTreeMap::new());
+    for e in &entries {
+        for kind in &e.kinds {
+            *kind_counts.entry(kind.clone()).or_insert(0) += 1;
+        }
+        let month = e.added_at.map_or("unknown".into(), |at| filter::month(at, q.utc_offset));
+        *added_counts.entry(month).or_insert(0) += 1;
+    }
+    let shown = visible.iter().map(|e| filter::heading(&q.sort, e.added_at, &e.released, q.utc_offset));
+    let headings =
+        shown.collect::<Option<Vec<_>>>().filter(|_| filter::heading(&q.sort, None, "", 0).is_some());
+    let headings = headings.map(|all| {
+        let runs = all.chunk_by(|a, b| a == b).map(|run| json!([run[0], run.len()]));
+        runs.collect::<Vec<_>>()
+    });
     Ok((
         ids,
-        json!({"total":total,"filtered":filtered,"options":options,"tag_counts":tag_counts,"studio_counts":studio_counts,"year_counts":year_counts,"language_counts":language_counts,"availability_counts":availability_counts,"rating_counts":rating_counts,"favorite_count":favorites,"status_counts":statuses}),
+        json!({"total":total,"filtered":filtered,"options":options,"tag_counts":tag_counts,"studio_counts":studio_counts,"year_counts":year_counts,"language_counts":language_counts,"availability_counts":availability_counts,"kind_counts":kind_counts,"added_counts":added_counts,"headings":headings,"rating_counts":rating_counts,"favorite_count":favorites,"status_counts":statuses}),
     ))
 }
 fn read_entries(c: &Connection, roots: &Roots, cancelled: &dyn Fn() -> bool) -> Result<Vec<Entry>, ApiError> {
     // O(collection) compact metadata only: descriptions, notes and full resource/release payloads stay out.
-    let mut statement=c.prepare("SELECT id,title,original_title,developer,released,tags,status,favorite,aliases,rowid,personal_rating,status_since FROM works w WHERE merged_into IS NULL AND NOT EXISTS(SELECT 1 FROM bangumi_links b WHERE b.work_id=w.id AND b.hidden=1) AND NOT EXISTS(SELECT 1 FROM vndb_sync_links b WHERE b.work_id=w.id AND b.hidden=1) ORDER BY title")?;
+    let mut statement=c.prepare("SELECT id,title,original_title,developer,released,tags,status,favorite,aliases,rowid,personal_rating,status_since,added_at FROM works w WHERE merged_into IS NULL AND NOT EXISTS(SELECT 1 FROM bangumi_links b WHERE b.work_id=w.id AND b.hidden=1) AND NOT EXISTS(SELECT 1 FROM vndb_sync_links b WHERE b.work_id=w.id AND b.hidden=1) ORDER BY title")?;
     let mut entries = statement
         .query_map([], |r| {
             let title: String = r.get(1)?;
@@ -117,6 +132,7 @@ fn read_entries(c: &Connection, roots: &Roots, cancelled: &dyn Fn() -> bool) -> 
                 year,
                 released,
                 status_since: r.get(11)?,
+                added_at: r.get(12)?,
                 tags,
                 status: r.get(6)?,
                 favorite: r.get::<_, i64>(7)? == 1,
@@ -189,6 +205,13 @@ fn read_entries(c: &Connection, roots: &Roots, cancelled: &dyn Fn() -> bool) -> 
             e.states.insert("no_resources".into());
         } else {
             e.states.insert("has_resources".into());
+        }
+    }
+    let mut statement=c.prepare("SELECT DISTINCT work_id,role FROM resource_bindings b JOIN resource_files f ON f.resource_id=b.resource_id")?;
+    for row in statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, role) = row?;
+        if let Some(i) = index.get(&id) {
+            entries[*i].kinds.insert(role);
         }
     }
     let mut statement=c.prepare("SELECT work_id FROM resource_bindings GROUP BY work_id HAVING min(role IN ('extra','soundtrack','drama','save'))=1")?;

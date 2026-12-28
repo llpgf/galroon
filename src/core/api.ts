@@ -711,6 +711,8 @@ export const bytes = (n: number) => {
 };
 export interface Work {
   status_since?: number | null;
+  /** When it joined the collection, in seconds. Not known for some works from before 0.7. */
+  added_at?: number | null;
   personal_rating?: number | null;
   vndb_sync_id?: number | null;
   vndb_sync_hidden?: boolean;
@@ -894,6 +896,8 @@ export type CollectionContext = {
     tag_pages?: boolean;
     /** The search also looks at the names of folders and archives. */
     search_files?: boolean;
+    /** The collection knows the kinds of files a work has and the month it was added. */
+    browse_by_files?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;

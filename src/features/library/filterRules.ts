@@ -56,6 +56,9 @@ export function filterRules(
   if (filters.year) (year ? kept : dropped).push(say('year', filters.year));
   for (const key of ['studio', 'language', 'tag', 'availability'] as const)
     if (filters[key]) dropped.push(say(key, filters[key]));
+  for (const kind of filters.kinds || []) dropped.push(say('kinds', kind));
+  for (const kind of filters.withoutKinds || []) dropped.push(say('withoutKinds', kind));
+  if (filters.added) dropped.push(say('added', filters.added));
   if (filters.hideBonusOnly) dropped.push(say('hideBonusOnly', ''));
   if (query.trim()) dropped.push(say('query', query.trim()));
   const byYear = sort === 'newest' || sort === 'oldest';
