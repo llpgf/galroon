@@ -249,7 +249,10 @@ pub async fn undo(State(a): State<App>, h: HeaderMap, Json(input): Json<Undo>) -
     write(a, move |c| take_back(c, &input)).await
 }
 /// All of it or nothing, away from the async workers: ten thousand works take a moment.
-async fn write(a: App, change: impl FnOnce(&Connection) -> R<Value> + Send + 'static) -> Result<Value> {
+pub(crate) async fn write(
+    a: App,
+    change: impl FnOnce(&Connection) -> R<Value> + Send + 'static,
+) -> Result<Value> {
     tokio::task::spawn_blocking(move || {
         let mut c = a.db.lock().map_err(|e| ApiError(e.to_string()))?;
         let tx = c.transaction()?;

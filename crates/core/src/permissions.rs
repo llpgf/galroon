@@ -193,6 +193,7 @@ pub fn decide(mode: Mode, method: &Method, route: &str) -> Decision {
             (false, true) => (Scope::Metadata, Decision::Body(BodyRule::WorkFacts)),
             _ => (Scope::Progress, Decision::Allow),
         },
+        "/api/works/progress" | "/api/works/progress/undo" => (Scope::Progress, Decision::Allow),
         "/api/works/{id}/metadata" => (Scope::Metadata, Decision::Allow),
         "/api/lists/{id}" => (Scope::Lists, Decision::Body(BodyRule::ListEdit)),
         "/api/custom-tags" => (Scope::Tags, Decision::Allow),
