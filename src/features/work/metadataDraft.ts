@@ -127,6 +127,13 @@ export function saveBody(draft: MetadataDraft, revision: number) {
         : draft.manual[f];
   return { revision, patch, reset: [], preferences: { ...draft.prefs } };
 }
+/** Whether one of these fields was changed between two states of a work, for example on another device. */
+export function changedSince(before: MetadataSnapshot, now: MetadataSnapshot, which: Iterable<Field>) {
+  const [a, b] = [draftFromSnapshot(before), draftFromSnapshot(now)];
+  return [...which].some(
+    f => a.prefs[f] !== b.prefs[f] || (a.prefs[f] === 'manual' && a.manual[f] !== b.manual[f]),
+  );
+}
 /** Whether saving would change anything. Text kept aside while another source is chosen does not count. */
 export function draftChanged(draft: MetadataDraft, snapshot: MetadataSnapshot) {
   const saved = draftFromSnapshot(snapshot);
