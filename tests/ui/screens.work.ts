@@ -49,7 +49,7 @@ const copies =
     ].map(({ drive, gb, days, ...rest }, i) => ({
       work: works[i * 3].id,
       title: works[i * 3].title,
-      folder: `${drive}:\\Games\\${works[i * 3].title}`,
+      folder: `${drive}:\\Games\\${works[i * 3].title.replace(/[:?]/g, '_')}`,
       bytes: Math.round(gb * GB),
       copied: Math.floor(Date.now() / 1000) - days * 86400,
       ...rest,
