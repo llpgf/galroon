@@ -10,6 +10,7 @@ import {
   PencilLine,
   RefreshCw,
   Star,
+  Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Work } from '../../core/api';
@@ -30,6 +31,7 @@ export function WorkActions({
   onEdit,
   onGroup,
   onRefresh,
+  onRemove,
 }: {
   work: Work;
   busy: boolean;
@@ -41,6 +43,8 @@ export function WorkActions({
   onEdit: () => void;
   onGroup: () => void;
   onRefresh?: () => void;
+  /** Missing when Core is too old for it. */
+  onRemove?: () => void;
 }) {
   const { t } = useTranslation();
   const [adding, setAdding] = useState<ListMember[] | null>(null);
@@ -138,6 +142,22 @@ export function WorkActions({
               {t('groupingTitle')}
             </MenuItem>
             {spoilerItem(close)}
+            {onRemove && (
+              <>
+                <hr />
+                <MenuItem
+                  icon={<Trash2 size={16} />}
+                  danger
+                  disabled={busy}
+                  onSelect={() => {
+                    close();
+                    onRemove();
+                  }}
+                >
+                  {t('worksRemoveTitle')}
+                </MenuItem>
+              </>
+            )}
           </>
         )}
       </Popover>

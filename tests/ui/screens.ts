@@ -181,6 +181,7 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     },
   ],
   ['library-select', choosing()],
+  ['library-remove', choosing(page => page.keyboard.press('Delete'))],
   ['library-progress', choosing(page => page.locator('.selection-progress > button').click())],
   [
     'library-tags',

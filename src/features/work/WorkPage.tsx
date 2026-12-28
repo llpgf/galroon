@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Feedback';
 import { CopiesHere } from '../copies/CopiesHere';
 import { dayName } from '../library/groups';
+import { RemoveWorks } from '../library/RemoveWorks';
 import { titleFor } from '../library/library';
 import type { DiscoveryQuery } from './discovery';
 import { FactPanel } from './Detail';
@@ -85,6 +86,7 @@ export function WorkPage({
   const [mapVersion, setMapVersion] = useState(0),
     [mapping, setMapping] = useState<Resource | null>(null),
     [copying, setCopying] = useState(false),
+    [removing, setRemoving] = useState(false),
     [unfold, setUnfold] = useState(0);
   const path = `/works/${encodeURIComponent(work.id)}`;
   const showFiles = () => {
@@ -246,6 +248,7 @@ export function WorkPage({
           onEdit={() => open({ kind: 'metadata', work })}
           onGroup={() => open({ kind: 'grouping', work })}
           onRefresh={work.vndb_id ? refreshMetadata : undefined}
+          onRemove={context?.capabilities.remove_works ? () => setRemoving(true) : undefined}
         />
       )}
     >
@@ -271,6 +274,15 @@ export function WorkPage({
           library={context?.library.id || ''}
           onClose={() => setCopying(false)}
           onMap={setMapping}
+        />
+      )}
+      {removing && (
+        <RemoveWorks
+          ids={[work.id]}
+          title={titleFor(work, titleMode)}
+          files={work.resources}
+          onClose={() => setRemoving(false)}
+          onRemoved={onBack}
         />
       )}
       {mapping && (

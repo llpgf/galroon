@@ -53,6 +53,11 @@ export function useSelection(order: string[]) {
       (ids: string[]) => setState(old => ({ active: true, ids: new Set([...old.ids, ...ids]) })),
       [],
     ),
+    drop: useCallback(
+      (ids: string[]) =>
+        setState(old => ({ active: true, ids: new Set([...old.ids].filter(id => !ids.includes(id))) })),
+      [],
+    ),
     clear: useCallback(() => setState({ active: true, ids: NONE.ids }), []),
     leave: useCallback(() => setState(NONE), []),
   };

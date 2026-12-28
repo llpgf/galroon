@@ -900,6 +900,8 @@ export type CollectionContext = {
     browse_by_files?: boolean;
     /** Play status and favourite of several works in one step, with one undo. */
     progress_batches?: boolean;
+    /** Works without files can be taken out of the collection and put back. */
+    remove_works?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;
