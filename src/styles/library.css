@@ -125,7 +125,7 @@
 
 .facet-panel {
   display: grid;
-  grid-template-columns: 1.3fr 1.3fr 0.8fr 0.8fr 1fr;
+  grid-template-columns: 1.3fr 1.3fr 0.7fr 0.95fr 0.8fr 1fr;
   gap: 24px;
   padding: 6px 0 16px;
   border-top: 1px solid var(--line);
@@ -133,6 +133,12 @@
 .facet {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+}
+.facet-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
 }
 .facet > header {
@@ -234,6 +240,29 @@
 .work-grid.view-details {
   grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr));
   gap: 4px 28px;
+}
+
+/* A month or a year, across the grid. */
+.grid-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 12px 0 -10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.grid-heading:first-child {
+  margin-top: 0;
+}
+.grid-heading small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.view-details .grid-heading {
+  margin-bottom: 4px;
 }
 
 /* Work card */

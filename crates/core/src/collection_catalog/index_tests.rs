@@ -90,6 +90,9 @@ fn add_work(c: &Connection, random: &mut Random, id: &str) {
         ],
     )
     .unwrap();
+    // Around the turn of the year, which comes at another moment elsewhere.
+    let added = [None, Some(1_798_740_000), Some(1_798_700_000), Some(1_798_770_000)][random.below(4)];
+    c.execute("UPDATE works SET added_at=?2 WHERE id=?1", rusqlite::params![id, added]).unwrap();
     for tag in ["t1", "t2", "t3"] {
         if random.below(4) == 0 {
             c.execute("INSERT INTO custom_tag_works VALUES(?1,?2)", [tag, id]).unwrap();
@@ -162,6 +165,7 @@ fn random_query(random: &mut Random) -> Query {
             .into(),
         title_mode: random.pick(&["display", "original"]).into(),
         locale: random.pick(&["en", "ja", "zh-Hant", "de"]).into(),
+        utc_offset: [0, 480, -300][random.below(3)],
         ..Default::default()
     };
     let tags =
@@ -197,6 +201,15 @@ fn random_query(random: &mut Random) -> Query {
         f.excluded_tags = (0..random.below(3)).map(|_| random.pick(&tags).into()).collect();
         f.all_tags = random.below(2) == 0;
     }
+    if random.below(4) == 0 {
+        f.kinds = (0..=random.below(2)).map(|_| random.pick(ROLES).into()).collect();
+    }
+    if random.below(4) == 0 {
+        f.without_kinds = (0..=random.below(2)).map(|_| random.pick(ROLES).into()).collect();
+    }
+    if random.below(5) == 0 {
+        f.added = random.pick(&["2026-12", "2027-01", "unknown", "1999-01"]).into();
+    }
     f.favorites = random.below(8) == 0;
     f.hide_bonus_only = random.below(4) == 0;
     q
@@ -204,7 +217,7 @@ fn random_query(random: &mut Random) -> Query {
 fn indexed(index: &Index, q: &Query) -> (Vec<String>, Value) {
     let ids = index.select(q).map_err(|e| e.0).unwrap();
     let f = index.facets();
-    let facts = json!({"total":index.len(),"filtered":ids.len(),"options":index.options(&q.locale).map_err(|e|e.0).unwrap(),"tag_counts":f.tags,"studio_counts":f.studios,"year_counts":f.years,"language_counts":f.languages,"availability_counts":f.availability,"rating_counts":f.ratings,"favorite_count":f.favorites,"status_counts":f.statuses});
+    let facts = json!({"total":index.len(),"filtered":ids.len(),"options":index.options(&q.locale).map_err(|e|e.0).unwrap(),"tag_counts":f.tags,"studio_counts":f.studios,"year_counts":f.years,"language_counts":f.languages,"availability_counts":f.availability,"kind_counts":f.kinds,"added_counts":index.months(q.utc_offset),"headings":index.headings(q,&ids),"rating_counts":f.ratings,"favorite_count":f.favorites,"status_counts":f.statuses});
     (ids.iter().map(|id| id.to_string()).collect(), facts)
 }
 fn assert_parity(c: &Connection, index: &Index, roots: &Roots, q: &Query, context: &str) {
@@ -270,6 +283,7 @@ const EDITS: &[(&str, bool)] = &[
     ("UPDATE works SET status='playing' WHERE id='w103'", true),
     ("UPDATE works SET status='none' WHERE id='w103'", true),
     ("UPDATE works SET status_since=5 WHERE id='w104'", true),
+    ("UPDATE works SET added_at=5 WHERE id='w104'", true),
     ("UPDATE works SET favorite=1-favorite WHERE id='w105'", true),
     ("UPDATE works SET aliases='[\"Fresh alias\"]' WHERE id='w106'", true),
     ("UPDATE works SET personal_rating=55 WHERE id='w107'", true),

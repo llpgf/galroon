@@ -12,6 +12,7 @@ import {
   Minus,
   MoreHorizontal,
   Plus,
+  Rows3,
   SearchX,
   SlidersHorizontal,
   Sparkles,
@@ -22,7 +23,7 @@ import { lazyPanel } from '../../app/lazyPanel';
 import { useStored } from '../../core/storage';
 import { type Work } from '../../core/api';
 import { coreText } from '../../core/coreText';
-import { useCollectionPage } from '../../core/useCollectionPage';
+import { useCollectionPage, type CollectionPage } from '../../core/useCollectionPage';
 import { Button, IconButton } from '../../ui/Button';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
@@ -33,6 +34,7 @@ import { StatusLabel } from '../../ui/Status';
 import { AddToList } from '../lists/AddToList';
 import { isComplete } from '../lists/smartLists';
 import { LIST_LIMIT, useListScope } from '../lists/useListScope';
+import { ROLES } from '../organize/resourceKinds';
 import { CollectionSearch } from './CollectionSearch';
 import { FacetPanel } from './FacetPanel';
 import { filterRules } from './filterRules';
@@ -42,15 +44,20 @@ import {
   includedTags,
   normalized,
   titleFor,
+  withKind,
   withTag,
   type Filters,
 } from './library';
+import { grouped, monthName } from './groups';
 import {
+  GROUPS_KEY,
   PAGE_SIZE_KEY,
   PAGE_SIZE_OPTIONS,
   SORT_KEY,
   SORT_OPTIONS,
   VIEW_KEY,
+  isGrouped,
+  parseGroups,
   parsePageSize,
   parseSort,
   parseView,
@@ -113,6 +120,7 @@ export function LibraryBrowser({
   canWrite,
   canTag = false,
   canMatchAll = false,
+  byFiles = false,
   onAdd,
   onSource,
   onManageTags,
@@ -136,6 +144,8 @@ export function LibraryBrowser({
   canTag?: boolean;
   /** Core can look for works with every one of several tags. */
   canMatchAll?: boolean;
+  /** Core knows the kinds of files a work has and when it was added. */
+  byFiles?: boolean;
   onAdd: () => void;
   onSource?: () => void;
   onManageTags: () => void;
@@ -148,7 +158,8 @@ export function LibraryBrowser({
   const { t, i18n } = useTranslation();
   const [viewMode, chooseView] = useStored(VIEW_KEY, parseView),
     [sort, chooseSort] = useStored(SORT_KEY, parseSort),
-    [pageSize, choosePageSize] = useStored(PAGE_SIZE_KEY, parsePageSize);
+    [pageSize, choosePageSize] = useStored(PAGE_SIZE_KEY, parsePageSize),
+    [groups, chooseGroups] = useStored(GROUPS_KEY, parseGroups);
   const [filters, setFilters] = useState<Filters>(seed?.filters || emptyFilters),
     [facetsOpen, setFacetsOpen] = useState(false),
     [saving, setSaving] = useState(false);
@@ -170,6 +181,7 @@ export function LibraryBrowser({
     sort,
     titleMode,
     locale: i18n.language,
+    ...(byFiles && { utcOffset: -new Date().getTimezoneOffset() }),
   };
   const catalog = useCollectionPage(request, generation, limit, infinite),
     result = catalog.data,
@@ -178,12 +190,18 @@ export function LibraryBrowser({
     filtered = result?.filtered || 0,
     works = result?.items || [];
   // The covers of the last answer stay, faded and out of reach, until the next one is in: they are no answer to it.
-  const previous = useRef<Work[]>([]);
+  const previous = useRef<CollectionPage | null>(null);
   useEffect(() => {
-    if (result) previous.current = result.items;
+    if (result) previous.current = result;
   }, [result]);
-  const waiting = catalog.loading && !result && previous.current.length > 0,
-    shown = waiting ? previous.current : works;
+  const waiting = catalog.loading && !result && !!previous.current?.items.length,
+    page = waiting ? previous.current : result,
+    shown = page?.items || [];
+  // Under one heading alone it says nothing, and the works of an older Core come without.
+  const headings = groups === 'on' && page?.headings && page.headings.length > 1 ? page.headings : null;
+  const sections = headings
+    ? grouped(shown, headings, page!.offset)
+    : [{ key: '', count: 0, at: 0, items: shown }];
   const selection = useSelection(works.map(work => work.id));
   const selected = useMemo(() => [...selection.ids], [selection.ids]);
 
@@ -235,6 +253,13 @@ export function LibraryBrowser({
     );
   }, [existing]);
   const favorites = !!filters.favorites || status === 'favorite';
+  // While the next answer is on its way, these are still the headings of the last sort.
+  const heading = (key: string) =>
+    key.includes('-')
+      ? monthName(key, i18n.language)
+      : key
+        ? t('yearHeading', { year: key })
+        : t(sort === 'added' ? 'addedUnknown' : 'releaseUnknown');
   const chips: {
     key: string;
     label: string;
@@ -257,6 +282,30 @@ export function LibraryBrowser({
         remove: () => setFilters(previous => withTag(previous, tag, null)),
       };
     }),
+    ...ROLES.filter(kind => filters.kinds?.includes(kind) || filters.withoutKinds?.includes(kind)).map(
+      kind => {
+        const excluded = !!filters.withoutKinds?.includes(kind);
+        return {
+          key: 'kind:' + kind,
+          label: t('role_' + kind),
+          excluded,
+          onInvert: () => setFilters(previous => withKind(previous, kind, excluded ? 'in' : 'out')),
+          remove: () => setFilters(previous => withKind(previous, kind, null)),
+        };
+      },
+    ),
+    ...(filters.added
+      ? [
+          {
+            key: 'added',
+            label: t('addedIn', {
+              month:
+                filters.added === 'unknown' ? t('addedUnknown') : monthName(filters.added, i18n.language),
+            }),
+            remove: () => setFilters(previous => ({ ...previous, added: '' })),
+          },
+        ]
+      : []),
   ];
   const filtering = !!query || status !== 'all' || favorites || !!filters.hideBonusOnly || chips.length > 0;
   const clear = () => {
@@ -266,6 +315,9 @@ export function LibraryBrowser({
   };
   const rules = filterRules({ filters, status, query, sort }, (kind, value) => {
     if (kind === 'tags') return tagLabel(value);
+    if (kind === 'kinds') return t('role_' + value);
+    if (kind === 'withoutKinds') return t('filterWithout', { tag: t('role_' + value) });
+    if (kind === 'added') return chips.find(chip => chip.key === 'added')!.label;
     if (kind === 'withoutTag') return t('filterWithout', { tag: tagLabel(value) });
     if (kind === 'favorites') return t('favorite');
     if (kind === 'status') return t(value);
@@ -429,6 +481,15 @@ export function LibraryBrowser({
                     >
                       {t('hideBonusOnly')}
                     </MenuItem>
+                    {byFiles && isGrouped(sort) && (
+                      <MenuItem
+                        icon={<Rows3 size={16} />}
+                        checked={groups === 'on'}
+                        onSelect={() => chooseGroups(groups === 'on' ? 'off' : 'on')}
+                      >
+                        {t(sort === 'added' ? 'groupByMonth' : 'groupByYear')}
+                      </MenuItem>
+                    )}
                     {canWrite && (
                       <>
                         <MenuItem
@@ -577,6 +638,8 @@ export function LibraryBrowser({
               year: metadata?.year_counts,
               language: metadata?.language_counts,
               availability: metadata?.availability_counts,
+              kind: metadata?.kind_counts,
+              added: metadata?.added_counts,
             }}
             onManageTags={onManageTags}
           />
@@ -633,21 +696,30 @@ export function LibraryBrowser({
             aria-hidden={waiting || undefined}
             inert={waiting}
           >
-            {shown.map(work => (
-              <WorkCard
-                key={work.id}
-                work={work}
-                safe={safe}
-                titleMode={titleMode}
-                detailed={viewMode === 'details'}
-                selected={selection.active ? selection.ids.has(work.id) : undefined}
-                onSelect={canWrite ? range => selection.pick(work.id, range) : undefined}
-                onOpen={onSelect}
-                onFiles={onFiles}
-                onStatus={onStatus}
-                onStudio={onStudio}
-              />
-            ))}
+            {/* One flat row of children: a card keeps its place in the page when it moves under another heading. */}
+            {sections.flatMap(section => [
+              headings && (
+                <h2 key={'at-' + section.at} className="grid-heading">
+                  {heading(section.key)}
+                  <small>{section.count}</small>
+                </h2>
+              ),
+              ...section.items.map(work => (
+                <WorkCard
+                  key={work.id}
+                  work={work}
+                  safe={safe}
+                  titleMode={titleMode}
+                  detailed={viewMode === 'details'}
+                  selected={selection.active ? selection.ids.has(work.id) : undefined}
+                  onSelect={canWrite ? range => selection.pick(work.id, range) : undefined}
+                  onOpen={onSelect}
+                  onFiles={onFiles}
+                  onStatus={onStatus}
+                  onStudio={onStudio}
+                />
+              )),
+            ])}
           </div>
         )}
         {!infinite && pages > 1 && (

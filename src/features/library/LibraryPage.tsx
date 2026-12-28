@@ -30,6 +30,7 @@ export function LibraryPage({ active }: { active: boolean }) {
       canWrite={canWrite}
       canTag={canWrite && !!context?.capabilities.tag_batches}
       canMatchAll={!!context?.capabilities.tag_match_all}
+      byFiles={!!context?.capabilities.browse_by_files}
       onAdd={() => open({ kind: 'match' })}
       onSource={canFile ? () => open({ kind: 'addSource' }) : undefined}
       onManageTags={() => go('tags')}

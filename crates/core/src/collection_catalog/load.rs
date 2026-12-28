@@ -14,11 +14,11 @@ use std::{
 
 type R<T> = Result<T, ApiError>;
 
-const WORKS: &str = "SELECT id,title,original_title,developer,released,tags,status,favorite,aliases,rowid,personal_rating,status_since FROM works w WHERE merged_into IS NULL AND NOT EXISTS(SELECT 1 FROM bangumi_links b WHERE b.work_id=w.id AND b.hidden=1) AND NOT EXISTS(SELECT 1 FROM vndb_sync_links b WHERE b.work_id=w.id AND b.hidden=1)";
+const WORKS: &str = "SELECT id,title,original_title,developer,released,tags,status,favorite,aliases,rowid,personal_rating,status_since,added_at FROM works w WHERE merged_into IS NULL AND NOT EXISTS(SELECT 1 FROM bangumi_links b WHERE b.work_id=w.id AND b.hidden=1) AND NOT EXISTS(SELECT 1 FROM vndb_sync_links b WHERE b.work_id=w.id AND b.hidden=1)";
 const LANGUAGES: &str =
     "SELECT w.work_id,e.languages FROM work_releases w JOIN releases e ON e.id=w.release_id WHERE 1";
 /// One row per use of a resource. Resources without indexed files are not exposed to the collection.
-const RESOURCES: &str = "SELECT w.work_id,r.id,r.root_id,w.role IN ('extra','soundtrack','drama','save'),EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id) FROM resource_bindings w JOIN resources r ON r.id=w.resource_id JOIN roots rt ON rt.id=r.root_id WHERE 1";
+const RESOURCES: &str = "SELECT w.work_id,r.id,r.root_id,w.role IN ('extra','soundtrack','drama','save'),w.role,EXISTS(SELECT 1 FROM resource_files rf WHERE rf.resource_id=r.id) FROM resource_bindings w JOIN resources r ON r.id=w.resource_id JOIN roots rt ON rt.id=r.root_id WHERE 1";
 /// Only files that are not simply present, which are few. CROSS JOIN keeps SQLite from visiting every file
 /// of every resource first.
 const PROBLEM_FILES: &str = "SELECT rf.resource_id,f.availability FROM files f CROSS JOIN resource_files rf ON rf.file_id=f.id WHERE f.availability<>'present'";
@@ -95,7 +95,11 @@ fn resources(
             works[at].bonus_only = false;
             with_main.insert(at);
         }
-        if row.get::<_, bool>(4)? {
+        if row.get::<_, bool>(5)? {
+            let role = row.get_ref(4)?.as_str()?;
+            if let Some(kind) = filter::KINDS.iter().position(|kind| *kind == role) {
+                works[at].kinds |= 1 << kind;
+            }
             let problem = problems.get(row.get_ref(1)?.as_str()?).copied().unwrap_or(0);
             let online = match roots.get(row.get_ref(2)?.as_str()?) {
                 Some(true) if problem == 0 => AVAILABLE,
@@ -161,11 +165,13 @@ fn work(row: &Row<'_>, terms: &mut Terms) -> rusqlite::Result<Work> {
         year: (!year.is_empty()).then(|| terms.label(&year)),
         released: released.into(),
         status_since: row.get(11)?,
+        added_at: row.get(12)?,
         rating: row.get(10)?,
         status: terms.key(text(6)?),
         favorite: row.get::<_, i64>(7)? == 1,
         bonus_only: false,
         states: 0,
+        kinds: 0,
         tag_keys: tags.iter().map(|label| terms.key_of(*label)).collect(),
         studio,
         tags,

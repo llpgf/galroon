@@ -1,4 +1,4 @@
-import type { Work, Resource, Root, Edition } from '../../core/api';
+import type { Binding, Work, Resource, Root, Edition } from '../../core/api';
 import { fuzzyIncludes } from './search';
 export type Availability =
   'has_resources' | 'available' | 'missing' | 'unverified' | 'offline' | 'unknown' | 'no_resources';
@@ -14,6 +14,11 @@ export type Filters = {
   allTags?: boolean;
   favorites?: boolean;
   hideBonusOnly?: boolean;
+  /** Kinds of files a work has to have on disk, every one of them, and those it must not have. */
+  kinds?: Binding['role'][];
+  withoutKinds?: Binding['role'][];
+  /** The month a work joined the collection, as `2026-12`. */
+  added?: string;
 };
 export const emptyFilters: Filters = { studio: '', year: '', language: '', tag: '', availability: '' };
 /** The chosen tags that works should have, without those they should not. */
@@ -32,6 +37,15 @@ export function withTag(filters: Filters, tag: string, wish: 'in' | 'out' | null
     ...filters,
     tags: tags.includes(tag) ? tags : [...tags, tag],
     excludedTags: wish === 'out' ? [...others, tag] : others,
+  };
+}
+/** Off, has it, does not have it, off again. */
+export function withKind(filters: Filters, kind: Binding['role'], wish: 'in' | 'out' | null): Filters {
+  const others = (list: Filters['kinds'] = []) => list.filter(other => other !== kind);
+  return {
+    ...filters,
+    kinds: wish === 'in' ? [...others(filters.kinds), kind] : others(filters.kinds),
+    withoutKinds: wish === 'out' ? [...others(filters.withoutKinds), kind] : others(filters.withoutKinds),
   };
 }
 export type Entry = {

@@ -296,11 +296,15 @@ fn an_upgrade_first_saves_a_copy_that_can_be_opened_on_its_own() {
     let c = app.db.lock().unwrap();
     assert_sound(&c);
     let kept = tables(&c);
-    let personal = |t: &Tables| {
-        ["works", "resource_bindings", "releases", "custom_tags", "custom_tag_works", "curated_lists"]
-            .map(|name| t[name].clone())
-    };
-    assert_eq!(personal(&before), personal(&kept));
+    for name in ["works", "resource_bindings", "releases", "custom_tags", "custom_tag_works", "curated_lists"]
+    {
+        assert_eq!(before[name].len(), kept[name].len(), "{name}");
+        for (id, row) in &before[name] {
+            // Columns that came later are not in the copy.
+            let stored = |(column, _): &(&String, &Sql)| row.0.contains_key(*column);
+            assert!(row.0.iter().eq(kept[name][id].0.iter().filter(stored)), "{name}: {row:?}");
+        }
+    }
 }
 
 #[test]

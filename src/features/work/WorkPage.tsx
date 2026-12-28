@@ -7,6 +7,7 @@ import { api, isDesktop, type Resource, type Work } from '../../core/api';
 import { editWork } from '../../core/editWork';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Feedback';
+import { dayName } from '../library/groups';
 import { titleFor } from '../library/library';
 import type { DiscoveryQuery } from './discovery';
 import { FactPanel } from './Detail';
@@ -217,6 +218,7 @@ export function WorkPage({
                 ),
               ],
               [t('editionPlatforms'), allOf(e => e.platforms).join('、')],
+              [t('addedOn'), work.added_at ? dayName(work.added_at, i18n.language) : ''],
             ]}
           />
           {canWrite && <SyncSection work={work} onChanged={refresh} onHidden={onBack} />}
