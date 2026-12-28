@@ -59,6 +59,7 @@ pub mod lan_tls;
 pub mod library_care;
 pub mod list_shelf;
 pub mod lists;
+pub mod local_copies;
 pub mod local_transfer;
 mod managed_root;
 pub mod manual_profile;

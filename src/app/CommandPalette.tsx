@@ -91,6 +91,7 @@ const PAGES: View[] = [
   'organize',
   'tasks',
   'sources',
+  'copies',
   'quarantine',
   'settings',
 ];
@@ -419,6 +420,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const pages = PAGES.filter(
       view =>
         (view === 'quarantine' ? canFile : canWrite || view !== 'organize') &&
+        (isDesktop || view !== 'copies') &&
         typed &&
         (t(view).toLowerCase().includes(typed) || view.startsWith(typed)),
     );

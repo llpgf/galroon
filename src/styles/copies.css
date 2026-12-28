@@ -1,0 +1,94 @@
+/* What was copied to this computer: the page, and the line on a work's page. */
+.copies-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 8px;
+}
+.copy-drives {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.copy-drives li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.copy-drives :is(svg, span) {
+  color: var(--muted);
+}
+.copies-page .copy-list li {
+  padding: 8px 0;
+}
+.copy-work {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.copy-work .cover {
+  flex: none;
+  width: 44px;
+}
+.copy-work:hover strong {
+  color: var(--accent);
+}
+.copy-when {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.copy-size {
+  flex: none;
+  min-width: 76px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.copies-page li:not([data-state="present"]) .copy-work {
+  opacity: 0.6;
+}
+.copy-folder {
+  overflow-wrap: anywhere;
+}
+.copy-changed {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.copies-here {
+  margin-top: 12px;
+}
+.copies-here > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius);
+  background: var(--fill);
+}
+.copies-here > div + div {
+  margin-top: 6px;
+}
+.copies-here > div > svg {
+  flex: none;
+  color: var(--ok);
+}

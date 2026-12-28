@@ -7,6 +7,7 @@ import { api, isDesktop, type Resource, type Work } from '../../core/api';
 import { editWork } from '../../core/editWork';
 import { Button } from '../../ui/Button';
 import { useToast } from '../../ui/Feedback';
+import { CopiesHere } from '../copies/CopiesHere';
 import { dayName } from '../library/groups';
 import { titleFor } from '../library/library';
 import type { DiscoveryQuery } from './discovery';
@@ -201,6 +202,7 @@ export function WorkPage({
           onNeedsMapping={setMapping}
           onCopyToPc={isDesktop ? () => setCopying(true) : undefined}
           copyState={copyState}
+          here={isDesktop && context && <CopiesHere library={context.library.id} work={work} />}
           onAll={showFiles}
         />
       }
@@ -266,6 +268,7 @@ export function WorkPage({
           work={work}
           resources={files}
           roots={roots}
+          library={context?.library.id || ''}
           onClose={() => setCopying(false)}
           onMap={setMapping}
         />

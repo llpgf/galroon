@@ -41,6 +41,7 @@ export function QuickFiles({
   onNeedsMapping,
   onCopyToPc,
   copyState,
+  here,
   onAll,
 }: {
   work: Work;
@@ -50,6 +51,8 @@ export function QuickFiles({
   onCopyToPc?: () => void;
   /** A copy of this work that is running or went wrong, in a few words. */
   copyState?: { text: string; failed?: boolean };
+  /** What this computer already has of it. */
+  here?: ReactNode;
   onAll: () => void;
 }) {
   const { t } = useTranslation();
@@ -135,6 +138,7 @@ export function QuickFiles({
           {error}
         </p>
       )}
+      {here}
       <ul>
         {mine.slice(0, 7).map(({ resource, role }) => {
           const path = resolveResourcePath(resource, roots).copyPath;

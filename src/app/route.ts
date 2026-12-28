@@ -9,6 +9,7 @@ export const VIEWS = [
   'organize',
   'sources',
   'tasks',
+  'copies',
   'quarantine',
   'settings',
 ] as const;

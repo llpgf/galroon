@@ -39,6 +39,9 @@ pub struct TransferRequest {
     pub items: Vec<TransferItem>,
     #[serde(default)]
     pub extract: bool,
+    /// The work these files belong to, so that the copy can be found again.
+    #[serde(default)]
+    pub about: Option<crate::local_copies::About>,
 }
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct Progress {
@@ -295,6 +298,7 @@ mod tests {
             folder: "Game: Title?".into(),
             items,
             extract: false,
+            about: None,
         }
     }
     fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf) {

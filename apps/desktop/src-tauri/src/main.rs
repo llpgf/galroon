@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use tauri::Manager;
 mod controller;
+mod copies;
 mod paired;
 mod sample;
 mod transfer;
@@ -193,6 +194,10 @@ fn main() {
         transfer::local_transfer_start,
         transfer::local_transfer_status,
         transfer::local_transfer_cancel,
+        copies::local_copies,
+        copies::local_space,
+        copies::local_copy_forget,
+        copies::local_copy_remove,
         core_session,
         stop_core,
         prepare_desktop_update,
