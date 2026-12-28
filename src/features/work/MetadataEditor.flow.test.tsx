@@ -33,7 +33,7 @@ import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { Notice } from '../../ui/Feedback';
 import { Segmented } from '../../ui/Segmented';
-import type { Work } from '../../core/api';
+import { ApiRequestError, type Work } from '../../core/api';
 const work: Work = {
   id: 'w/1',
   title: 'Title',
@@ -166,6 +166,52 @@ describe('MetadataEditor flows', () => {
     const saves = apiMock.api.mock.calls.filter(([, body]) => body !== undefined);
     expect(saves.map(([, body]) => body.revision)).toEqual([1, 2]);
     expect(editor.onClose).toHaveBeenCalledTimes(1);
+  });
+  it('saves over a change to something else, and leaves a change to the same field to the person', async () => {
+    const conflict = new ApiRequestError('This work changed.', 409, 'revision_conflict');
+    const now: MetadataSnapshot = {
+      source: { title: 'Title', description: 'Filled in' },
+      overrides: {},
+      revision: 4,
+    };
+    let reads = 0,
+      latest = now;
+    apiMock.api.mockImplementation(async (_path: string, body?: { revision: number }) => {
+      if (body === undefined) return reads++ ? latest : snapshot;
+      if (body.revision === 1) throw conflict;
+      return { revision: body.revision + 1 };
+    });
+    const type = (editor: ReturnType<typeof open>) =>
+      editor
+        .render()
+        .find(el => el.type === 'input' && el.props.value === 'Title')!
+        .props.onChange({ target: { value: 'My title' } });
+    const editor = open();
+    await settle();
+    type(editor);
+    button(editor.render(), 'Save')!.props.onClick();
+    await settle();
+    const saves = () =>
+      apiMock.api.mock.calls.filter(([, body]) => body !== undefined).map(([, body]) => body);
+    expect(saves().map(body => body.revision)).toEqual([1, 4]);
+    expect(saves()[1].patch).toEqual({ title: 'My title' });
+    expect(editor.onClose).toHaveBeenCalledTimes(1);
+
+    apiMock.api.mockClear();
+    reads = 0;
+    latest = {
+      ...now,
+      overrides: { title: 'Their title' },
+      preferences: { title: 'manual' },
+    } as MetadataSnapshot;
+    const other = open();
+    await settle();
+    type(other);
+    button(other.render(), 'Save')!.props.onClick();
+    await settle();
+    expect(saves()).toHaveLength(1);
+    expect(errorText(other.render())).toBeTruthy();
+    expect(other.onClose).not.toHaveBeenCalled();
   });
   it('a source fetch adopts the fetched revision for the next save', async () => {
     apiMock.api.mockImplementation(async (path: string, body?: { revision: number }) =>
