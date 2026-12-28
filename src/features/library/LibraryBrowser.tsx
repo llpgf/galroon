@@ -64,6 +64,7 @@ import {
   type CollectionPageSize,
   type CollectionSort,
 } from './libraryPrefs';
+import { RemoveWorks } from './RemoveWorks';
 import { SelectionBar } from './SelectionBar';
 import { TagFilter } from './TagFilter';
 import { TagSheet } from './TagSheet';
@@ -121,6 +122,7 @@ export function LibraryBrowser({
   canWrite,
   canTag = false,
   onProgress,
+  canRemove = false,
   canMatchAll = false,
   byFiles = false,
   onAdd,
@@ -145,6 +147,8 @@ export function LibraryBrowser({
   /** Core can change several tags on several works at once. */
   canTag?: boolean;
   /** Status or favourite of all these works in one step. Missing when Core is too old for it. */
+  /** Core can take works without files out of the collection. */
+  canRemove?: boolean;
   onProgress?: (ids: string[], patch: Progress) => void;
   /** Core can look for works with every one of several tags. */
   canMatchAll?: boolean;
@@ -166,7 +170,8 @@ export function LibraryBrowser({
     [groups, chooseGroups] = useStored(GROUPS_KEY, parseGroups);
   const [filters, setFilters] = useState<Filters>(seed?.filters || emptyFilters),
     [facetsOpen, setFacetsOpen] = useState(false),
-    [saving, setSaving] = useState(false);
+    [saving, setSaving] = useState(false),
+    [removing, setRemoving] = useState(false);
   const [tagging, setTagging] = useState(false);
   // A seed from elsewhere (statistics, a tag, home) replaces the filters once per request.
   const seeded = useRef(seed);
@@ -371,6 +376,7 @@ export function LibraryBrowser({
       usable &&
       !!onProgress &&
       (() => document.querySelector<HTMLElement>('.selection-progress > button')?.click()),
+    delete: usable && canRemove && (() => setRemoving(true)),
     l: usable && !toList.busy && (() => scope(selected)),
   };
   useEffect(() => {
@@ -570,6 +576,7 @@ export function LibraryBrowser({
               busy={toList.busy || !result}
               onTags={canTag ? () => setTagging(true) : undefined}
               onProgress={onProgress && (patch => onProgress(selected, patch))}
+              onRemove={canRemove ? () => setRemoving(true) : undefined}
               onList={() => scope(selected)}
               onAll={() => void selectAll()}
               onClear={selection.clear}
@@ -755,6 +762,18 @@ export function LibraryBrowser({
         )}
       </div>
       {toList.members && <AddToList members={toList.members} onClose={toList.close} />}
+      {removing && (
+        <RemoveWorks
+          ids={selected}
+          title={selected.length === 1 ? titleOf(selected[0]) : undefined}
+          onClose={() => setRemoving(false)}
+          onRemoved={gone => {
+            setRemoving(false);
+            if (gone.length === selected.length) leaveSelection();
+            else selection.drop(gone);
+          }}
+        />
+      )}
       {tagging && (
         <TagSheet
           workIds={selected}

@@ -293,6 +293,7 @@ Compatibility exception: `/resources/page` is identical for desktop and web exce
 | `/api/entity-tags/{id}` | 原樣 | 無實體路徑欄位 |
 | `/api/custom-tags` | 原樣 | 無實體路徑欄位 |
 | `/api/custom-tags/assignments`、`/batch`、`/batch/undo` | 拒絕（403） | 需要完整寫入權限；無實體路徑欄位。`capabilities.tag_batches` 表示可用，見 `docs/features/TAG_MANAGEMENT.md` |
+| `/api/works/removed`、`/restore`、`/forget` | 拒絕（403） | 需要編輯權限；無實體路徑欄位。`POST {ids}` 移除沒有檔案的作品，回傳 `removed` 和仍有檔案的數目 `with_files`；`GET` 列出移除過的；`restore` 原樣放回，已另有同一部作品時不放回並計入 `taken`；`forget` 永久刪除紀錄。`capabilities.remove_works` 表示可用，見 `docs/features/LIBRARY_CARE.md` |
 | `/api/works/progress`、`/api/works/progress/undo` | 拒絕（403） | 需要編輯權限；無實體路徑欄位。一次改多部作品的狀態或最愛：`{work_ids, status?, favorite?}` 回傳 `changed`，裡面是每部作品原來的值；原樣送回 `undo` 的 `works` 就會改回去，之後又被改過的作品保留新的值。`capabilities.progress_batches` 表示可用 |
 | `/api/custom-tags/{id}/entities` | 原樣 | 無實體路徑欄位。貼有標籤的人物、角色和公司，只用已存的資料，不連 VNDB。`capabilities.tag_pages` 表示可用，`/api/custom-tags?summary=true` 也才有 `cover_keys` |
 | `/api/custom-tags/{id}/membership` | 拒絕（403） | 既有 desktop 編輯權限 |

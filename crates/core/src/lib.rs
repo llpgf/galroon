@@ -85,6 +85,7 @@ pub mod relation_projection;
 pub mod release_calendar;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub mod remote;
+mod removed_works;
 pub mod resource_catalog;
 pub mod resource_kinds;
 pub mod resource_members_page;
@@ -551,6 +552,9 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/custom-tags/assignments", post(tag_batches::assignments))
         .route("/api/custom-tags/batch", post(tag_batches::batch))
         .route("/api/custom-tags/batch/undo", post(tag_batches::undo))
+        .route("/api/works/removed", get(removed_works::list).post(removed_works::remove))
+        .route("/api/works/removed/restore", post(removed_works::restore))
+        .route("/api/works/removed/forget", post(removed_works::forget))
         .route("/api/works/progress", post(progress::batch))
         .route("/api/works/progress/undo", post(progress::undo))
         .route("/api/custom-tags/{id}", post(custom_tags::edit))

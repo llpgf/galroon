@@ -366,6 +366,15 @@ const SKIPPED = {
   total: 5,
   reasons: { backup: 1, excluded: 1, link: 1, system: 1, unknown: 1 },
 };
+const REMOVED = {
+  items: works.slice(6, 9).map((work, i) => ({
+    id: `gone${i}`,
+    title: work.title,
+    original_title: work.title,
+    cover: '',
+    removed: Math.floor(Date.now() / 1000) - (i * 9 + 1) * 86400,
+  })),
+};
 export const PREFERRED = {
   works: 214,
   fields: { title: 214, description: 180 },
@@ -383,6 +392,7 @@ const care =
   async page => {
     await answer(page, '/files/missing', MISSING);
     await answer(page, '/files/skipped', SKIPPED);
+    await answer(page, '/works/removed', REMOVED);
     await answer(page, '/metadata/defaults/preview', PREFERRED);
     await section('care', then)(page, undefined as never);
   };
