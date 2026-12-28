@@ -11,6 +11,8 @@ export function Popover({
   badge,
   align = 'end',
   floating,
+  disabled,
+  shortcut,
   children,
   className = '',
 }: {
@@ -22,6 +24,9 @@ export function Popover({
   align?: 'start' | 'end';
   /** For a button inside something that scrolls and would cut the panel off: it is placed on the window instead. */
   floating?: boolean;
+  disabled?: boolean;
+  /** The key that opens it, for those who can't see a hint. */
+  shortcut?: string;
   children: ReactNode | ((close: () => void) => ReactNode);
   className?: string;
 }) {
@@ -78,7 +83,14 @@ export function Popover({
           {icon}
         </IconButton>
       ) : (
-        <button type="button" className="btn btn-secondary btn-m" aria-label={label} {...trigger}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-m"
+          aria-label={label}
+          disabled={disabled}
+          aria-keyshortcuts={shortcut}
+          {...trigger}
+        >
           {icon}
           {text}
           {!!badge && <span className="count-badge">{badge}</span>}

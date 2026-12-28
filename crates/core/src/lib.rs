@@ -74,6 +74,7 @@ pub mod organize_batch;
 pub mod pairing;
 pub mod permissions;
 pub mod plans;
+mod progress;
 mod read_pool;
 pub mod relation_correction_index;
 pub mod relation_correction_store;
@@ -550,6 +551,8 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/custom-tags/assignments", post(tag_batches::assignments))
         .route("/api/custom-tags/batch", post(tag_batches::batch))
         .route("/api/custom-tags/batch/undo", post(tag_batches::undo))
+        .route("/api/works/progress", post(progress::batch))
+        .route("/api/works/progress/undo", post(progress::undo))
         .route("/api/custom-tags/{id}", post(custom_tags::edit))
         .route("/api/custom-tags/{id}/membership", get(custom_tags::membership))
         .route("/api/custom-tags/{id}/entities", get(entity_tags::tagged))
@@ -897,9 +900,7 @@ async fn update_work(
     }
     for field in ["title", "notes", "status"] {
         if let Some(value) = v[field].as_str() {
-            if field == "status"
-                && !["none", "backlog", "playing", "completed", "on_hold", "dropped"].contains(&value)
-            {
+            if field == "status" && !progress::STATUSES.contains(&value) {
                 return Err(ApiError(crate::say::STATUS_UNKNOWN.into()));
             }
             c.execute(&format!("UPDATE works SET {field}=?2 WHERE id=?1"), params![wid, value])?;

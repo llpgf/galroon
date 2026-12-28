@@ -181,6 +181,7 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     },
   ],
   ['library-select', choosing()],
+  ['library-progress', choosing(page => page.locator('.selection-progress > button').click())],
   [
     'library-tags',
     choosing(async page => {
@@ -441,6 +442,7 @@ const LIGHT = [
     'home-calendar',
     'library',
     'library-select',
+    'library-progress',
     'library-tags',
     'library-tag-filter',
     'tags',
@@ -474,6 +476,7 @@ const LIGHT = [
     'home-calendar',
     'library',
     'library-select',
+    'library-progress',
     'library-tags',
     'library-tag-filter',
     'tags',
@@ -508,6 +511,7 @@ const LIGHT = [
     'list-picking-covers',
     'list-cover',
     'library-select',
+    'library-progress',
     'library-tags',
     'favourites',
     'favourites-synced',

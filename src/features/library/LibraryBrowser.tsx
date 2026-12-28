@@ -67,6 +67,7 @@ import {
 import { SelectionBar } from './SelectionBar';
 import { TagFilter } from './TagFilter';
 import { TagSheet } from './TagSheet';
+import type { Progress } from './useProgressBatch';
 import { useSelection } from './useSelection';
 import { WorkCard, type WorkCardActions } from './WorkCard';
 
@@ -119,6 +120,7 @@ export function LibraryBrowser({
   safe,
   canWrite,
   canTag = false,
+  onProgress,
   canMatchAll = false,
   byFiles = false,
   onAdd,
@@ -142,6 +144,8 @@ export function LibraryBrowser({
   canWrite: boolean;
   /** Core can change several tags on several works at once. */
   canTag?: boolean;
+  /** Status or favourite of all these works in one step. Missing when Core is too old for it. */
+  onProgress?: (ids: string[], patch: Progress) => void;
   /** Core can look for works with every one of several tags. */
   canMatchAll?: boolean;
   /** Core knows the kinds of files a work has and when it was added. */
@@ -363,6 +367,10 @@ export function LibraryBrowser({
   keys.current = {
     escape: leaveSelection,
     t: usable && canTag && (() => setTagging(true)),
+    s:
+      usable &&
+      !!onProgress &&
+      (() => document.querySelector<HTMLElement>('.selection-progress > button')?.click()),
     l: usable && !toList.busy && (() => scope(selected)),
   };
   useEffect(() => {
@@ -561,6 +569,7 @@ export function LibraryBrowser({
               all={filtered}
               busy={toList.busy || !result}
               onTags={canTag ? () => setTagging(true) : undefined}
+              onProgress={onProgress && (patch => onProgress(selected, patch))}
               onList={() => scope(selected)}
               onAll={() => void selectAll()}
               onClear={selection.clear}

@@ -6,6 +6,7 @@ import { usePreferences } from '../../app/preferences';
 import { useToast } from '../../ui/Feedback';
 import { useOpenFiles } from '../work/useOpenFiles';
 import { useQuickEdit } from '../work/useQuickEdit';
+import { useProgressBatch } from './useProgressBatch';
 import { LibraryBrowser } from './LibraryBrowser';
 
 export function LibraryPage({ active }: { active: boolean }) {
@@ -16,7 +17,8 @@ export function LibraryPage({ active }: { active: boolean }) {
   const { t } = useTranslation(),
     toast = useToast();
   const files = useOpenFiles(),
-    edit = useQuickEdit();
+    edit = useQuickEdit(),
+    several = useProgressBatch();
   return (
     <LibraryBrowser
       active={active}
@@ -29,6 +31,11 @@ export function LibraryPage({ active }: { active: boolean }) {
       safe={safe}
       canWrite={canWrite}
       canTag={canWrite && !!context?.capabilities.tag_batches}
+      onProgress={
+        canWrite && context?.capabilities.progress_batches
+          ? (ids, patch) => void several(ids, patch)
+          : undefined
+      }
       canMatchAll={!!context?.capabilities.tag_match_all}
       byFiles={!!context?.capabilities.browse_by_files}
       onAdd={() => open({ kind: 'match' })}
