@@ -36,6 +36,7 @@ const groups = (): [string, Shortcut[]][] => [
       ['shortcutChoose', [['X']]],
       ['shortcutChooseRange', [['Shift X']]],
       ['shortcutTags', [['T']]],
+      ['shortcutProgress', [['S']]],
       ['shortcutList', [['L']]],
       ['shortcutTagsUndo', [[shortcut('Z')]]],
     ],

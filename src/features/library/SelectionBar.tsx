@@ -1,7 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { CheckCheck, ListPlus, Tag, X } from 'lucide-react';
+import { CheckCheck, CircleDashed, Heart, HeartOff, ListPlus, Tag, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button, IconButton } from '../../ui/Button';
+import { MenuItem, Popover } from '../../ui/Menu';
+import { PLAY_STATUSES, StatusLabel } from '../../ui/Status';
+import type { Progress } from './useProgressBatch';
 
 /** What can be done with the chosen works. It lies over the controls of the page, so the covers stay where they are. */
 export function SelectionBar({
@@ -10,6 +13,7 @@ export function SelectionBar({
   all,
   busy,
   onTags,
+  onProgress,
   onList,
   onAll,
   onClear,
@@ -22,6 +26,8 @@ export function SelectionBar({
   busy: boolean;
   /** Missing when Core is too old for it. */
   onTags?: () => void;
+  /** Missing when Core is too old for it. */
+  onProgress?: (patch: Progress) => void;
   onList: () => void;
   onAll: () => void;
   onClear: () => void;
@@ -59,6 +65,40 @@ export function SelectionBar({
       >
         {t('listAdd')}
       </Button>
+      {onProgress && (
+        <Popover
+          align="start"
+          className="selection-progress"
+          label={t('selectionProgress')}
+          icon={<CircleDashed size={16} />}
+          text={t('selectionProgress')}
+          shortcut="S"
+          disabled={none || busy}
+        >
+          {close => {
+            const choose = (patch: Progress) => () => {
+              close();
+              onProgress(patch);
+            };
+            return (
+              <>
+                {[...PLAY_STATUSES, 'none' as const].map(status => (
+                  <MenuItem key={status} onSelect={choose({ status })}>
+                    <StatusLabel status={status} />
+                  </MenuItem>
+                ))}
+                <hr />
+                <MenuItem icon={<Heart size={16} />} onSelect={choose({ favorite: true })}>
+                  {t('selectionLove')}
+                </MenuItem>
+                <MenuItem icon={<HeartOff size={16} />} onSelect={choose({ favorite: false })}>
+                  {t('selectionUnlove')}
+                </MenuItem>
+              </>
+            );
+          }}
+        </Popover>
+      )}
       <span className="selection-bar-end">
         {all > 0 && (
           <Button
