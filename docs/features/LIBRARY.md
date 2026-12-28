@@ -2,6 +2,16 @@
 
 The collection shows one card per work. Shared editions or resources do not duplicate that card. Search matches title, original title, aliases, translated titles, studio and tags; see [Search](#search) for how forgiving it is and for finding people.
 
+## Months, years and files
+
+Sorted by when they were added, works stand under the month they joined the collection; sorted by release, under the year. The headings count the whole result, not the page, and can be turned off in the menu of the page. A single heading says nothing and is not shown. The month is the one where the reader is: the page sends its distance from UTC.
+
+`works.added_at` (schema 61) is set when a work is made. For older works the upgrade takes the day a file was first given to it, and never a later one than that of a work that came after it. Without any such history it stays unknown.
+
+**Files it has** narrows the collection to works with a soundtrack, bonus material, save data, a patch and so on. A second press asks for works without it, a third clears it. Several kinds are all needed. Only files that are indexed count, also when their source is offline.
+
+Smart lists have no rules for these two; saving one names them as left out.
+
 ## Search
 
 The palette (Ctrl/⌘ K, or `/`) finds works, people, characters and studios; `GET /api/search?q=` answers it. The collection's own search box shows the same works, with filters and sorting applied.

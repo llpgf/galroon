@@ -119,7 +119,7 @@ fn triggers() -> Vec<(String, String)> {
         ("DELETE ON works".into(), report("OLD.id")),
         (format!("UPDATE ON works WHEN {own}"), report("NEW.id")),
         // Not named in a condition: a WHEN clause would tie the column to this trigger in ALTER TABLE.
-        ("UPDATE OF status_since ON works".into(), report("NEW.id")),
+        ("UPDATE OF status_since,added_at ON works".into(), report("NEW.id")),
         // A merged work passes its custom tags on, so both the old and the new target change.
         (
             format!("UPDATE ON works WHEN {}", differs(&["id", "merged_into"])),

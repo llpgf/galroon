@@ -44,11 +44,14 @@ pub(super) struct Work {
     pub year: Option<u32>,
     pub released: Box<str>,
     pub status_since: Option<i64>,
+    pub added_at: Option<i64>,
     pub rating: Option<i64>,
     pub status: u32,
     pub favorite: bool,
     pub bonus_only: bool,
     pub states: u8,
+    /// The kinds of its indexed files, in the order of [`filter::KINDS`].
+    pub kinds: u8,
     pub studio: Option<u32>,
     /// Display names as stored.
     pub tags: Vec<u32>,
@@ -343,6 +346,30 @@ impl Index {
         orders.push(TitleOrder { locale: locale.to_owned(), original, order: order.clone() });
         Ok(order)
     }
+    /// How many of these works stand under each heading, in the order they are shown. None for a sort without any.
+    pub(super) fn headings(&self, q: &Query, ids: &[Arc<str>]) -> Option<Vec<(String, usize)>> {
+        filter::heading(&q.sort, None, "", 0)?;
+        let works = self.works.iter().map(|work| (&*work.id, work)).collect::<HashMap<_, _>>();
+        let mut headings = Vec::<(String, usize)>::new();
+        for work in ids.iter().filter_map(|id| works.get(&**id)) {
+            let heading =
+                filter::heading(&q.sort, work.added_at, &work.released, q.utc_offset).unwrap_or_default();
+            match headings.last_mut() {
+                Some((last, count)) if *last == heading => *count += 1,
+                _ => headings.push((heading, 1)),
+            }
+        }
+        Some(headings)
+    }
+    /// How many works joined the collection in each month, there.
+    pub(super) fn months(&self, utc_offset: i32) -> BTreeMap<String, usize> {
+        let mut months = BTreeMap::new();
+        for work in &self.works {
+            let month = work.added_at.map(|at| filter::month(at, utc_offset));
+            *months.entry(month.unwrap_or_else(|| "unknown".into())).or_default() += 1;
+        }
+        months
+    }
     pub(super) fn facets(&self) -> &Facets {
         self.facets.get_or_init(|| Facets::count(&self.terms(), &self.works))
     }
@@ -425,6 +452,7 @@ pub(super) struct Facets {
     pub years: BTreeMap<String, usize>,
     pub languages: BTreeMap<String, usize>,
     pub availability: BTreeMap<String, usize>,
+    pub kinds: BTreeMap<String, usize>,
     pub ratings: BTreeMap<String, usize>,
     pub statuses: BTreeMap<String, usize>,
     pub favorites: usize,
@@ -438,6 +466,7 @@ impl Facets {
         let [mut studio_values, mut year_values, mut language_values, mut tag_values] =
             [(); 4].map(|_| Values::new(terms));
         let mut availability = [0; STATES.len()];
+        let mut kinds = [0; filter::KINDS.len()];
         let mut ratings = BTreeMap::new();
         for work in works {
             statuses.add(work.status);
@@ -448,6 +477,9 @@ impl Facets {
             work.tags.iter().for_each(|label| tag_values.add(*label));
             for (bit, count) in availability.iter_mut().enumerate() {
                 *count += usize::from(work.states & (1 << bit) != 0);
+            }
+            for (bit, count) in kinds.iter_mut().enumerate() {
+                *count += usize::from(work.kinds & (1 << bit) != 0);
             }
             if let Some(rating) = work.rating.filter(|r| *r > 0) {
                 *ratings.entry(((rating + 5) / 10).clamp(1, 10).to_string()).or_default() += 1;
@@ -465,6 +497,12 @@ impl Facets {
                 .zip(availability)
                 .filter(|(_, count)| *count > 0)
                 .map(|(state, count)| ((*state).to_owned(), count))
+                .collect(),
+            kinds: filter::KINDS
+                .iter()
+                .zip(kinds)
+                .filter(|(_, count)| *count > 0)
+                .map(|(kind, count)| ((*kind).to_owned(), count))
                 .collect(),
             ratings,
             statuses,
@@ -537,6 +575,12 @@ struct Wanted {
     tag: Facet,
     /// The availability bit a work must have, or None for any.
     state: Option<u8>,
+    /// Every one of these kinds of files, and none of those.
+    kinds: u8,
+    without_kinds: u8,
+    /// The month it was added, there.
+    added: String,
+    utc_offset: i32,
     search: Search,
     also: std::collections::BTreeSet<String>,
 }
@@ -605,6 +649,10 @@ impl Wanted {
             tag: Facet::new(terms, &f.tag),
             state: (!f.availability.is_empty())
                 .then(|| STATES.iter().position(|s| *s == f.availability).map_or(0, |bit| 1 << bit)),
+            kinds: kinds(&f.kinds),
+            without_kinds: kinds(&f.without_kinds),
+            added: f.added.clone(),
+            utc_offset: q.utc_offset,
             search: Search::new(terms, &filter::fold(&q.query)),
             also: q.also.clone(),
         }
@@ -617,11 +665,20 @@ impl Wanted {
             self.included.is_empty() || included.any(|tag| tag.accepts_tags(work))
         }
     }
+    fn added_then(&self, work: &Work) -> bool {
+        match work.added_at {
+            Some(at) => filter::month(at, self.utc_offset) == self.added,
+            None => self.added == "unknown",
+        }
+    }
     fn matches(&self, work: &Work) -> bool {
         if self.hide_bonus_only && work.bonus_only
             || self.favorites && !work.favorite
             || self.status.is_some_and(|status| !status.accepts(std::iter::once(work.status)))
             || self.state.is_some_and(|state| work.states & state == 0)
+            || work.kinds & self.kinds != self.kinds
+            || work.kinds & self.without_kinds != 0
+            || !self.added.is_empty() && !self.added_then(work)
             || self.excluded.iter().any(|tag| tag.accepts_tags(work))
             || !self.enough_tags(work)
         {
@@ -633,6 +690,10 @@ impl Wanted {
             && self.tag.accepts_tags(work)
             && (self.search.matches(work) || self.also.contains(&*work.id))
     }
+}
+fn kinds(wanted: &[String]) -> u8 {
+    let bit = |kind: &String| filter::KINDS.iter().position(|k| k == kind).map_or(0, |bit| 1 << bit);
+    wanted.iter().map(bit).fold(0, |all, bit| all | bit)
 }
 /// Search as `collection_query::fuzzy_folded` defines it. A word can only be found inside, or close to, a
 /// word of the text, and works share most of their words, so each distinct word is compared once.

@@ -167,6 +167,43 @@ test('offers what was searched for before, and forgets it on request', async () 
   await expect(recent).toHaveCount(0);
 });
 
+test('groups the collection by the month works were added, and narrows it to a month or a kind of file', async () => {
+  await go('#/library');
+  const headings = page.locator('.grid-heading');
+  await expect(headings).toHaveCount(6);
+  await expect(headings.first()).toContainText(/^[A-Z][a-z]+ \d{4}8$/);
+  await expect(headings.last()).toContainText('Date added unknown4');
+  await page.locator('.filter-toggle').click();
+  const months = page.locator('.facet', { hasText: 'Month added' }).getByRole('button');
+  await months.nth(1).click();
+  await expect(cards()).toHaveCount(6);
+  // One heading alone says nothing.
+  await expect(headings).toHaveCount(0);
+  await months.nth(1).click();
+  const kinds = page.locator('.facet', { hasText: 'Files it has' });
+  const soundtrack = kinds.getByRole('button', { name: 'Soundtrack' });
+  const having = Number(await soundtrack.locator('small').textContent());
+  await soundtrack.click();
+  await expect(cards()).toHaveCount(having);
+  await soundtrack.click();
+  await expect(cards()).toHaveCount(39 - having);
+  await expect(page.locator('.filter-chips .chip[data-excluded]')).toHaveText('Soundtrack');
+  await soundtrack.click();
+  await expect(cards()).toHaveCount(39);
+
+  // The years of the releases, and no headings where they mean nothing or nobody wants them.
+  const sort = page.getByRole('combobox', { name: 'Sort by' });
+  await sort.selectOption('newest');
+  await expect(headings.first()).toHaveText(/^\d{4}\d+$/);
+  await sort.selectOption('title');
+  await expect(headings).toHaveCount(0);
+  await sort.selectOption('added');
+  await expect(headings).toHaveCount(6);
+  await page.locator('.library-bar-end').getByRole('button', { name: 'More options' }).click();
+  await page.getByRole('button', { name: 'Group by month added' }).click();
+  await expect(headings).toHaveCount(0);
+});
+
 test('looks elsewhere only when asked, below what the collection has', async () => {
   await go('#/stats');
   const asked: string[] = [];
