@@ -24,6 +24,7 @@ const BackupPanel = lazyPanel(() => import('./BackupPanel').then(m => m.BackupPa
 const CorePanel = lazyPanel(() => import('./CorePanel').then(m => m.CorePanel));
 const DiagnosticsPanel = lazyPanel(() => import('./DiagnosticsPanel').then(m => m.DiagnosticsPanel));
 const MetadataDefaults = lazyPanel(() => import('./MetadataDefaults').then(m => m.MetadataDefaults));
+const RemovedWorks = lazyPanel(() => import('./RemovedWorks').then(m => m.RemovedWorks));
 const MissingFiles = lazyPanel(() => import('./MissingFiles').then(m => m.MissingFiles));
 const SkippedFiles = lazyPanel(() => import('./SkippedFiles').then(m => m.SkippedFiles));
 const OfflineArtworkPanel = lazyPanel(() => import('./OfflineArtworkPanel').then(m => m.OfflineArtworkPanel));
@@ -42,6 +43,7 @@ const PANELS = [
   DiagnosticsPanel,
   MetadataDefaults,
   MissingFiles,
+  RemovedWorks,
   SkippedFiles,
   OfflineArtworkPanel,
   VndbSync,
@@ -115,6 +117,12 @@ export function SettingsPage() {
       entries: [
         { row: 'auto-match', keys: ['autoMatch', 'autoMatchHint'] },
         { row: 'missing', keys: ['missingTitle', 'missingHint'] },
+        ...(context?.capabilities.remove_works
+          ? [
+              { row: 'empty-works', keys: ['emptyWorks', 'emptyWorksHint'] },
+              { row: 'removed', keys: ['removedTitle', 'removedHint'] },
+            ]
+          : []),
         { row: 'skipped', keys: ['skippedTitle', 'skippedHint'] },
         { row: 'metadata-defaults', keys: ['metadataDefaults', 'metadataDefaultsHint'] },
       ],
@@ -124,6 +132,7 @@ export function SettingsPage() {
             <AutoMatchRow />
           </SettingsGroup>
           <MissingFiles />
+          {context?.capabilities.remove_works && <RemovedWorks />}
           <SkippedFiles />
           <MetadataDefaults />
         </>

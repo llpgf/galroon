@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { CheckCheck, CircleDashed, Heart, HeartOff, ListPlus, Tag, X } from 'lucide-react';
+import { CheckCheck, CircleDashed, Heart, HeartOff, ListPlus, Tag, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button, IconButton } from '../../ui/Button';
 import { MenuItem, Popover } from '../../ui/Menu';
@@ -14,6 +14,7 @@ export function SelectionBar({
   busy,
   onTags,
   onProgress,
+  onRemove,
   onList,
   onAll,
   onClear,
@@ -28,6 +29,8 @@ export function SelectionBar({
   onTags?: () => void;
   /** Missing when Core is too old for it. */
   onProgress?: (patch: Progress) => void;
+  /** Missing when Core is too old for it. */
+  onRemove?: () => void;
   onList: () => void;
   onAll: () => void;
   onClear: () => void;
@@ -98,6 +101,16 @@ export function SelectionBar({
             );
           }}
         </Popover>
+      )}
+      {onRemove && (
+        <IconButton
+          label={t('worksRemoveTitle')}
+          aria-keyshortcuts="Delete"
+          disabled={none || busy}
+          onClick={onRemove}
+        >
+          <Trash2 size={17} />
+        </IconButton>
       )}
       <span className="selection-bar-end">
         {all > 0 && (

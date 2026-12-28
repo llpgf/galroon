@@ -32,6 +32,7 @@ pub const TABLES: &[&str] = &[
     "plan_reversals",
     "operations",
     "quarantine",
+    "removed_works",
     "match_items",
     "match_suggestions",
     "jobs",

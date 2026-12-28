@@ -216,3 +216,59 @@ test('an offline source offers nothing to clear', async () => {
   await expect(row('3 missing files')).toContainText('This source is offline');
   await expect(page.getByRole('button', { name: 'Clear records' })).toHaveCount(0);
 });
+
+test('takes cards without files out of the collection, one or several, and puts them back', async () => {
+  const add = (title: string) => stage.core.api<{ id: string }>('/works', { title });
+  const { id } = await add('A wrong match');
+  await add('Another wrong match');
+  const titles = async () => (await stage.core.api<{ title: string }[]>('/works')).map(work => work.title);
+  const toast = page.locator('.toast').last(),
+    sheet = page.locator('dialog.sheet[open]');
+
+  // With files it stays, and the sheet says what to do first.
+  const works = await stage.core.api<{ id: string; resources: number }[]>('/works');
+  await go(`#/library/work/${works.find(work => work.resources)!.id}`);
+  const remove = async () => {
+    await page.locator('.work-actions').getByRole('button', { name: 'More options' }).click();
+    await page.locator('.work-actions').getByRole('button', { name: 'Remove from the collection' }).click();
+  };
+  await remove();
+  await expect(sheet).toContainText('can’t be removed');
+  await expect(sheet.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Close' }).last().click();
+
+  await go(`#/library/work/${id}`);
+  await expect(page.locator('.work-info h1')).toHaveText('A wrong match');
+  await remove();
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(toast).toContainText('1 work removed.');
+  expect(await titles()).not.toContain('A wrong match');
+  await page.keyboard.press('Control+z');
+  await expect(toast).toContainText('1 work is back.');
+  expect(await titles()).toContain('A wrong match');
+
+  await go('#/settings/care');
+  await row('Works without files').getByRole('button', { name: 'Show them' }).click();
+  const cards = page.locator('.work-grid .work-card');
+  await expect(cards).toHaveCount(2);
+  await cards.first().locator('.work-card-open').click({ button: 'right' });
+  await cards.nth(1).locator('.work-card-open').click();
+  await page.keyboard.press('Delete');
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(toast).toContainText('2 works removed.');
+  await expect(page.locator('.selection-bar')).toHaveCount(0);
+
+  await go('#/settings/care');
+  const kept = page.locator('.removed-works li');
+  await expect(kept).toHaveCount(2);
+  await kept
+    .filter({ hasText: 'Another' })
+    .getByRole('button', { name: /for good$/ })
+    .click();
+  await kept.filter({ hasText: 'Another' }).getByRole('button', { name: 'Delete for good' }).click();
+  await expect(kept).toHaveCount(1);
+  await kept.getByRole('button', { name: 'Restore' }).click();
+  await expect(row('No removed works')).toBeVisible();
+  expect(await titles()).toContain('A wrong match');
+  expect(await titles()).not.toContain('Another wrong match');
+});
