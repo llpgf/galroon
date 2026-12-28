@@ -1,5 +1,7 @@
+import { isDesktop } from '../core/api';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityPage } from '../features/activity/ActivityPage';
+import { CopiesPage } from '../features/copies/CopiesPage';
 import { HomePage } from '../features/home/HomePage';
 import { LibraryPage } from '../features/library/LibraryPage';
 import { ListExplorer, ProfileExplorer } from '../features/lists/ListExplorer';
@@ -128,6 +130,11 @@ export function Pages() {
       {at('organize') && <OrganizePage />}
       {at('tasks') && <ActivityPage />}
       {at('sources') && <SourcesPage />}
+      {isDesktop && route.view === 'copies' && (
+        <Kept shown={!covered}>
+          <CopiesPage active={!covered} />
+        </Kept>
+      )}
       {at('quarantine') && <QuarantinePage />}
       {at('settings') && <SettingsPage />}
     </>

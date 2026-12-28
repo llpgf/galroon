@@ -10,7 +10,7 @@ Galroon looks after the visual novels on your NAS or disk. It works out which ti
 2. **Let Galroon find them.** With **Look for new files automatically** on it scans by itself; **Sources → Scan** does it now.
 3. **To match.** Most folders are matched to a VNDB entry on their own. The rest wait under **Organize → To match**: pick a candidate or search yourself.
 4. **To file.** Matched files are listed under **Organize → To file** with the folder each will move to. Untick what should stay, then press **File**.
-5. **When you want to play.** Press `Ctrl K`, type the title, open its page, and choose **Open folder** or **Copy to this PC**.
+5. **When you want to play.** Press `Ctrl K`, type the title, open its page, and choose **Open folder** or **Copy to this PC**. **This PC** in the sidebar lists what you copied and how much space it takes; open it from there, or move it to the Recycle Bin once you are done.
 
 The home page shows which of these steps has something waiting.
 

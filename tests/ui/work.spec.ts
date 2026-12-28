@@ -66,6 +66,54 @@ test('copies the game to this computer and goes on after the sheet is closed', a
   expect(copies).toHaveLength(1);
   expect(copies[0]).toMatchObject({ destination: 'D:\\Games', folder: ONE, extract: false });
   expect(copies[0].items).toHaveLength(3);
+  // From now on the page says that it is here.
+  await expect(page.locator('.copies-here')).toContainText('On this PC');
+});
+
+test('remembers what is on this computer, opens it again and gives the space back', async () => {
+  const id = await openWork(ONE);
+  await actAsPc(page, stage.core, false, [
+    {
+      work: id,
+      title: ONE,
+      folder: 'D:\\Games\\Sky',
+      bytes: 3 * 1024 ** 3,
+      copied: 1764900000,
+      changed_names: ['save/slot1.dat'],
+    },
+    {
+      work: 'left',
+      title: 'Left the collection',
+      folder: 'E:\\Old',
+      bytes: 0,
+      copied: 1754900000,
+      state: 'gone',
+    },
+  ]);
+  await openWork(ONE);
+  const here = page.locator('.copies-here');
+  await expect(here).toContainText('On this PC');
+  await button('Open the copy on this PC', here).click();
+  expect((await pc()).revealed).toEqual(['D:\\Games\\Sky']);
+
+  await page.locator('nav [data-view="copies"]').click();
+  const rows = page.locator('.copies-page .copy-list li');
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator('.copy-drives')).toContainText('212 GB free');
+  await expect(rows.nth(1)).toContainText('Not there any more');
+  await button('Take Left the collection off this list').click();
+  await expect(rows).toHaveCount(1);
+
+  // It says what would be lost, and a folder in use stays where it is.
+  await page.evaluate(() => ((window as any).__busyFolder = true));
+  await button(/^Remove the copy of/, rows.first()).click();
+  await expect(sheet()).toContainText('save/slot1.dat');
+  await button(/^Move to the Recycle Bin/, sheet()).click();
+  await expect(sheet()).toContainText('Something in it may be open');
+  await page.evaluate(() => ((window as any).__busyFolder = false));
+  await button(/^Move to the Recycle Bin/, sheet()).click();
+  await expect(page.locator('.sheet')).toHaveCount(0);
+  await expect(page.locator('.copies-page')).toContainText('Nothing copied here yet');
 });
 
 test('the facts under the title are whole at every width, and no line begins with a dot', async () => {

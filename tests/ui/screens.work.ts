@@ -33,6 +33,35 @@ const onPc =
     await page.getByRole('navigation').first().waitFor();
     await at(title, then)(page, core);
   };
+/** A computer that several works were copied to, and what happened to some of them since. */
+const copies =
+  (then?: Then): Go =>
+  async (page, core) => {
+    const works = await core.api<{ id: string; title: string }[]>('/works');
+    const GB = 1024 ** 3;
+    const held = [
+      { drive: 'D', gb: 3.4, days: 2, changed_names: ['save/slot1.dat', 'save/slot2.dat'] },
+      { drive: 'D', gb: 12.8, days: 9 },
+      { drive: 'E', gb: 6.1, days: 24 },
+      { drive: 'D', gb: 0.9, days: 40 },
+      { drive: 'E', gb: 0, days: 71, state: 'gone' as const },
+      { drive: 'G', gb: 0, days: 90, state: 'away' as const },
+    ].map(({ drive, gb, days, ...rest }, i) => ({
+      work: works[i * 3].id,
+      title: works[i * 3].title,
+      folder: `${drive}:\\Games\\${works[i * 3].title}`,
+      bytes: Math.round(gb * GB),
+      copied: Math.floor(Date.now() / 1000) - days * 86400,
+      ...rest,
+    }));
+    await actAsPc(page, core, false, held);
+    await page.reload();
+    await page.getByRole('navigation').first().waitFor();
+    await page.locator('nav [data-view="copies"]').click();
+    await page.locator('.copies-page .copy-list li').first().waitFor();
+    await page.waitForTimeout(400);
+    await then?.(page);
+  };
 const menu = async (page: Page, item: number) => {
   await page.locator('.work-actions .popover-anchor button').last().click();
   await page.locator('.work-actions .menu-item').nth(item).click();
@@ -81,6 +110,14 @@ const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en' | 'wide')[]][] = [
     false,
     [],
   ],
+  ['copies', copies(), false, ['light', 'en']],
+  [
+    'copies-remove',
+    copies(page => page.locator('.copies-page .copy-list .btn-icon').first().click()),
+    false,
+    ['light'],
+  ],
+  ['copies-empty', onPc(ONE, false, page => page.locator('nav [data-view="copies"]').click()), false, []],
   [
     'work-mapping',
     onPc(ONE, true, async page => {

@@ -4,6 +4,7 @@ import {
   Archive,
   ChartColumn,
   Folder,
+  HardDrive,
   Heart,
   House,
   Inbox,
@@ -52,6 +53,7 @@ const GROUPS = [
   ],
   [
     ['sources', Folder],
+    ['copies', HardDrive],
     ['quarantine', Archive],
   ],
 ] as const;
@@ -94,6 +96,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const groups = GROUPS.map(group =>
     group
       .filter(([view]) => (view === 'quarantine' ? canFile : canWrite || view !== 'organize'))
+      .filter(([view]) => isDesktop || view !== 'copies')
       // With room for the lists themselves, their own heading takes the place of this entry.
       .filter(([view]) => view !== 'lists' || !beside)
       .map(([view, Icon]) => ({
