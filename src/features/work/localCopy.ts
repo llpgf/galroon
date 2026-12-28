@@ -18,6 +18,8 @@ export type TransferRequest = {
   folder: string;
   items: TransferItem[];
   extract: boolean;
+  /** What it belongs to, so that the copy is found again later. */
+  about: { library: string; work: string; title: string };
 };
 export type TransferProgress = {
   state: '' | 'preparing' | 'copying' | 'extracting' | 'done' | 'failed' | 'cancelled';

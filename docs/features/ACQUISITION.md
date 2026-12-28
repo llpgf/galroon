@@ -106,3 +106,11 @@ The work page's Resources section has **Copy to this PC** in the Windows app. It
 - When done, **Open folder** shows the result in Explorer. The library copy is never changed.
 
 The copy runs inside the desktop app (`crates/core/src/local_transfer.rs`, Tauri commands `local_transfer_start`, `local_transfer_status`, `local_transfer_cancel`). One copy runs at a time.
+
+### What is on this PC
+
+Every finished copy goes on a list that the desktop app keeps beside its own settings (`copies.json`, `crates/core/src/local_copies.rs`). It is about one computer, so it is neither part of the catalog nor of its backups. **This PC** in the sidebar shows it for the open collection, and a work's page says when a copy of that work is here. Copies made before this list existed are not on it.
+
+- Sizes and dates are read from the folder each time, so a copy that was deleted or renamed by hand reads **Not there any more** and only its line can be taken away. When its drive is not connected, it says that instead.
+- Files that are newer than the copy are counted and up to five are named: usually save data, which exists nowhere else.
+- Removing a copy moves its folder to the Recycle Bin, after a sheet that names the folder and those files. Only a folder on the list can be removed, only by its id, and never one that is a link. Nothing in the collection changes. If Windows does not move it, for example because the game is running, the copy stays on the list.

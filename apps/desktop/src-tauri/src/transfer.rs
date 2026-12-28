@@ -1,7 +1,8 @@
 //! Copies catalog files from a share this computer can reach into a local folder.
 //! The work runs in galroon_core::local_transfer; this file only owns the one running transfer.
+use crate::controller::Controller;
 use galroon_core::local_transfer::{run, Control, Progress, TransferRequest};
-use std::sync::{atomic::Ordering, Mutex};
+use std::sync::{atomic::Ordering, Arc, Mutex};
 
 #[derive(Default)]
 pub struct Transfers {
@@ -11,6 +12,7 @@ pub struct Transfers {
 #[tauri::command]
 pub fn local_transfer_start(
     state: tauri::State<'_, Transfers>,
+    controller: tauri::State<'_, Arc<Controller>>,
     request: TransferRequest,
     password: Option<String>,
 ) -> Result<(), String> {
@@ -26,8 +28,13 @@ pub fn local_transfer_start(
         p.state = "preparing".into();
     }
     *current = Some(control.clone());
+    let base = controller.base.clone();
     std::thread::spawn(move || {
-        if let Err(e) = run(&request, password.as_deref(), &control) {
+        let done = run(&request, password.as_deref(), &control).and_then(|folder| match &request.about {
+            Some(about) => galroon_core::local_copies::remember(&base, about, &folder),
+            None => Ok(()),
+        });
+        if let Err(e) = done {
             galroon_core::diagnostics::record("error", "desktop.local_transfer", &e, None);
         }
     });

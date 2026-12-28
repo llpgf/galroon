@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { CircleCheck, FolderCog, FolderOpen, HardDriveDownload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { bytes, collectionStorageKey, type Resource, type Root, type Work } from '../../core/api';
@@ -15,6 +15,7 @@ import {
   startLocalTransfer,
   transferRunning,
 } from './localCopy';
+import { freeSpace } from '../copies/copies';
 import { ROLE_ICONS } from './QuickFiles';
 import { followTransfer, forgetTransfer, transferPercent, useLocalTransfer } from './useLocalTransfer';
 
@@ -38,10 +39,12 @@ export function LocalCopyPanel({
   work,
   resources,
   roots,
+  library,
   onClose,
   onMap,
 }: {
   work: Work;
+  library: string;
   resources: Resource[];
   roots: Root[];
   onClose: () => void;
@@ -71,6 +74,16 @@ export function LocalCopyPanel({
     chosen.find(r => resolveResourcePath(r, roots).needsMapping) ||
     (unmapped && resolveResourcePath(unmapped, roots).needsMapping ? unmapped : undefined);
   const target = destination.trim() && folder.trim() ? joinResourcePath(destination, folderName(folder)) : '';
+  const [space, setSpace] = useState<{ folder: string; free: number | null } | null>(null),
+    where = useDeferredValue(destination.trim());
+  useEffect(() => {
+    let current = true;
+    if (where) void freeSpace(where).then(free => current && setSpace({ folder: where, free }));
+    return () => {
+      current = false;
+    };
+  }, [where]);
+  const free = space?.folder === destination.trim() ? space.free : null;
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const start = async () => {
     setStarting(true);
@@ -87,7 +100,13 @@ export function LocalCopyPanel({
         /* Remembering the folder is optional. */
       }
       await startLocalTransfer(
-        { destination: destination.trim(), folder: folder.trim(), items, extract },
+        {
+          destination: destination.trim(),
+          folder: folder.trim(),
+          items,
+          extract,
+          about: { library, work: work.id, title: work.title },
+        },
         password,
       );
       await followTransfer({ id: work.id, title: work.title });
@@ -271,8 +290,10 @@ export function LocalCopyPanel({
         {target && (
           <p className="hint">
             {t('localCopyTarget')} <span className="mono">{target}</span>
+            {free !== null && <> · {t('localCopyFree', { size: bytes(free) })}</>}
           </p>
         )}
+        {free !== null && free < total && <Notice tone="warn">{t('localCopyTight')}</Notice>}
         <label className="checkbox-label">
           <input type="checkbox" checked={extract} onChange={e => setExtract(e.target.checked)} />
           {t('localCopyExtract')}
