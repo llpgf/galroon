@@ -1,5 +1,5 @@
 // Photographs every main screen of the demo collection. The pictures are the review evidence for UI changes;
-// the assertions only guard against blank, broken or horizontally scrolling pages.
+// the assertions guard against blank, broken or horizontally scrolling pages, and against what `audit.ts` looks for.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -52,8 +52,7 @@ for (const shot of SCREENS) {
       quality: 82,
       fullPage: shot.full,
     });
-    for (const line of await page.evaluate(audit, shot.width < 700))
-      console.log(`AUDIT ${shot.name} | ${line}`);
+    expect(await page.evaluate(audit, shot.width < 700), 'hard to read, press or name').toEqual([]);
     expect(errors).toEqual([]);
     const sticksOut = await page.evaluate(() => {
       const edge = document.documentElement.clientWidth + 1;
