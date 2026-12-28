@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { api, type Work } from '../../core/api';
+import { ApiRequestError, api, type Work } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { Segmented } from '../../ui/Segmented';
 import {
+  changedSince,
   coverFileProblem,
   draftChanged,
   draftFromSnapshot,
@@ -139,7 +140,15 @@ export function MetadataEditor({
     setBusy(true);
     setError('');
     try {
-      const saved = await api<{ revision?: number }>(path + '/metadata', saveBody(draft, snapshot.revision));
+      const send = (what: MetadataDraft, revision: number) =>
+        api<{ revision?: number }>(path + '/metadata', saveBody(what, revision));
+      const saved = await send(draft, snapshot.revision).catch(async (error: unknown) => {
+        if (!(error instanceof ApiRequestError) || error.code !== 'revision_conflict') throw error;
+        // Core may have filled in something else since the editor opened. Only a change to the same field is a conflict.
+        const now = await api<MetadataSnapshot>(path + '/metadata');
+        if (changedSince(snapshot, now, edited.current)) throw error;
+        return send(draftFromSnapshot(now, draft, edited.current), now.revision);
+      });
       // Keep the saved revision even if refreshing the collection fails, so Save again does not conflict with itself.
       if (typeof saved?.revision === 'number') {
         const revision = saved.revision;
