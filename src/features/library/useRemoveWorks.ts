@@ -51,9 +51,10 @@ export function useRemoveWorks() {
               if (!(e instanceof ApiRequestError)) offer();
             }),
         });
+      // First the lists, then the word: the sheet closes with it, and Ctrl+Z works from the moment it is offered.
+      await refresh().catch(reportError);
       if (removed.length) offer();
       else toast(text || t('worksRemoveNone'));
-      await refresh().catch(reportError);
       return removed;
     },
     [refresh, reportError, restore, t, toast],

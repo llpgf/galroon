@@ -282,7 +282,10 @@ export function WorkPage({
           title={titleFor(work, titleMode)}
           files={work.resources}
           onClose={() => setRemoving(false)}
-          onRemoved={onBack}
+          onRemoved={() => {
+            setRemoving(false);
+            onBack();
+          }}
         />
       )}
       {mapping && (
