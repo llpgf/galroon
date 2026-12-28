@@ -14,7 +14,7 @@
   --line-hover: rgb(255 255 255 / 0.26);
   --text: #eceef4;
   --text-2: #b7bbca;
-  --muted: #8a8fa3;
+  --muted: #9095a9;
   /* The main action: solid, the opposite of the ground. */
   --ink: #f2f3f7;
   --on-ink: #0d0e13;
@@ -135,12 +135,12 @@
   --accent-glow: rgb(56 86 212 / 0.24);
   --accent-faint: rgb(56 86 212 / 0.05);
   --on-accent: #ffffff;
-  --ok: #17794a;
+  --ok: #157245;
   --ok-soft: rgb(23 121 74 / 0.11);
   --warn: #935a00;
   --warn-soft: rgb(214 140 20 / 0.16);
   --warn-line: rgb(147 90 0 / 0.32);
-  --danger: #bf2f3a;
+  --danger: #b92b36;
   --danger-soft: rgb(191 47 58 / 0.09);
   --danger-text: #9c1f2a;
   --danger-line: rgb(191 47 58 / 0.32);
