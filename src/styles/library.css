@@ -674,6 +674,10 @@
   .selection-bar .selection-clear {
     display: none;
   }
+  .selection-progress .popover {
+    right: 0;
+    left: auto;
+  }
 }
 
 .work-grid {
