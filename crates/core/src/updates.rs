@@ -990,7 +990,7 @@ pub async fn apply(State(a): State<App>, h: HeaderMap, Json(v): Json<ApplyReques
             c.query_row("SELECT (SELECT count(*) FROM jobs WHERE state IN ('queued','running','pausing','cancelling'))+(SELECT count(*) FROM plans WHERE state='executing')",[],|r|r.get(0))?
         };
         if active > 0 {
-            return Err(ApiError("Active background tasks are running. Wait for them to finish or confirm pausing before updating.".into()));
+            return Err(ApiError(crate::say::UPDATE_TASKS_RUNNING.into()));
         }
     }
     let target = {

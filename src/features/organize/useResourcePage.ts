@@ -27,6 +27,6 @@ export function useResourcePage(
         ...(role ? { role } : {}),
       }),
     generation,
-    'Resources changed. Restart from the first page.',
+    'results_changed',
   );
 }

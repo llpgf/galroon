@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, computeRules } from '../../core/api';
+import { errorCode } from '../../core/coreText';
 import { useReceipts } from './lists';
 import type { SmartList, SmartResult } from './smartLists';
 
-const BUSY = /already computing|computations are running|changed during computation/i;
+/** Core is computing it already, or began again because the collection changed. */
+const BUSY = ['results_busy', 'results_changed'];
 /**
  * One smart list and its saved results. The works on screen stay put: when Core has newer results the page offers
  * them. A list whose rules have no results yet is worked out once, on its own.
@@ -72,7 +74,8 @@ export function useSmartList(id: string, generation: number, canWrite: boolean, 
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         // Core may already be at it by itself; its results show up with the next look.
-        if (!controller.signal.aborted && !(automatic && BUSY.test(message))) setError(message);
+        if (!controller.signal.aborted && !(automatic && BUSY.includes(errorCode(e) || '')))
+          setError(message);
       } finally {
         if (running.current === controller) {
           running.current = null;
