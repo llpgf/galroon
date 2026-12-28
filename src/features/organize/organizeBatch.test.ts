@@ -106,7 +106,8 @@ describe('filingPath', () => {
   });
 });
 describe('waiting for running tasks', () => {
-  const busy = new Error('Pause running tasks and wait for file operations to finish first');
+  // As Core says it, and in the language of whoever reads it.
+  const busy = Object.assign(new Error('有其他任務正在執行。請等它完成。'), { code: 'tasks_running' });
   it('tries again until Core is free, and says it is waiting', async () => {
     const call = vi.fn().mockRejectedValueOnce(busy).mockRejectedValueOnce(busy).mockResolvedValue('done');
     const waits: boolean[] = [];

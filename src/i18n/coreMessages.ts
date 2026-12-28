@@ -242,6 +242,7 @@ const zhTW: Record<CoreCode, string> = {
   tag_undo_gone: '標籤之後又有變動，無法復原。',
   tasks_running: '有其他任務正在執行。請等它完成，或先到「活動」暫停。',
   title_required: '請輸入標題。',
+  update_tasks_running: '背景任務正在執行。請等它們完成，或確認暫停後再更新。',
   trial_account: '測試版不會更改你的 VNDB 或 Bangumi 清單。',
   trial_backups: '測試版不做排程備份。',
   trial_files: '測試版只會更動示範收藏裡的檔案。沒有動到任何檔案。',

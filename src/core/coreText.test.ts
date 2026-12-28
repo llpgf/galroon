@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { i18n as I18n } from 'i18next';
 import catalogue from './coreMessages.json';
-import { coreText } from './coreText';
+import { coreText, errorCode } from './coreText';
 
 let i18n: I18n;
 let Refused: typeof import('./api').ApiRequestError;
@@ -66,6 +66,19 @@ describe('Core messages', () => {
     expect(show('File name is not valid UTF-8 and was skipped: /source/遊戲/invalid-\ufffd.bin')).toBe(
       '檔名不是 UTF-8，已略過：/source/遊戲/invalid-\ufffd.bin',
     );
+  });
+  it('knows what an error is about when its text is in another language', async () => {
+    await i18n.changeLanguage('zh-TW');
+    const said = 'Collection or filters changed. Reload before continuing.';
+    // From a Core that sends codes, and from one that does not yet.
+    for (const code of ['collection_view_changed', undefined]) {
+      const error = new Refused(said, 409, code);
+      expect(error.message).not.toContain('changed');
+      expect(errorCode(error)).toBe('collection_view_changed');
+    }
+    expect(errorCode(new Error('Nothing that is listed'))).toBeUndefined();
+    expect(errorCode('text')).toBeUndefined();
+    await i18n.changeLanguage('en');
   });
   it('shows anything else as Core wrote it', async () => {
     await i18n.changeLanguage('zh-TW');

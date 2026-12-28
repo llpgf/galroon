@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { readApi, type Work } from './api';
+import { errorCode } from './coreText';
 import type { Heading } from '../features/library/groups';
 import type { Filters } from '../features/library/library';
 import { retryWhileBusy, useCursorPage } from './useCursorPage';
@@ -40,7 +41,7 @@ export type CollectionPage = {
 };
 
 /** `text` is what is being typed: only that waits for the next key, a choice is answered at once. */
-function useCollectionStream(path: string | null, text: string, generation: number, staleMessage: string) {
+function useCollectionStream(path: string | null, text: string, generation: number, staleCode: string) {
   const typed = useRef(text);
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{
@@ -94,7 +95,7 @@ function useCollectionStream(path: string | null, text: string, generation: numb
           } catch (error) {
             if (controller.signal.aborted) return;
             const message = error instanceof Error ? error.message : String(error);
-            if (message.startsWith(staleMessage)) {
+            if (errorCode(error) === staleCode) {
               try {
                 const first = await retryWhileBusy(
                   () => readApi<CollectionPage>(path, controller.signal),
@@ -135,7 +136,7 @@ function useCollectionStream(path: string | null, text: string, generation: numb
       moreController.current?.abort();
       moreController.current = null;
     };
-  }, [path, text, generation, retry, staleMessage]);
+  }, [path, text, generation, retry, staleCode]);
   const current = path !== null && state.key === path && state.pages.length > 0;
   const pages = current ? state.pages : [];
   const last = pages.at(-1) || null;
@@ -166,7 +167,7 @@ function useCollectionStream(path: string | null, text: string, generation: numb
       .catch(error => {
         if (controller.signal.aborted || saved.current.key !== path) return;
         const message = error instanceof Error ? error.message : String(error);
-        if (message.startsWith(staleMessage)) {
+        if (errorCode(error) === staleCode) {
           saved.current = { key: path, pages: [], loadingMore: false };
           void retryWhileBusy(() => readApi<CollectionPage>(path, controller.signal), controller.signal)
             .then(first => {
@@ -221,14 +222,14 @@ export function useCollectionPage(
   const paged = useCursorPage<CollectionPage>(
     infinite ? null : path,
     generation,
-    'Collection or filters changed',
+    'collection_view_changed',
     keep,
   );
   const stream = useCollectionStream(
     infinite ? path : null,
     query.query,
     generation,
-    'Collection or filters changed',
+    'collection_view_changed',
   );
   return infinite ? stream : { ...paged, loadingMore: false, loadMore: () => {} };
 }
