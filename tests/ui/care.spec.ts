@@ -28,7 +28,7 @@ test.afterEach(async () => {
 });
 const go = async (hash: string) => {
   await page.goto(`${ORIGIN}/${hash}`);
-  await page.locator('.page').first().waitFor();
+  await page.locator('.page:visible').first().waitFor();
 };
 const row = (text: string) => page.locator('.set-row:visible', { hasText: text });
 /** Runs a full scan and waits until nothing is on its way. */
