@@ -42,7 +42,7 @@
   text-align: left;
   cursor: pointer;
 }
-.copy-work .cover {
+.copy-work .cover-frame {
   flex: none;
   width: 44px;
 }
