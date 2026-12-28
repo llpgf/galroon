@@ -343,7 +343,7 @@ fn page_from(
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows
     };
-    let metadata = json!({"total":total,"filtered":filtered,"revision":revision,"library_id":library,"view_token":token,"options":index.options(&q.locale)?,"tag_counts":facets.tags,"studio_counts":facets.studios,"year_counts":facets.years,"language_counts":facets.languages,"availability_counts":facets.availability,"rating_counts":facets.ratings,"favorite_count":facets.favorites,"status_counts":facets.statuses,"custom_tags":custom_tags});
+    let metadata = json!({"total":total,"filtered":filtered,"revision":revision,"library_id":library,"view_token":token,"options":index.options(&q.locale)?,"tag_counts":facets.tags,"studio_counts":facets.studios,"year_counts":facets.years,"language_counts":facets.languages,"availability_counts":facets.availability,"kind_counts":facets.kinds,"added_counts":index.months(q.utc_offset),"headings":index.headings(q, &ids),"rating_counts":facets.ratings,"favorite_count":facets.favorites,"status_counts":facets.statuses,"custom_tags":custom_tags});
     let bytes = ids.iter().map(|id| id.len() + std::mem::size_of_val(id)).sum::<usize>()
         + metadata.to_string().len() * 2;
     let content = index.content;

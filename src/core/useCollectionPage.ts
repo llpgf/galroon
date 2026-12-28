@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { readApi, type Work } from './api';
+import type { Heading } from '../features/library/groups';
 import type { Filters } from '../features/library/library';
 import { retryWhileBusy, useCursorPage } from './useCursorPage';
 export { isBusy, retryWhileBusy } from './useCursorPage';
@@ -11,6 +12,8 @@ export type CollectionQuery = {
   sort: string;
   titleMode: 'display' | 'original';
   locale: string;
+  /** Minutes ahead of UTC here, which decides the month an evening belongs to. Only for a Core that knows months. */
+  utcOffset?: number;
 };
 export type CollectionPage = {
   items: Work[];
@@ -27,6 +30,9 @@ export type CollectionPage = {
   year_counts?: Record<string, number>;
   language_counts?: Record<string, number>;
   availability_counts?: Record<string, number>;
+  kind_counts?: Record<string, number>;
+  added_counts?: Record<string, number>;
+  headings?: Heading[] | null;
   rating_counts?: Record<string, number>;
   favorite_count?: number;
   status_counts: Record<string, number>;

@@ -16,6 +16,12 @@ pub struct Filters {
     /// Works need every selected tag instead of any of them. Exclusions are unaffected.
     pub all_tags: bool,
     pub favorites: bool,
+    /// What a work's files on disk have to include, all of it: `main`, `patch`, `extra` and the other roles.
+    pub kinds: Vec<String>,
+    /// What none of its files may be.
+    pub without_kinds: Vec<String>,
+    /// The month a work joined the collection, as `2026-12`, or `unknown`.
+    pub added: String,
     /// Hide works whose only local files are bonus material ("bonus only").
     pub hide_bonus_only: bool,
 }
@@ -28,6 +34,8 @@ pub struct Query {
     pub sort: String,
     pub title_mode: String,
     pub locale: String,
+    /// Minutes ahead of UTC where the question is asked: it decides which month an evening belongs to.
+    pub utc_offset: i32,
     /// Works that Core finds by other names, such as who voices them (`finder`). They match besides `query`.
     #[serde(skip_deserializing, skip_serializing_if = "BTreeSet::is_empty")]
     pub also: BTreeSet<String>,
@@ -41,6 +49,7 @@ impl Default for Query {
             sort: "added".into(),
             title_mode: "display".into(),
             locale: "en".into(),
+            utc_offset: 0,
             also: BTreeSet::new(),
         }
     }
@@ -63,6 +72,13 @@ impl Query {
             .contains(&f.availability.as_str())
         {
             return Err("Invalid availability filter".into());
+        }
+        if f.kinds.iter().chain(&f.without_kinds).any(|kind| !KINDS.contains(&kind.as_str()))
+            || f.kinds.len().max(f.without_kinds.len()) > KINDS.len()
+            || !(f.added.is_empty() || f.added == "unknown" || is_month(&f.added))
+            || !(-24 * 60..=24 * 60).contains(&self.utc_offset)
+        {
+            return Err("Invalid collection filter".into());
         }
         if f.tags.len() > 100
             || f.excluded_tags.len() > 100
@@ -98,6 +114,10 @@ pub struct Entry {
     pub released: String,
     /// When the work first got a play status; None for works that had one before schema 54.
     pub status_since: Option<i64>,
+    /// When the work joined the collection.
+    pub added_at: Option<i64>,
+    /// The roles of its files that are indexed.
+    pub kinds: BTreeSet<String>,
 }
 impl Entry {
     pub fn title(&self, mode: &str) -> &str {
@@ -108,6 +128,34 @@ impl Entry {
         } else {
             first
         }
+    }
+}
+/// The roles a file group can have, in the order people look for them.
+pub const KINDS: [&str; 7] = ["main", "patch", "save", "extra", "soundtrack", "drama", "unknown"];
+fn is_month(s: &str) -> bool {
+    s.len() == 7
+        && s.bytes().enumerate().all(|(i, b)| if i == 4 { b == b'-' } else { b.is_ascii_digit() })
+        && ("01"..="12").contains(&&s[5..])
+}
+/// The month a moment falls in, as `2026-12`, for someone so many minutes ahead of UTC.
+pub fn month(at: i64, utc_offset: i32) -> String {
+    // Days to a civil date, after Howard Hinnant's `civil_from_days`.
+    let days = (at + i64::from(utc_offset) * 60).div_euclid(86_400) + 719_468;
+    let era = days.div_euclid(146_097);
+    let day = days.rem_euclid(146_097);
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let of_year = day - (365 * year + year / 4 - year / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let month = if shifted < 10 { shifted + 3 } else { shifted - 9 };
+    format!("{:04}-{month:02}", year + era * 400 + i64::from(month <= 2))
+}
+/// The heading a work stands under when sorted this way: the month it was added, or the year it came out. Empty
+/// when that is not known, None for sorts without headings.
+pub fn heading(sort: &str, added_at: Option<i64>, released: &str, utc_offset: i32) -> Option<String> {
+    match sort {
+        "added" => Some(added_at.map(|at| month(at, utc_offset)).unwrap_or_default()),
+        "newest" | "oldest" | "released" => Some(released.get(..4).unwrap_or_default().to_owned()),
+        _ => None,
     }
 }
 pub fn normalized(s: &str) -> String {
@@ -252,6 +300,17 @@ pub fn matches(e: &Entry, q: &Query, folded_query: &str) -> bool {
     {
         return false;
     }
+    if !f.kinds.iter().all(|kind| e.kinds.contains(kind))
+        || f.without_kinds.iter().any(|kind| e.kinds.contains(kind))
+    {
+        return false;
+    }
+    if !f.added.is_empty() {
+        let month = e.added_at.map(|at| month(at, q.utc_offset));
+        if month.as_deref().unwrap_or("unknown") != f.added {
+            return false;
+        }
+    }
     let tagged = |tag: &str| {
         if tag.starts_with("custom:") {
             e.custom_tags.contains(tag)
@@ -342,6 +401,38 @@ mod tests {
         ] {
             assert_eq!(fuzzy_folded(&fold(text), &fold(q)), yes, "{text} / {q}");
         }
+    }
+    #[test]
+    fn a_moment_belongs_to_the_month_it_is_there() {
+        for (at, offset, expected) in [
+            (0, 0, "1970-01"),
+            (0, -1, "1969-12"),
+            (951_782_400, 0, "2000-02"), // 29 February
+            (951_868_800, 0, "2000-03"),
+            (1_798_761_599, 0, "2026-12"),
+            (1_798_761_600, 0, "2027-01"),
+            // An evening in December in London is a morning in January in Hong Kong.
+            (1_798_740_000, 0, "2026-12"),
+            (1_798_740_000, 480, "2027-01"),
+            (4_107_542_400, 0, "2100-03"),
+        ] {
+            assert_eq!(month(at, offset), expected, "{at} {offset}");
+        }
+        let query = |change: fn(&mut Query)| {
+            let mut q = Query::default();
+            change(&mut q);
+            q.validate().is_ok()
+        };
+        assert!(query(|q| q.filters.added = "2026-12".into()));
+        assert!(query(|q| q.filters.added = "unknown".into()));
+        assert!(query(|q| q.filters.kinds = vec!["soundtrack".into()]));
+        for bad in ["2026-13", "2026-00", "2026-1", "20261-2", "abcd-ef", "２０２６"] {
+            let mut q = Query::default();
+            q.filters.added = bad.into();
+            assert!(q.validate().is_err(), "{bad}");
+        }
+        assert!(!query(|q| q.filters.without_kinds = vec!["music".into()]));
+        assert!(!query(|q| q.utc_offset = 5000));
     }
     #[test]
     fn tags_union_exclusions_identity_unknown_and_status_intersect() {

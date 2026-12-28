@@ -61,12 +61,29 @@ function scoreOnBangumi(state: string) {
   }
   catalog.close();
 }
+/** As if the collection had grown month by month: this month's batch, last month's, and so on. */
+function spreadOverMonths(state: string) {
+  const catalog = new DatabaseSync(join(state, 'library.sqlite'));
+  const batches = [8, 6, 9, 5, 7];
+  const newest = catalog.prepare('SELECT id FROM works ORDER BY rowid DESC').all() as { id: string }[];
+  const add = catalog.prepare('UPDATE works SET added_at=? WHERE id=?');
+  let at = 0;
+  batches.forEach((size, back) => {
+    const today = new Date();
+    // The days of this month that have been, and the middle of the ones before.
+    const day = back ? new Date(today.getFullYear(), today.getMonth() - back, 15, 12) : today;
+    for (const work of newest.slice(at, (at += size))) add.run(Math.floor(day.getTime() / 1000), work.id);
+  });
+  for (const work of newest.slice(at)) add.run(null, work.id);
+  catalog.close();
+}
 export type Stage = { core: DemoCore; stop: () => Promise<void> };
 /** A Core of its own with the demo collection, a stand-in VNDB, and the painted covers. */
 export async function setStage(browser: Browser, name: string): Promise<Stage> {
   const state = join(ROOT, name, 'state');
   await seed(state, join(ROOT, name, 'NAS/Galgame'));
   scoreOnBangumi(state);
+  spreadOverMonths(state);
   await paint(browser);
   const vndb = await new DemoVndb().start();
   const core = await DemoCore.start(state, {

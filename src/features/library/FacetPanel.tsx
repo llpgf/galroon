@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { Check, Minus, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../ui/Button';
-import type { Filters } from './library';
+import { ROLES } from '../organize/resourceKinds';
+import { monthName } from './groups';
+import { withKind, type Filters } from './library';
 
 export type FacetOption = { value: string; label: string; count?: number };
 const AVAILABILITY = [
@@ -105,7 +107,10 @@ export function FacetPanel({
   setFilters: (change: (previous: Filters) => Filters) => void;
   options: Record<'studio' | 'year' | 'language', { value: string; label: string }[]>;
   tags: FacetOption[];
-  counts: Record<'studio' | 'year' | 'language' | 'availability', Record<string, number> | undefined>;
+  counts: Record<
+    'studio' | 'year' | 'language' | 'availability' | 'kind' | 'added',
+    Record<string, number> | undefined
+  >;
   onManageTags?: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -132,6 +137,13 @@ export function FacetPanel({
     onToggle: (value: string) =>
       setFilters(previous => ({ ...previous, [key]: previous[key] === value ? '' : value })),
   });
+  const months = Object.entries(counts.added || {})
+    .sort(([a], [b]) => Number(a === 'unknown') - Number(b === 'unknown') || b.localeCompare(a))
+    .map(([value, count]) => ({
+      value,
+      label: value === 'unknown' ? t('addedUnknown') : monthName(value, i18n.language),
+      count,
+    }));
   const unknown = { value: 'unknown', label: t('unknown') };
   // Tags go around: off → include → exclude → off.
   const toggleTag = (value: string) =>
@@ -168,16 +180,57 @@ export function FacetPanel({
         {...one('studio')}
       />
       <Facet title={t('facet_year')} options={[...years, unknown]} {...one('year')} />
+      {months.length > 0 && (
+        <Facet
+          title={t('facet_added')}
+          options={months}
+          selected={value => filters.added === value}
+          onToggle={value =>
+            setFilters(previous => ({ ...previous, added: previous.added === value ? '' : value }))
+          }
+        />
+      )}
       <Facet title={t('facet_language')} options={[...languages, unknown]} {...one('language')} />
-      <Facet
-        title={t('facet_availability')}
-        options={AVAILABILITY.map(value => ({
-          value,
-          label: t('availability_' + value),
-          count: counts.availability?.[value] || 0,
-        })).filter(option => option.count || filters.availability === option.value)}
-        {...one('availability')}
-      />
+      <div className="facet-pair">
+        {counts.kind && (
+          <Facet
+            title={t('facet_kind')}
+            options={ROLES.map(value => ({
+              value,
+              label: t('role_' + value),
+              count: counts.kind?.[value] || 0,
+            })).filter(option => option.count || filters.kinds?.includes(option.value))}
+            selected={value =>
+              !!filters.kinds?.some(kind => kind === value) ||
+              !!filters.withoutKinds?.some(kind => kind === value)
+            }
+            excluded={value => !!filters.withoutKinds?.some(kind => kind === value)}
+            onToggle={value => {
+              const kind = value as (typeof ROLES)[number];
+              setFilters(previous =>
+                withKind(
+                  previous,
+                  kind,
+                  previous.kinds?.includes(kind)
+                    ? 'out'
+                    : previous.withoutKinds?.includes(kind)
+                      ? null
+                      : 'in',
+                ),
+              );
+            }}
+          />
+        )}
+        <Facet
+          title={t('facet_availability')}
+          options={AVAILABILITY.map(value => ({
+            value,
+            label: t('availability_' + value),
+            count: counts.availability?.[value] || 0,
+          })).filter(option => option.count || filters.availability === option.value)}
+          {...one('availability')}
+        />
+      </div>
     </div>
   );
 }
