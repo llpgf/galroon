@@ -696,7 +696,8 @@ export function LibraryBrowser({
             aria-hidden={waiting || undefined}
             inert={waiting}
           >
-            {sections.map(section => [
+            {/* One flat row of children: a card keeps its place in the page when it moves under another heading. */}
+            {sections.flatMap(section => [
               headings && (
                 <h2 key={'at-' + section.at} className="grid-heading">
                   {heading(section.key)}
