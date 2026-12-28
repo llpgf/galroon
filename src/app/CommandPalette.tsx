@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Globe,
   LibraryBig,
+  Link2,
   Search,
   X,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import type { TFunction } from 'i18next';
 import { ApiRequestError, AuthenticationError, isDesktop } from '../core/api';
 import { coreMessage } from '../core/coreText';
 import { titleFor } from '../features/library/library';
+import { fileName, parentPath } from '../features/organize/resourceText';
 import { useSearchHistory } from '../features/library/useSearchHistory';
 import { imageAllowed } from '../features/work/exploration';
 import { Avatar } from '../features/work/ProfileVisuals';
@@ -44,6 +46,7 @@ import {
   type EntityKind,
   type FoundEntity,
   type FoundWork,
+  type WaitingFile,
   type Why,
 } from './paletteSearch';
 import { usePreferences } from './preferences';
@@ -100,6 +103,7 @@ type Row =
   | ({ kind: 'work' } & FoundWork)
   | { kind: EntityKind; entity: FoundEntity }
   | { kind: 'all' }
+  | { kind: 'waiting'; file: WaitingFile }
   | { kind: 'page'; view: View }
   /** Searched for before. */
   | { kind: 'recent'; query: string }
@@ -117,9 +121,11 @@ const keyOf = (row: Row) =>
         ? row.query
         : row.kind === 'online-work'
           ? row.found.vndb_id || row.found.page
-          : 'entity' in row
-            ? row.entity.id || ('page' in row.entity && row.entity.page) || row.entity.name
-            : row.kind;
+          : 'file' in row
+            ? row.file.id
+            : 'entity' in row
+              ? row.entity.id || ('page' in row.entity && row.entity.page) || row.entity.name
+              : row.kind;
 
 function reason(t: TFunction, why: Why | null) {
   // The studio is on the line already.
@@ -279,6 +285,21 @@ function OnlineEntityRow({ kind, entity }: { kind: EntityKind; entity: Shared<On
     </>
   );
 }
+/** Something on disk that nobody has given a work yet. */
+function WaitingRow({ file }: { file: WaitingFile }) {
+  const { t } = useTranslation();
+  const name = fileName(file.path);
+  return (
+    <>
+      <Link2 size={18} aria-hidden="true" />
+      <span className="palette-text">
+        <strong lang={titleLang(name)}>{name}</strong>
+        <small>{[file.source, ...parentPath(file.path).split('/')].filter(Boolean).join(' › ')}</small>
+      </span>
+      <span className="palette-source">{t('paletteMatch')}</span>
+    </>
+  );
+}
 const named = (t: TFunction, sites: Site[]) => sites.map(site => SITE_NAMES[site]).join(t('listSeparator'));
 /** What the row that asks them says: the offer, and then how it went. */
 function onlineText(t: TFunction, words: string, sites: Site[], online: Online | null) {
@@ -341,8 +362,8 @@ function OnlineRow({ words, sites, online }: { words: string; sites: Site[]; onl
  */
 function Palette({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
-  const { canFile, canWrite, reportError } = useCatalog(),
-    { openWork, openReference, openLibrary, openProfile, go } = useNavigation(),
+  const { canFile, canWrite, context, reportError } = useCatalog(),
+    { openWork, openReference, openLibrary, openProfile, openWaiting, go } = useNavigation(),
     { titleMode } = usePreferences();
   const files = useOpenFiles();
   const { history, remember, forget, clear } = useSearchHistory();
@@ -355,7 +376,12 @@ function Palette({ onClose }: { onClose: () => void }) {
     dialog.current?.showModal();
   }, []);
   const words = query.trim();
-  const { found, error, retry } = usePaletteSearch(words, titleMode, i18n.language);
+  const { found, error, retry } = usePaletteSearch(
+    words,
+    titleMode,
+    i18n.language,
+    !!context?.capabilities.search_files,
+  );
   const sites = canWrite ? SITES : OPEN_SITES;
   const { online, ask } = useOnlineSearch(words, sites);
   const signedOut = [error, ...(online?.errors.map(failure => failure.error) || [])].find(
@@ -379,6 +405,12 @@ function Palette({ onClose }: { onClose: () => void }) {
       const title = t('palette_' + kind) + (total > items.length ? ' · ' + total.toLocaleString() : '');
       return { key: kind, title, rows: items.map(entity => ({ kind, entity })) };
     });
+    const waiting = canWrite && found?.waiting;
+    if (waiting && waiting.total) {
+      const { items, total } = waiting;
+      const title = t('paletteWaiting') + (total > items.length ? ' · ' + total.toLocaleString() : '');
+      out.push({ key: 'waiting', title, rows: items.map(file => ({ kind: 'waiting', file })) });
+    }
     if (!words && history.length) {
       const rows = history.slice(0, RECENT).map<Row>(query => ({ kind: 'recent', query }));
       out.unshift({ key: 'recent', title: t('recentSearches'), rows });
@@ -491,6 +523,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       });
     } else if (row.kind === 'all') openLibrary('all', undefined, found?.query);
     else if (row.kind === 'page') go(row.view);
+    else if (row.kind === 'waiting') openWaiting(fileName(row.file.path));
     else if ('entity' in row) {
       const { id, name, original, image } = row.entity;
       const entity = { id: id!, name, original: original || undefined, image: image || undefined };
@@ -558,7 +591,9 @@ function Palette({ onClose }: { onClose: () => void }) {
             <Button onClick={retry}>{t('retry')}</Button>
           </p>
         )}
-        {found?.guess && <p className="palette-notice">{t('paletteGuess', { query: found.query })}</p>}
+        {found?.guess && !found.waiting?.total && (
+          <p className="palette-notice">{t('paletteGuess', { query: found.query })}</p>
+        )}
         {nothing && (
           <p className="palette-empty" role="status">
             {t(found.pending ? 'palettePending' : 'paletteNone', { query: words })}
@@ -635,6 +670,8 @@ function Palette({ onClose }: { onClose: () => void }) {
                           <CornerDownLeft size={18} aria-hidden="true" />
                           <span className="palette-text">{t('paletteGo', { page: t(row.view) })}</span>
                         </>
+                      ) : row.kind === 'waiting' ? (
+                        <WaitingRow file={row.file} />
                       ) : row.kind === 'online' ? (
                         <OnlineRow words={words} sites={sites} online={online} />
                       ) : row.kind === 'online-work' ? (

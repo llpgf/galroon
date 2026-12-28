@@ -45,7 +45,7 @@ fn ready(a: &App) {
     panic!("names were never read");
 }
 fn group(a: &App, query: &str, kind: &str) -> Vec<Value> {
-    let found = answer(a, query).map_err(|e| e.0).unwrap();
+    let found = answer(a, query, Some(Files { waiting: true })).map_err(|e| e.0).unwrap();
     let groups = found["groups"].as_array().unwrap();
     groups.iter().find(|g| g["kind"] == kind).map_or(Vec::new(), |g| g["items"].as_array().unwrap().clone())
 }
@@ -109,8 +109,8 @@ fn works_are_ranked_by_likeness_and_say_why_they_are_there() {
     assert_eq!(group(&a, "クローバー", "company")[0]["id"], "p1");
     assert_eq!(group(&a, "school", "work")[0]["why"]["kind"], "tag");
     assert_eq!(group(&a, "Alone", "work")[0]["why"], Value::Null);
-    assert_eq!(answer(&a, "！？").map_err(|e| e.0).unwrap()["groups"], json!([]));
-    assert_eq!(answer(&a, "zzzzzz").map_err(|e| e.0).unwrap()["groups"], json!([]));
+    assert_eq!(answer(&a, "！？", None).map_err(|e| e.0).unwrap()["groups"], json!([]));
+    assert_eq!(answer(&a, "zzzzzz", None).map_err(|e| e.0).unwrap()["groups"], json!([]));
 }
 #[test]
 fn changes_are_found_at_once_without_reading_everything_again() {
@@ -212,7 +212,7 @@ fn copy() {
     println!("{} works, {} entities in {:?}", all.works.len(), all.entities.len(), start.elapsed());
     for query in std::env::var("GALROON_FINDER_QUERIES").unwrap().split('|') {
         let start = std::time::Instant::now();
-        let found = answer(&a, query).map_err(|e| e.0).unwrap();
+        let found = answer(&a, query, None).map_err(|e| e.0).unwrap();
         println!(
             "\n== {query}  {:?}, collection {}",
             start.elapsed(),
@@ -489,4 +489,53 @@ async fn steam_results_are_the_works_their_releases_belong_to() {
     assert_eq!(found["failed"]["code"], "vndb_refused");
     assert_eq!(items(&found, "work").len(), 3, "they still open on Steam");
     server.abort();
+}
+
+#[test]
+fn a_work_is_found_by_its_folder_its_archive_or_a_product_code() {
+    let (_t, a) = collection();
+    a.db.lock()
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO roots(id,path,label) VALUES('nas','/generated','NAS');
+             INSERT INTO resources(id,root_id,relative_path,title,kind) VALUES
+                ('game','nas','2026-12/[Clover] 夏空 RJ01234567','夏空','folder'),('ost','nas','2026-12/AsteriSound','AsteriSound','folder'),
+                ('new','nas','2026-12/RJ07654321 届いたばかり','届いたばかり','folder'),('empty','nas','RJ07654321 old','old','folder');
+             INSERT INTO files(id,root_id,path,relative_path,size,mtime,ext,seen_job) VALUES
+                ('f1','nas','/generated/a','2026-12/[Clover] 夏空 RJ01234567/NTZR_disc.iso',1,'1','iso','j'),('f2','nas','/generated/b','2026-12/[Clover] 夏空 RJ01234567/bgm_secret.dat',1,'1','dat','j'),
+                ('f3','nas','/generated/c','2026-12/AsteriSound/01.flac',1,'1','flac','j'),('f4','nas','/generated/d','2026-12/RJ07654321 届いたばかり/x.zip',1,'1','zip','j');
+             INSERT INTO resource_files VALUES('game','f1'),('game','f2'),('ost','f3'),('new','f4');
+             INSERT INTO resource_bindings(resource_id,work_id,role) VALUES('game','sky','main'),('ost','sky','soundtrack');",
+        )
+        .unwrap();
+    ready(&a);
+    let why = |query: &str| group(&a, query, "work").first().map(|w| w["why"].clone());
+    let named = |name: &str| Some(json!({"kind":"file","name":name}));
+    assert_eq!(why("RJ01234567"), named("[Clover] 夏空 RJ01234567"));
+    assert_eq!(why("rj 01234567"), named("[Clover] 夏空 RJ01234567"));
+    assert_eq!(why("ntzr"), named("NTZR_disc.iso"));
+    assert_eq!(why("asterisound"), named("AsteriSound"));
+    // The batch of a month, and never twice.
+    assert_eq!(titles(&a, "2026-12"), ["sky"]);
+    // What a title says comes before what a folder is called, and nobody remembers the insides of a game.
+    assert_eq!(why("夏空").unwrap()["kind"], "alias");
+    assert_eq!(why("secret"), None);
+    assert_eq!(why("rj"), None);
+    // One that has no work yet, with where it is. A group that lost all its files is nowhere.
+    let waiting = |files| answer(&a, "RJ07654321", files).map_err(|e| e.0).unwrap()["waiting"].clone();
+    assert_eq!(
+        waiting(Some(Files { waiting: true })),
+        json!({"total":1,"items":[{"id":"new","title":"届いたばかり","path":"2026-12/RJ07654321 届いたばかり","source":"NAS"}]})
+    );
+    assert_eq!(waiting(Some(Files { waiting: false })), Value::Null);
+    assert_eq!(waiting(None), Value::Null);
+    // An app that does not ask for files is not told a reason it has no words for.
+    assert_eq!(answer(&a, "RJ01234567", None).map_err(|e| e.0).unwrap()["groups"], json!([]));
+    assert_eq!(works(&a, "RJ01234567").map_err(|e| e.0).unwrap(), BTreeSet::from(["sky".to_owned()]));
+    // Renamed on disk, found by the new name at once.
+    a.db.lock()
+        .unwrap()
+        .execute("UPDATE resources SET relative_path='Filed/Natsuzora/Main' WHERE id='game'", [])
+        .unwrap();
+    assert_eq!(why("RJ01234567"), None);
 }

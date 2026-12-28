@@ -85,6 +85,23 @@ test('leads from the home page to the stage that is waiting', async () => {
   await expect(page.locator('.inbox-list button').first()).toBeVisible();
 });
 
+test('finds a work by its folder, and a folder that has no work yet', async () => {
+  await go('#/');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.type('夏空のアステリズム 店舗特典');
+  await expect(page.locator('.palette [role="option"]').first()).toContainText(
+    '檔案：夏空のアステリズム 店舗特典',
+  );
+  await page.locator('.palette-input input').fill('rj990777');
+  const waiting = page.getByRole('group', { name: '待配對的檔案' }).getByRole('option');
+  await expect(waiting).toHaveCount(1);
+  await expect(waiting).toContainText('RJ990777');
+  await page.keyboard.press('Enter');
+  await expect(tab('待配對')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.match-panel h2')).toHaveText('RJ990777');
+  await expect(page.locator('.inbox-list button')).toHaveCount(1);
+});
+
 test('works through unmatched folders with the keyboard, and takes one back', async () => {
   await go('#/organize');
   const items = page.locator('.inbox-list button');

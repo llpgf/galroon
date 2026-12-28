@@ -1,5 +1,7 @@
 //! Finding anything in the collection by a name one half remembers: works by title, alias, Bangumi's Chinese
-//! title, studio or tag, and the people, characters and studios behind them by any name they ever used.
+//! title, studio or tag, by what its files are called, and the people, characters and studios behind them by any
+//! name they ever used.
+mod files;
 mod index;
 pub mod online;
 #[cfg(test)]
@@ -21,10 +23,11 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const MAX_WORKS: usize = 8;
 const MAX_ENTITIES: usize = 5;
+const MAX_FILES: usize = 5;
 /// The works of this many people, characters or studios are listed as well when their name is meant.
 const FOLLOWED: usize = 3;
 /// More names than this share the query, so it says little about any of them.
@@ -47,7 +50,7 @@ struct Found<'a> {
     entities: Vec<FoundEntity<'a>>,
 }
 
-fn look<'a>(all: &'a Snapshot, wanted: &Wanted, followed: usize) -> Found<'a> {
+fn look<'a>(all: &'a Snapshot, wanted: &Wanted, followed: usize, files: &[files::Hit]) -> Found<'a> {
     let mut scratch = Scratch::default();
     let mut works = Vec::new();
     for (at, work) in all.works.iter().enumerate() {
@@ -89,7 +92,9 @@ fn look<'a>(all: &'a Snapshot, wanted: &Wanted, followed: usize) -> Found<'a> {
         }
     }
     // Guesses only help when nothing is certain.
-    let sure = works.iter().map(|w| w.score).chain(entities.iter().map(|e| e.score)).any(|s| s >= text::SURE);
+    let by_file = files::works(files);
+    let sure = !by_file.is_empty()
+        || works.iter().map(|w| w.score).chain(entities.iter().map(|e| e.score)).any(|s| s >= text::SURE);
     if sure {
         works.retain(|w| w.score >= text::SURE);
         entities.retain(|e| e.score >= text::SURE);
@@ -132,6 +137,15 @@ fn look<'a>(all: &'a Snapshot, wanted: &Wanted, followed: usize) -> Found<'a> {
             }
         }
     }
+    // Last, those whose files are called that.
+    if !by_file.is_empty() {
+        let known = works.iter().map(|w| w.at).collect::<HashSet<_>>();
+        for (at, work) in all.works.iter().enumerate().filter(|(at, _)| !known.contains(at)) {
+            if let Some(name) = by_file.get(&*work.id) {
+                works.push(FoundWork { at, score: text::SURE, why: json!({"kind":"file","name":name}) });
+            }
+        }
+    }
     // Works come newest first, which decides between equals.
     works.sort_by(|a, b| b.score.cmp(&a.score).then(a.at.cmp(&b.at)));
     Found { works, entities }
@@ -141,7 +155,8 @@ fn look<'a>(all: &'a Snapshot, wanted: &Wanted, followed: usize) -> Found<'a> {
 pub(crate) fn works(a: &App, query: &str) -> Result<BTreeSet<String>, ApiError> {
     let Some(wanted) = Wanted::new(query) else { return Ok(Default::default()) };
     let all = a.finder.snapshot(a)?;
-    let found = look(&all, &wanted, TOO_MANY);
+    let files = files::all(a)?;
+    let found = look(&all, &wanted, TOO_MANY, &files::look(&files, &wanted));
     Ok(found.works.iter().map(|w| all.works[w.at].id.to_string()).collect())
 }
 
@@ -189,20 +204,31 @@ pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
 pub struct Request {
     #[serde(default)]
     q: String,
+    /// Look at the names of files too. An app that asks knows what to do with them.
+    #[serde(default)]
+    files: bool,
 }
 pub async fn get(State(a): State<App>, h: HeaderMap, Query(request): Query<Request>) -> crate::Result<Value> {
-    crate::auth(&a, &h)?;
+    let who = crate::access::authenticate(&a, &h)?;
     if request.q.encode_utf16().count() > 200 {
         return Err(ApiError(crate::say::COLLECTION_SEARCH_TOO_LONG.into()));
     }
-    crate::off_thread(move || Ok(Json(answer(&a, &request.q)?))).await
+    let files = request.files.then_some(Files { waiting: who.role != "web" });
+    crate::off_thread(move || Ok(Json(answer(&a, &request.q, files)?))).await
 }
-fn answer(a: &App, query: &str) -> Result<Value, ApiError> {
+#[derive(Clone, Copy)]
+struct Files {
+    /// Also those without a work, for whoever can give them one.
+    waiting: bool,
+}
+fn answer(a: &App, query: &str, look_at: Option<Files>) -> Result<Value, ApiError> {
     let all = a.finder.snapshot(a)?;
     let Some(wanted) = Wanted::new(query) else {
         return Ok(json!({"groups":[],"guess":false,"pending":false}));
     };
-    let found = look(&all, &wanted, FOLLOWED);
+    let groups_of_files = if look_at.is_some() { files::all(a)? } else { Default::default() };
+    let files = files::look(&groups_of_files, &wanted);
+    let found = look(&all, &wanted, FOLLOWED, &files);
     let mut groups = Vec::new();
     if let Some(best) = found.works.first() {
         let c = a.db.read();
@@ -225,7 +251,11 @@ fn answer(a: &App, query: &str) -> Result<Value, ApiError> {
     // What was most likely meant comes first.
     groups.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     let groups = groups.into_iter().map(|(_, group)| group).collect::<Vec<_>>();
-    Ok(json!({"groups":groups,"guess":guess,"pending":all.pending}))
+    let mut answer = json!({"groups":groups,"guess":guess,"pending":all.pending});
+    if look_at.is_some_and(|look_at| look_at.waiting) {
+        answer["waiting"] = files::waiting(&files, MAX_FILES);
+    }
+    Ok(answer)
 }
 fn item(all: &Snapshot, found: &FoundEntity) -> Value {
     let entity = found.entity;

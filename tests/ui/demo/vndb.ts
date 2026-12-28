@@ -224,7 +224,7 @@ function answer(endpoint: string, body: any): unknown[] {
         match(filters, (field, value) =>
           field === 'id'
             ? w.id === value
-            : field === 'search' && folded(w.alttitle).includes(folded(String(value))),
+            : field === 'search' && folded(w.alttitle + ' ' + w.title).includes(folded(String(value))),
         ),
       )
       .map(({ studio, ...w }) => ({

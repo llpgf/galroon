@@ -892,6 +892,8 @@ export type CollectionContext = {
     tag_match_all?: boolean;
     /** Tags come with their covers and the people they are on. */
     tag_pages?: boolean;
+    /** The search also looks at the names of folders and archives. */
+    search_files?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;

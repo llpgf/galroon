@@ -179,9 +179,9 @@ test('looks elsewhere only when asked, below what the collection has', async () 
     offer = page.getByRole('option', { name: 'VNDB, Bangumi, Steam' });
   await page.keyboard.press('Control+k');
   // One key at a time, as people type.
-  await input.pressSequentially('クラウンメイデン', { delay: 60 });
-  await expect(page.locator('.palette-empty')).toContainText('クラウンメイデン');
-  await expect(offer).toHaveText(/Search VNDB, Bangumi, Steam for “クラウンメイデン”/);
+  await input.pressSequentially('Crown Maiden', { delay: 60 });
+  await expect(page.locator('.palette-empty')).toContainText('Crown Maiden');
+  await expect(offer).toHaveText(/Search VNDB, Bangumi, Steam for “Crown Maiden”/);
   await expect(offer).toHaveAttribute('aria-selected', 'true');
   expect(asked).toEqual([]);
 
@@ -196,7 +196,7 @@ test('looks elsewhere only when asked, below what the collection has', async () 
   // A second Enter does not open what has come up meanwhile, nor ask again.
   await page.keyboard.press('Enter');
   await expect(page.locator('dialog.palette')).toBeVisible();
-  expect(asked).toEqual(['クラウンメイデン']);
+  expect(asked).toEqual(['Crown Maiden']);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.locator('dialog.palette')).toHaveCount(0);
@@ -221,7 +221,7 @@ test('looks elsewhere only when asked, below what the collection has', async () 
   const people = page.getByRole('group', { name: 'Voices and staff online' }).getByRole('option');
   await expect(people).toHaveCount(1);
   await expect(people).toContainText('Also known as 佐藤 詩乃');
-  expect(asked).toEqual(['クラウンメイデン', '硝子の街', '佐藤 詩乃']);
+  expect(asked).toEqual(['Crown Maiden', '硝子の街', '佐藤 詩乃']);
   await people.click();
   await expect(page.locator('dialog.palette')).toHaveCount(0);
   await expect(page.locator('.page:visible h1')).toBeVisible();
@@ -260,14 +260,15 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   await go('#/stats');
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox').fill('圣夜');
-  await expect(page.locator('.palette-empty')).toBeVisible();
+  // Only folders that nobody has given a work yet are called that here.
+  await expect(page.getByRole('group', { name: 'Files without a work' }).getByRole('option')).toHaveCount(2);
   await page.keyboard.press('Shift+Enter');
   // One heading for all of them, whoever answered first. Each row has a link to every site that has it.
   const works = page.getByRole('group', { name: 'Works online', exact: true }).getByRole('option');
   const from = (site: string) => works.filter({ has: page.getByTitle('Open on ' + site) });
   await expect(from('Bangumi')).toHaveCount(2);
   await expect(from('Steam')).toHaveCount(2);
-  const said = page.getByRole('option').first();
+  const said = page.getByRole('option', { name: 'Found online' });
   await expect(said).toContainText(/^Found online: VNDB 0 · Bangumi 2 · Steam 2/);
   await expect(said).toContainText('without an account');
   await expect(from('Bangumi').first()).toContainText('Seiya no Crown Maiden');
