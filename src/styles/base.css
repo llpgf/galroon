@@ -515,16 +515,34 @@ dialog::backdrop {
   input[type="checkbox"],
   input[type="radio"] {
     width: 20px;
+    min-width: 20px;
     height: 20px;
   }
-  :is(h3, .cast-voice, .profile-links, .site-links, .trait, .work-facts, .chip, .list-row-title, .sync-state)
+  :is(
+      h3,
+      .cast-voice,
+      .chip,
+      .fav-name > small,
+      .list-row-title,
+      .profile-links,
+      .profile-voices > span,
+      .site-links,
+      .stats-gem,
+      .stats-note,
+      .sync-state,
+      .trait,
+      .work-card-by > span,
+      .work-facts,
+      .work-tags > li,
+      .work-tile-parts > li
+    )
     > :is(button, a) {
     position: relative;
-  }
-  :is(h3, .cast-voice, .profile-links, .site-links, .trait, .work-facts, .chip, .list-row-title, .sync-state)
-    > :is(button, a)::after {
-    position: absolute;
-    inset: -6px 0;
-    content: "";
+
+    &::after {
+      position: absolute;
+      inset: -6px 0;
+      content: "";
+    }
   }
 }
