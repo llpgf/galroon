@@ -11,13 +11,13 @@ pub fn candidates(c: &Connection, limit: usize, language: Language) -> R<Value> 
     let managed = crate::filing::managed_folder(c)?;
     let mut planner = Planner::new(c, managed.as_deref().map(std::path::Path::new), language)?;
     let (items, more) = page(c, managed.as_deref().unwrap_or(""), limit, &mut planner)?;
-    let unmatched = match &mut planner {
+    let (unmatched, more_unmatched) = match &mut planner {
         Some(planner) => unmatched(c, limit, planner)?,
-        None => vec![],
+        None => (vec![], false),
     };
     let chosen = crate::filing::stored(c)?.map(|l| l.language);
     Ok(json!({
-        "managed_root":managed,"items":items,"more":more,"unmatched":unmatched,
+        "managed_root":managed,"items":items,"more":more,"unmatched":unmatched,"more_unmatched":more_unmatched,
         "unfinished":unfinished(c).map_err(|e| e.to_string())?,
         "layout":planner.map(|p| json!({"version":p.layout.version,"language":p.layout.language,"chosen":chosen.is_some()})),
     }))
@@ -42,7 +42,7 @@ fn page(c: &Connection, managed: &str, limit: usize, planner: &mut Option<Planne
     Ok((items, more))
 }
 /// Files of no work that are still in a source. They stay there unless a person files them all the same.
-fn unmatched(c: &Connection, limit: usize, planner: &mut Planner) -> R<Vec<Value>> {
+fn unmatched(c: &Connection, limit: usize, planner: &mut Planner) -> R<(Vec<Value>, bool)> {
     let found: Vec<(String, i64, String, String, String)> = c
         .prepare_cached("SELECT r.id,r.revision,r.title,r.relative_path,t.label FROM resources r JOIN roots t ON t.id=r.root_id WHERE r.work_id IS NULL AND t.role NOT IN ('managed','quarantine') AND NOT EXISTS(SELECT 1 FROM resource_bindings b WHERE b.resource_id=r.id) AND NOT EXISTS(SELECT 1 FROM plan_locations l JOIN plans p ON p.id=l.plan_id WHERE l.resource_id=r.id AND p.state IN ('executing','partial')) ORDER BY r.title,r.id")
         .and_then(|mut s| {
@@ -51,10 +51,10 @@ fn unmatched(c: &Connection, limit: usize, planner: &mut Planner) -> R<Vec<Value
         .map_err(|e| e.to_string())?;
     let mut items = Vec::new();
     for (id, revision, title, path, label) in found {
-        if items.len() == limit {
-            break;
-        }
         let Some((files, bytes)) = movable_files(c, &id, &[]).map_err(|e| e.to_string())? else { continue };
+        if items.len() == limit {
+            return Ok((items, true));
+        }
         let members = members(c, &id)?;
         let parts = crate::filing::parts_in_catalog(&path, &title, &members);
         let place = planner.unmatched(&parts, None);
@@ -62,7 +62,7 @@ fn unmatched(c: &Connection, limit: usize, planner: &mut Planner) -> R<Vec<Value
         set_target(&mut item, &place, &parts, &members);
         items.push(item);
     }
-    Ok(items)
+    Ok((items, false))
 }
 fn members(c: &Connection, id: &str) -> R<Vec<String>> {
     c.prepare_cached("SELECT f.relative_path FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 ORDER BY f.path")

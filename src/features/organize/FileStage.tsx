@@ -496,7 +496,7 @@ export function FileStage({
           {t('batchOrganizeNoneHint')}
         </EmptyState>
       )}
-      {found.more && <p className="hint">{t('batchOrganizeMore')}</p>}
+      {(found.more || found.more_unmatched) && <p className="hint">{t('batchOrganizeMore')}</p>}
       {loose.length > 0 && (
         <Loose
           items={loose}

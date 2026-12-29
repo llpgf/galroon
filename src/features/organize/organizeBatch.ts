@@ -32,6 +32,7 @@ export type BatchCandidates = {
   more: boolean;
   /** Older Cores leave it out. */
   unmatched?: UnmatchedItem[];
+  more_unmatched?: boolean;
   /** Moves that were cut short after some of their files. Older Cores leave it out. */
   unfinished?: Unfinished[];
 };

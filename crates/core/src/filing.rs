@@ -452,8 +452,11 @@ impl Planner {
     }
     /// Where files of no work go. One that has a folder in another language keeps being used.
     pub fn unmatched(&mut self, parts: &Parts, own: Option<&Path>) -> Place {
-        let known = self.names(Path::new("")).values().find(|name| is_unmatched(name)).cloned();
-        let folder = known.unwrap_or_else(|| self.layout.language.words().unmatched.to_owned());
+        let own_name = self.layout.language.words().unmatched;
+        let there = self.names(Path::new(""));
+        let same = there.get(&fold(own_name));
+        let known = same.or_else(|| there.values().filter(|name| is_unmatched(name)).min()).cloned();
+        let folder = known.unwrap_or_else(|| own_name.to_owned());
         self.claim(Path::new(""), &folder);
         self.fit(folder.into(), parts, own)
     }

@@ -472,3 +472,24 @@ fn files_of_no_work_have_a_place_until_they_are_matched() {
     assert_eq!(shelf.tree(), Vec::<String>::new());
     assert!(shelf.t.path().join("Incoming/[2023-10-27] Odd/a.bin").exists());
 }
+#[test]
+fn a_library_can_begin_with_files_of_no_work() {
+    let shelf = Shelf::new(&["One/a.bin", "Two/b.bin"]);
+    let library = shelf.library.to_str().unwrap().to_owned();
+    begin(&shelf.db.lock().unwrap(), Language::Japanese).unwrap();
+    for title in ["One", "Two"] {
+        let rid = shelf.one(&format!("SELECT id FROM resources WHERE title='{title}'"));
+        let how = plans::How { unmatched: true, ..Default::default() };
+        let plan = plans::organize_checked(&shelf.db, &rid, &library, how).unwrap();
+        shelf.carry_out(&plan);
+        assert_eq!(stored(&shelf.db.lock().unwrap()).unwrap().unwrap().language, Language::Japanese);
+    }
+    assert_eq!(shelf.tree(), ["_未識別/One/a.bin", "_未識別/Two/b.bin"]);
+    // Without the layout a scan would take the whole folder for one resource.
+    shelf.scan(&shelf.library_id());
+    assert_eq!(shelf.count("SELECT count(*) FROM resources"), 2);
+    // Files a person puts there are grouped the same way.
+    write(&shelf.library.join("_未識別/Three/c.bin"));
+    shelf.scan(&shelf.library_id());
+    assert_eq!(shelf.count("SELECT count(*) FROM resources"), 3);
+}
