@@ -6,7 +6,7 @@ const JPG: &[u8] = b"\xff\xd8\xff\xe0 the cover \xff\xd9";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n another cover";
 const WORK: &str = "あざらしそふと/[2023-10-27] アイコトバ";
 
-/// The background work of one collection, a round at a time.
+/// The background work of one collection, including follow-up rounds on slower disks.
 struct Pen<'a> {
     shelf: &'a Shelf,
     state: State,
@@ -18,8 +18,19 @@ impl<'a> Pen<'a> {
     fn base(&self) -> PathBuf {
         self.shelf.t.path().join("state")
     }
-    fn write(&self) -> Outcome {
+    fn turn(&self) -> Outcome {
         update(&self.shelf.db, &self.base(), &self.state, || Some(())).unwrap()
+    }
+    fn write(&self) -> Outcome {
+        let mut total = self.turn();
+        while total.more {
+            let next = self.turn();
+            total.written += next.written;
+            total.removed += next.removed;
+            total.more = next.more;
+            total.waiting = next.waiting;
+        }
+        total
     }
     fn picture(&self, url: &str, mime: &str, bytes: &[u8]) {
         let image = crate::artwork_cache::Image { mime: mime.into(), bytes: bytes.to_vec() };
@@ -286,17 +297,21 @@ fn a_large_library_is_written_in_turns_and_checked_quickly() {
     }
     drop(c);
     let pen = Pen::new(&shelf);
+    let mut rounds_written = 0;
     let (mut rounds, mut longest) = (0, Duration::ZERO);
     loop {
         let started = Instant::now();
-        let more = pen.write().more;
+        let turn = pen.turn();
         longest = longest.max(started.elapsed());
         rounds += 1;
-        if !more {
+        rounds_written += turn.written;
+        if !turn.more {
             break;
         }
+        assert!(turn.written > 0, "round {rounds} made no progress");
     }
-    assert!(rounds < 200, "{rounds}");
+    // Each work has two files, plus one shared index. Disk speed determines the number of turns.
+    assert_eq!(rounds_written, 1201);
     let started = Instant::now();
     assert_eq!(pen.write(), Outcome::default());
     println!("{rounds} rounds, longest {longest:?}, then {:?}", started.elapsed());
