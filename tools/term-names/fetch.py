@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
 import time
+import sys
 import urllib.request
 
 TABLE = Path(__file__).resolve().parents[2] / 'crates/core/src/translation/terms.tsv'
@@ -44,6 +45,13 @@ def everything(kind):
 
 ours = {row[0]: row[1] for row in (line.split('\t') for line in TABLE.read_text(encoding='utf-8').splitlines())}
 theirs = {term['id']: term for kind in ('tag', 'trait') for term in everything(kind)}
+# Old work pages have ids and names but no category. Keep this fallback in sync with the snapshot.
+ero = sorted(k for k, t in theirs.items() if t.get('category') == 'ero')
+categories = TABLE.with_name('ero.txt')
+if '--update-categories' in sys.argv:
+    categories.write_text(''.join(k + '\n' for k in ero), encoding='utf-8')
+elif categories.read_text(encoding='utf-8').splitlines() != ero:
+    print('VNDB categories have changed. Review and rerun with --update-categories.')
 for id, term in theirs.items():
     where = term.get('group_name') or term.get('category') or ''
     if id not in ours:

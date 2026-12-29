@@ -51,7 +51,11 @@ export type ScoreSite = 'vndb' | 'bangumi';
 /** How many of the favourites have something, and how many of all. */
 export type Share = { liked: number; all: number };
 export type Compared = Share & { label: string };
-type Theme = Compared & { id: string; value?: string | null };
+type Theme = Compared & {
+  matches?: { id: string; title: string; original: string }[];
+  id: string;
+  value?: string | null;
+};
 export type Taste = {
   /** Works and characters that Core still has to ask VNDB about. */
   pending: number;

@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Cover, titleLang } from '../../ui/Cover';
 import type { Artwork } from './exploration';
-import { imageAllowed } from './exploration';
+
 import type { Work } from '../../core/api';
 
 /**
@@ -46,7 +46,8 @@ export function WorkTile({
             id={owned?.id || id}
             title={owned?.original_title || title}
             studio={studio}
-            source={owned ? owned.cover : imageAllowed(image, hidden) ? image?.url : undefined}
+            source={owned?.cover}
+            artwork={image}
             hidden={hidden}
           />
           {owned && !row && <Owned />}

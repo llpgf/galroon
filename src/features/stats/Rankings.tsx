@@ -1,4 +1,5 @@
-import { useMemo, type CSSProperties } from 'react';
+import { normalized } from '../library/library';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { bytes } from '../../core/api';
@@ -21,7 +22,7 @@ import {
 } from './statistics';
 
 const FIRST = 12;
-type Row = Tally & { key: string; name: string; open: () => void; chosen?: boolean };
+type Row = Tally & { original?: string; key: string; name: string; open: () => void; chosen?: boolean };
 const isCraft = (board: Board): board is Craft => (CRAFTS as readonly string[]).includes(board);
 
 /** Studios, tags, people and languages, in whatever order the person cares about. */
@@ -38,12 +39,15 @@ export function Rankings({ data }: { data: Statistics }) {
     ? data.people![kind]
     : { studio: data.studios, tag: data.tags, language: data.languages }[kind];
   const chosen = isCraft(kind) ? undefined : board.chosen(kind);
+  const [find, setFind] = useState('');
+  const wanted = normalized(find);
   const rows = useMemo(() => {
     const list: Row[] = isCraft(kind)
       ? data.people![kind].rows.map(person => ({
           ...person,
           key: person.id,
           name: names.name(person),
+          original: names.altName(person),
           open: () => onPerson(person),
         }))
       : { studio: data.studios, tag: data.tags, language: data.languages }[kind].rows.map(row => {
@@ -53,13 +57,21 @@ export function Rankings({ data }: { data: Statistics }) {
             ...row,
             key: row.value,
             name: label,
+            original: row.label,
             open: () => pick({ facet: kind, value: row.value, label }),
             chosen: chosen === row.value,
           };
         });
-    return sorted(list, sort);
-  }, [data, kind, sort, names, terms, language, onPerson, pick, chosen]);
-  const shown = rows.slice(0, view.all ? 40 : FIRST);
+    return sorted(
+      wanted
+        ? list.filter(
+            row => normalized(row.name).includes(wanted) || normalized(row.original || '').includes(wanted),
+          )
+        : list,
+      sort,
+    );
+  }, [data, kind, sort, names, terms, language, onPerson, pick, chosen, wanted]);
+  const shown = view.all || wanted ? rows : rows.slice(0, FIRST);
   const body = useSettle<HTMLTableSectionElement>(kind + '|' + shown.map(row => row.key).join('|'));
   const columns = board.countsOnly ? (['count'] as Sort[]) : SORTS;
   return (
@@ -90,12 +102,24 @@ export function Rankings({ data }: { data: Statistics }) {
             key={option}
             type="button"
             aria-pressed={option === kind}
-            onClick={() => change({ board: option, all: false })}
+            onClick={() => {
+              setFind('');
+              change({ board: option, all: false });
+            }}
           >
             {t(isCraft(option) ? 'staff_' + option : 'statsBoard_' + option)}
           </button>
         ))}
       </div>
+      <label className="find-field">
+        <input
+          type="search"
+          aria-label={t('rankSearch')}
+          placeholder={t('rankSearch')}
+          value={find}
+          onChange={e => setFind(e.target.value)}
+        />
+      </label>
       {isCraft(kind) && data.people!.pending && <p className="hint">{t('statsPeoplePending')}</p>}
       {!rows.length ? (
         !(isCraft(kind) && data.people!.pending) && (
@@ -133,11 +157,11 @@ export function Rankings({ data }: { data: Statistics }) {
               ))}
             </tbody>
           </table>
-          {(rows.length > FIRST || source.total > rows.length) && (
+          {!wanted && (rows.length > FIRST || source.total > rows.length) && (
             <div className="stats-more">
               {rows.length > FIRST && (
                 <Button variant="link" size="s" onClick={() => change({ all: !view.all })}>
-                  {view.all ? t('statsFewer') : t('statsMore', { count: Math.min(rows.length, 40) })}
+                  {view.all ? t('statsFewer') : t('statsMore', { count: rows.length })}
                 </Button>
               )}
               {source.total > rows.length && (

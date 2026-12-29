@@ -25,7 +25,6 @@ mod shared;
 pub mod statistics;
 use index::Index;
 pub(crate) use shared::SharedIndex;
-pub(crate) use statistics::speaks_of_children;
 
 const DEFAULT_PAGE_SIZE: usize = 60;
 const MAX_PAGE_SIZE: usize = 200;

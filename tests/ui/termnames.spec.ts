@@ -214,3 +214,27 @@ test('both statistics columns search beyond the preview by source and translated
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
+
+test('a ranking can find a rare tag beyond forty and cover privacy leaves text independent', async ({
+  browser,
+}) => {
+  const tags = Array.from({ length: 55 }, (_, i) => 'Coverage series ' + String(i).padStart(2, '0'));
+  await stage.core.api('/works', { title: 'Ranking sample', original_title: 'Ranking sample', tags });
+  await start(browser, 'en', 390);
+  await page.addInitScript(() => {
+    localStorage.setItem('galroon.safe', 'true');
+    localStorage.setItem('galroon.hideText', 'false');
+  });
+  await go('#/stats');
+  const panel = page.locator('[aria-labelledby="stats-rankings"]');
+  await panel.locator('.stats-tabs').getByRole('button', { name: 'Tags', exact: true }).click();
+  const search = panel.getByRole('searchbox');
+  await search.fill('Coverage series');
+  await expect(panel.locator('tbody tr')).toHaveCount(tags.length);
+  await search.fill('series 54');
+  await expect(panel.locator('tbody tr')).toHaveCount(1);
+  await expect(panel.locator('tbody tr')).toContainText(tags[54]);
+  await expect(page.locator('#stats-kinks')).toBeVisible();
+  await expect(page.locator('.stats-kinks')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});

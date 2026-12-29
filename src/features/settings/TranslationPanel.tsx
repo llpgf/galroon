@@ -25,6 +25,8 @@ export type TranslationSettings = {
   configured: boolean;
   untranslated_works: number;
   total_works: number;
+  stale_works?: number;
+  stale_characters?: number;
   untranslated_characters: number;
   total_characters: number;
 };
@@ -135,9 +137,11 @@ export function TranslationPanel({
   const done = batch ? batch.translated + batch.failed : 0;
   const terms = batch?.scope === 'terms';
   const finished = batch && !terms && !batch.running && batch.finished_at && batch.total > 0;
-  /** What a batch would cover: everything when redoing, otherwise only what has no translation yet. */
+  /** What a batch would cover: everything when redoing, otherwise missing or outdated translations. */
   const scope = (kind: 'works' | 'characters') =>
-    force ? settings![`total_${kind}`] : settings![`untranslated_${kind}`];
+    force
+      ? settings![`total_${kind}`]
+      : settings![`untranslated_${kind}`] + (settings![`stale_${kind}`] ?? 0);
   return (
     <>
       <SettingsGroup title={t('translationTitle')} hint={t('translationHint')}>
@@ -237,7 +241,8 @@ export function TranslationPanel({
                 <SettingsRow
                   key={kind}
                   title={t('translationBatch_' + kind)}
-                  hint={t('translationBatchLeft', {
+                  hint={t('translationCounts', {
+                    stale: settings[`stale_${kind}`] ?? 0,
                     left: settings[`untranslated_${kind}`],
                     total: settings[`total_${kind}`],
                   })}

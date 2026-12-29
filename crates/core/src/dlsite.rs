@@ -187,17 +187,25 @@ pub async fn search_at(base: &str, term: &str) -> Result<Vec<Hit>, String> {
         return Ok(vec![]);
     }
     let base = validate_base_url(base)?;
-    let mut url = reqwest::Url::parse(&format!("{base}/api/products/maniax/fetchSuggest"))
+    let (adult, general) =
+        tokio::join!(suggest(&base, term, "maniax", "adult-jp"), suggest(&base, term, "home", "general-jp"));
+    let mut hits = adult?;
+    for hit in general? {
+        if !hits.iter().any(|h| h.code == hit.code) {
+            hits.push(hit);
+        }
+    }
+    Ok(hits)
+}
+async fn suggest(base: &str, term: &str, section: &str, site: &str) -> Result<Vec<Hit>, String> {
+    let mut url = reqwest::Url::parse(&format!("{base}/api/products/{section}/fetchSuggest"))
         .map_err(|_| "Invalid DLsite API URL".to_string())?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
         .to_string();
-    url.query_pairs_mut()
-        .append_pair("term", term)
-        .append_pair("site", "adult-jp")
-        .append_pair("time", &stamp);
+    url.query_pairs_mut().append_pair("term", term).append_pair("site", site).append_pair("time", &stamp);
     let shared = CLIENT.get_or_init(|| {
         tokio::sync::Mutex::new(ClientState {
             client: http_client().expect("dlsite http client"),
@@ -232,7 +240,7 @@ fn parse_hits(works: &[Value]) -> Vec<Hit> {
             .map(str::to_owned)
     };
     let mut out: Vec<Hit> = Vec::new();
-    for item in works.iter().take(50) {
+    for item in works {
         let Some(code) = clean(&item["workno"]).map(|c| c.to_ascii_uppercase()).filter(|c| valid_code(c))
         else {
             continue;
@@ -339,7 +347,6 @@ fn parse_product(value: &Value, code: &str) -> Result<Option<Product>, String> {
                         .filter(|s| !s.is_empty() && s.len() <= 64)
                         .map(str::to_owned)
                 })
-                .take(40)
                 .collect()
         })
         .unwrap_or_default();
@@ -439,7 +446,10 @@ mod tests {
 
     #[tokio::test]
     async fn title_search_asks_like_the_search_box_and_tells_no_hit_from_a_changed_service() {
-        let app = Router::new().route(
+        let app = Router::new().route("/api/products/home/fetchSuggest",get(|Query(q):Query<HashMap<String,String>>| async move{
+          assert_eq!(q["site"],"general-jp");
+          Json(if q["term"]=="夏の作品"{json!({"work":[{"workno":"RJ01000001","work_name":"夏の作品"},{"workno":"RJ01000004","work_name":"夏の作品 3"}]})}else{json!({"work":[]})})
+        })).route(
             "/api/products/maniax/fetchSuggest",
             get(|Query(q): Query<HashMap<String, String>>| async move {
                 assert_eq!(q["site"], "adult-jp");
@@ -469,7 +479,11 @@ mod tests {
         };
         assert_eq!(
             search_at(&base, " 夏の作品 ").await.unwrap(),
-            [hit("RJ01000001", "夏の作品", Some("Circle A")), hit("VJ01000003", "夏の作品 2", None)]
+            [
+                hit("RJ01000001", "夏の作品", Some("Circle A")),
+                hit("VJ01000003", "夏の作品 2", None),
+                hit("RJ01000004", "夏の作品 3", None)
+            ]
         );
         assert_eq!(search_at(&base, "nothing").await.unwrap(), []);
         assert!(search_at(&base, "changed").await.unwrap_err().contains("unexpected"));

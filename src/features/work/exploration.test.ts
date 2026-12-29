@@ -19,8 +19,8 @@ describe('exploration presentation boundaries', () => {
       { name: 'Time Loop', spoiler: 2 },
       { name: 'Fake', spoiler: 0, lie: true },
     ];
-    expect(visibleWorkTags(tags, ['local'], false)).toEqual(['ADV']);
-    expect(visibleWorkTags(tags, ['local'], true)).toEqual(['ADV', 'Time Loop']);
+    expect(visibleWorkTags(tags, ['local', 'ADv', 'Time Loop', 'Fake'], false)).toEqual(['ADV', 'local']);
+    expect(visibleWorkTags(tags, ['local'], true)).toEqual(['ADV', 'Time Loop', 'local']);
     expect(visibleWorkTags(undefined, ['local'], false)).toEqual(['local']);
   });
   it('builds Unicode name avatars without inventing photos', () => {
@@ -66,6 +66,9 @@ describe('exploration presentation boundaries', () => {
     expect(imageAllowed({ url: 'https://example.com', sexual: 1 }, false)).toBe(true);
     expect(imageAllowed({ url: 'https://example.com', sexual: 1.5 }, false)).toBe(false);
     expect(imageAllowed({ url: 'https://example.com', violence: 2 }, false)).toBe(false);
+    expect(imageAllowed({ url: 'https://example.com', violence: 2 }, false, false)).toBe(true);
+    expect(imageAllowed({ url: 'https://example.com', violence: 2 }, true, false)).toBe(false);
+    expect(visibleWorkTags([], ['local'], false)).toEqual(['local']);
     expect(imageAllowed({ url: 'https://example.com', sexual: 0.47 }, true)).toBe(false);
     expect(imageAllowed({ url: 'https://example.com' }, true)).toBe(false);
     expect(plainDescription('[b]Intro[/b] [spoiler]Secret[/spoiler]')).toBe('Intro [Spoiler hidden]');

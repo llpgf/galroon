@@ -35,8 +35,6 @@ pub(super) use {
 };
 
 type R<T> = Result<T, ApiError>;
-const MAX_WORKS: usize = 8;
-const MAX_ENTITIES: usize = 5;
 const KEPT_FOR: Duration = Duration::from_secs(86400);
 /// Answers, of which one search needs up to a dozen.
 const KEPT: usize = 600;
@@ -96,6 +94,7 @@ pub struct Request {
     q: String,
     #[serde(default)]
     source: Source,
+    page: Option<std::num::NonZeroU16>,
 }
 pub async fn get(State(a): State<App>, h: HeaderMap, Query(request): Query<Request>) -> crate::Result<Value> {
     let role = crate::access::authenticate(&a, &h)?.role;
@@ -104,11 +103,12 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(request): Query<Reque
     }
     let words = request.q.replace(char::is_control, " ").trim().to_owned();
     let vndb = Vndb { base: crate::matching::vndb_api(), spacing: Duration::from_millis(1600) };
+    let page = request.page.map_or(1, |p| u32::from(p.get()));
     Ok(Json(match request.source {
-        Source::Vndb => vndb::search(&a, &vndb, &words).await?,
+        Source::Vndb => vndb::search(&a, &vndb, &words, page).await?,
         // Asked with the owner's account, which is not for whoever may only look around.
         Source::Bangumi if role == "web" => return Err(say::DESKTOP_ONLY.into()),
-        Source::Bangumi => bangumi::search(&a, &vndb, &bangumi::Bangumi::connect(&a)?, &words).await?,
+        Source::Bangumi => bangumi::search(&a, &vndb, &bangumi::Bangumi::connect(&a)?, &words, page).await?,
         Source::Steam => steam::search(&a, &vndb, &crate::steam::api_base()?, &words).await?,
     }))
 }
@@ -128,10 +128,7 @@ struct Group {
 /// The answer for everything found. Part of it may be missing because of `failed`.
 fn answer(a: &App, source: &str, groups: Vec<Group>, failed: Option<String>) -> Value {
     let mut out = Vec::new();
-    for Group { kind, more, mut items } in groups {
-        let most = if kind.is_none() { MAX_WORKS } else { MAX_ENTITIES };
-        let more = more || items.len() > most;
-        items.truncate(most);
+    for Group { kind, more, items } in groups {
         let Some(best) = items.iter().map(|(score, _)| *score).max() else { continue };
         let items = items.into_iter().map(|(_, item)| item).collect::<Vec<_>>();
         for url in items.iter().filter_map(|item| item["image"]["url"].as_str()) {

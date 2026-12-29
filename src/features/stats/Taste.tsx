@@ -1,10 +1,10 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { Segmented } from '../../ui/Segmented';
 import { normalized } from '../library/library';
 import { Button } from '../../ui/Button';
-import { useNames } from '../../ui/display';
+import { useNames, useVisibility } from '../../ui/display';
 import { originalName, useTerms } from '../../ui/terms';
 import { useBoard } from './board';
 import { Section } from './parts';
@@ -100,6 +100,8 @@ export function Likes({ taste }: { taste: Taste }) {
   const names = useNames();
   const terms = useTerms();
   const { likes, pending } = taste;
+  const { hideText } = useVisibility();
+  const [revealed, setRevealed] = useState(false);
   const filter = (facet: 'tag' | 'studio') => (row: Compared & { value: string }) => {
     const name = facet === 'tag' ? terms.tag(row.label) : row.label;
     return {
@@ -119,10 +121,27 @@ export function Likes({ taste }: { taste: Taste }) {
     }),
   })).filter(({ rows }) => rows.length);
   const { characters } = likes;
+  const [expanded, expand] = useState(false);
+  const more =
+    likes.tags.length > 12 ||
+    likes.studios.length > 6 ||
+    characters.traits.length > 14 ||
+    people.some(p => p.rows.length > 3) ||
+    likes.voices.length > 12 ||
+    likes.voices.some(v => v.traits.length > 4);
+  const preview = <T,>(rows: T[], count: number) => (expanded ? rows : rows.slice(0, count));
   // Tags and makers are shares of the same works, so they are read against each other.
-  const shownPeople = people.flatMap(({ rows }) => rows.slice(0, 3).map(row => row.share));
+  const shownPeople = people.flatMap(({ rows }) => rows.map(row => row.share));
   const top = largest([...likes.tags, ...likes.studios, ...shownPeople], likes.works);
   const nothing = !likes.works.liked && !characters.characters.liked && !likes.voices.length;
+  if (!nothing && hideText && !revealed)
+    return (
+      <Section id="stats-likes" title={t('statsLikes')}>
+        <Button size="s" onClick={() => setRevealed(true)}>
+          {t('statsKinksShow')}
+        </Button>
+      </Section>
+    );
   return (
     <Section id="stats-likes" title={t('statsLikes')}>
       <p className="stats-note">
@@ -137,11 +156,19 @@ export function Likes({ taste }: { taste: Taste }) {
       </p>
       {!nothing && (
         <>
+          <p className="stats-note">
+            {t('likeScope')}{' '}
+            {more && (
+              <Button variant="link" size="s" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+                {t(expanded ? 'showLess' : 'showPatterns')}
+              </Button>
+            )}
+          </p>
           <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
           <div className="stats-likes">
             <Block title={t('statsLikedTags')}>
               {likes.tags.length ? (
-                <Shares top={top} rows={likes.tags.map(filter('tag'))} whole={likes.works} />
+                <Shares top={top} rows={preview(likes.tags, 12).map(filter('tag'))} whole={likes.works} />
               ) : (
                 <p className="hint">{t('statsNoPattern')}</p>
               )}
@@ -150,7 +177,7 @@ export function Likes({ taste }: { taste: Taste }) {
               {characters.traits.length ? (
                 <Shares
                   top={largest(characters.traits, characters.characters)}
-                  rows={characters.traits.map(row => ({
+                  rows={preview(characters.traits, 14).map(row => ({
                     key: row.id,
                     original: row.label,
                     name: `${terms.trait(row.id, row.label)} · ${t('statsTrait_' + row.group, { defaultValue: terms.group(row.group) })}`,
@@ -172,13 +199,17 @@ export function Likes({ taste }: { taste: Taste }) {
                   {likes.studios.length > 0 && (
                     <>
                       <h4>{t('statsBoard_studio')}</h4>
-                      <Shares top={top} rows={likes.studios.map(filter('studio'))} whole={likes.works} />
+                      <Shares
+                        top={top}
+                        rows={preview(likes.studios, 6).map(filter('studio'))}
+                        whole={likes.works}
+                      />
                     </>
                   )}
                   {people.map(({ craft, rows }) => (
                     <div key={craft}>
                       <h4>{t('staff_' + craft)}</h4>
-                      <Shares top={top} rows={rows.slice(0, 3)} whole={likes.works} />
+                      <Shares top={top} rows={preview(rows, 3)} whole={likes.works} />
                     </div>
                   ))}
                 </>
@@ -191,7 +222,7 @@ export function Likes({ taste }: { taste: Taste }) {
             <div className="stats-voices">
               <h3>{t('statsLikedVoices')}</h3>
               <ul>
-                {likes.voices.map(voice => (
+                {preview(likes.voices, 12).map(voice => (
                   <li key={voice.id}>
                     <button type="button" onClick={() => onPerson(voice)}>
                       <strong>{names.name(voice)}</strong>
@@ -207,7 +238,7 @@ export function Likes({ taste }: { taste: Taste }) {
                       {voice.traits.length > 0 && (
                         <small>
                           {t('statsVoiceTraits', {
-                            traits: voice.traits
+                            traits: preview(voice.traits, 4)
                               .map((name, at) => terms.trait(voice.trait_ids?.[at], name))
                               .join(t('statsComma')),
                           })}
@@ -225,15 +256,21 @@ export function Likes({ taste }: { taste: Taste }) {
   );
 }
 
-/** The erotic side of the collection. Where pictures are hidden, this waits to be asked for as well. */
+/** The erotic side of the collection. Where sensitive text is hidden, this waits to be asked for as well. */
 export function Kinks({ taste }: { taste: Taste }) {
   const { t } = useTranslation();
-  const { safe, number, chosen, pick } = useBoard();
+  const { number, chosen, pick, onWorkId, titleMode } = useBoard();
+  const [detail, setDetail] = useState('');
+  const { hideText } = useVisibility();
   const terms = useTerms();
   const [shown, setShown] = useState(false);
   const [mode, setMode] = useState<'ero' | 'all'>('ero');
   const [find, setFind] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (detail) results.current?.scrollIntoView({ block: 'nearest' });
+  }, [detail]);
   const { kinks, pending } = taste;
   const hasOthers = !!kinks.other_tags?.length;
   if (!kinks.tags.length && !hasOthers && !kinks.groups.length) {
@@ -244,7 +281,7 @@ export function Kinks({ taste }: { taste: Taste }) {
       </Section>
     );
   }
-  if (safe && !shown)
+  if (hideText && !shown)
     return (
       <Section id="stats-kinks" title={t('statsKinks')}>
         <Button size="s" onClick={() => setShown(true)}>
@@ -260,6 +297,7 @@ export function Kinks({ taste }: { taste: Taste }) {
   const wanted = normalized(find);
   const matches = (...names: string[]) => !wanted || names.some(name => normalized(name).includes(wanted));
   const found = tags.filter(row => matches(row.label, terms.tag(row.label)));
+  const selected = found.find(row => row.id === detail);
   const groups = kinks.groups
     .map(({ group, rows }) => ({
       group,
@@ -297,6 +335,7 @@ export function Kinks({ taste }: { taste: Taste }) {
       }
     >
       <p className="stats-note">
+        {t('statSources')}{' '}
         {t(all ? 'statsThemesOf' : tags.length ? 'statsKinksOf' : 'statsKinksOfTraits', {
           works: number(whole.all),
           characters: number(kinks.characters),
@@ -323,6 +362,25 @@ export function Kinks({ taste }: { taste: Taste }) {
               <small className="hint">{t('statsOf', { count: found.length })}</small>
             </div>
             <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
+            {selected?.matches && (
+              <div className="stats-tag-matches" ref={results}>
+                <strong>
+                  {terms.tag(selected.label)} · {number(selected.matches.length)}
+                </strong>
+                <Button variant="link" size="s" onClick={() => setDetail('')}>
+                  {t('close')}
+                </Button>
+                <ul>
+                  {selected.matches.map(work => (
+                    <li key={work.id}>
+                      <Button variant="link" onClick={() => onWorkId(work.id)}>
+                        {(titleMode === 'original' && work.original) || work.title}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {!found.length && <p className="hint">{t('facetNone')}</p>}
             <Shares
               top={largest(tags, whole)}
@@ -333,8 +391,12 @@ export function Kinks({ taste }: { taste: Taste }) {
                   name,
                   original: row.label,
                   share: row,
-                  chosen: !!value && chosen('tag') === value,
-                  open: value ? () => pick({ facet: 'tag', value, label: name }) : undefined,
+                  chosen: row.matches ? detail === row.id : !!value && chosen('tag') === value,
+                  open: row.matches
+                    ? () => setDetail(detail === row.id ? '' : row.id)
+                    : value
+                      ? () => pick({ facet: 'tag', value, label: name })
+                      : undefined,
                 };
               })}
               whole={whole}

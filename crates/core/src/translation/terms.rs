@@ -15,6 +15,10 @@ const LANGUAGES: [&str; 3] = ["zh-TW", "zh-CN", "ja"];
 const AT_ONCE: usize = 40;
 const MAX_NAME: usize = 80;
 
+pub(crate) fn erotic_tag(id: &str) -> bool {
+    static IDS: OnceLock<HashSet<&str>> = OnceLock::new();
+    IDS.get_or_init(|| include_str!("ero.txt").lines().collect()).contains(id)
+}
 struct Known {
     /// By id: source name, and the names by language.
     terms: HashMap<&'static str, (&'static str, [&'static str; 3])>,
@@ -141,18 +145,20 @@ struct Entry {
     built_in: Option<&'static str>,
     /// `built_in`, `service` or `own`.
     source: Option<&'static str>,
-    /// Left in the source language on purpose: neither missing nor sent to the service.
-    kept: bool,
 }
 /// Every tag and trait of the collection with its name in `lang`.
-fn entries(c: &Connection, lang: &str) -> R<Vec<Entry>> {
+fn entries(c: &Connection, lang: &str, pages: &crate::collection_profiles::PageTerms) -> R<Vec<Entry>> {
     let at = language(lang)?;
     let known = known();
     let mut saved = saved(c, lang).map_err(|e| e.to_string())?;
     let mut found = Vec::<(String, String, Option<String>)>::new();
     let mut names = HashSet::new();
     let mut ids = HashSet::new();
-    for (id, term) in seen(c).map_err(|e| e.to_string())? {
+    let mut collected = seen(c).map_err(|e| e.to_string())?;
+    for (id, label) in &pages.labels {
+        collected.insert(id.clone(), Seen { name: Some(label.name.clone()), group: label.group.clone() });
+    }
+    for (id, term) in collected {
         let Some(name) = term.name else { continue };
         if id.starts_with('g') {
             names.insert(name.to_lowercase());
@@ -185,9 +191,9 @@ fn entries(c: &Connection, lang: &str) -> R<Vec<Entry>> {
                 (Some((text, false)), None) => (Some(text), Some("service")),
                 (None, None) => (None, None),
             };
-            let kept = text.is_none() && crate::collection_catalog::speaks_of_children(&name);
+
             let kind = if term.starts_with('i') { "trait" } else { "tag" };
-            Entry { term, kind, name, group, text, built_in, source, kept }
+            Entry { term, kind, name, group, text, built_in, source }
         })
         .collect::<Vec<_>>();
     out.sort_by_cached_key(|entry| (entry.kind, entry.name.to_lowercase()));
@@ -232,9 +238,10 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) 
 }
 pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) -> crate::Result<Value> {
     require_writable(&a, &h)?;
-    let items = entries(&a.db.read(), &q.lang)?;
+    let pages = a.finder.page_terms(&a)?;
+    let items = entries(&a.db.read(), &q.lang, &pages)?;
     let configured = is_configured(&a.device_dir, &load_settings(&a.device_dir));
-    let missing = items.iter().filter(|entry| entry.text.is_none() && !entry.kept).count();
+    let missing = items.iter().filter(|entry| entry.text.is_none()).count();
     Ok(Json(json!({"lang":q.lang,"missing":missing,"service":configured,"items":items})))
 }
 #[derive(Deserialize)]
@@ -297,8 +304,9 @@ pub async fn fill(State(a): State<App>, h: HeaderMap, Json(v): Json<Language>) -
     let stop = Arc::new(AtomicBool::new(false));
     let mut reservation = a.translation_batch.reserve("terms", &v.lang, &stop)?;
     let generation = reservation.generation;
-    let mut missing = entries(&a.db.read(), &v.lang)?;
-    missing.retain(|entry| entry.text.is_none() && !entry.kept);
+    let pages = a.finder.page_terms(&a)?;
+    let mut missing = entries(&a.db.read(), &v.lang, &pages)?;
+    missing.retain(|entry| entry.text.is_none());
     a.translation_batch.state.lock_or_recover().total = missing.len();
     if missing.is_empty() {
         drop(reservation);

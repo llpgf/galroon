@@ -6,7 +6,7 @@ import { originalName, useTerms } from '../../ui/terms';
 import { SiteLink } from '../../ui/SiteLink';
 import { SidePanel } from './Detail';
 import { searchableDate, type DiscoveryQuery } from './discovery';
-import type { Company } from './exploration';
+import type { Artwork, Company } from './exploration';
 
 const FIRST_TAGS = 12;
 
@@ -17,6 +17,7 @@ export function WorkHead({
   other,
   coverTitle,
   cover,
+  artwork,
   hidden,
   developers,
   studio,
@@ -37,6 +38,7 @@ export function WorkHead({
   other?: string;
   coverTitle: string;
   cover?: string | null;
+  artwork?: Artwork;
   hidden: boolean;
   developers?: Company[];
   /** Stands in until the companies are known. */
@@ -61,6 +63,7 @@ export function WorkHead({
         title={coverTitle}
         studio={studio || developers?.[0]?.name}
         source={cover}
+        artwork={artwork}
         hidden={hidden}
         className="work-cover"
       />

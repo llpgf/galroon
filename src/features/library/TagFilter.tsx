@@ -6,9 +6,6 @@ import { Popover } from '../../ui/Menu';
 import type { FacetOption } from './FacetPanel';
 import { normalized, withTag, type Filters } from './library';
 
-/** VNDB brings hundreds of tags; past these they are found by typing. */
-const VNDB_SHOWN = 40;
-
 /** Tags one press away from the covers: a name takes works with it, the minus leaves them out. */
 export function TagFilter({
   tags,
@@ -84,7 +81,7 @@ export function TagFilter({
       </label>
       <div className="tag-filter-list">
         {rows(t('manageTags'), own)}
-        {rows(t('smartField_source_tags'), find.trim() ? vndb : vndb.slice(0, VNDB_SHOWN))}
+        {rows(t('smartField_source_tags'), vndb)}
         {!found.length && <p className="hint">{t(tags.length ? 'facetNone' : 'tagsNoneYet')}</p>}
       </div>
       <Button variant="link" size="s" onClick={onManage}>

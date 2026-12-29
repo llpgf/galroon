@@ -69,14 +69,18 @@ impl Vndb<'_> {
             _ => Err("VNDB sent no results".into()),
         }
     }
-    /// The names of tags (`g`) or traits (`i`) that have not come up before.
+    /// Refresh known labels and categories on the same schedule as scores.
     async fn terms(&self, a: &App, ids: BTreeSet<String>) -> R<BTreeMap<String, Value>> {
         let mut unknown = Vec::new();
         {
             let c = a.db.read();
-            let mut kept = sql(c.prepare_cached("SELECT 1 FROM settings WHERE key='vndb.term.'||?1"))?;
+            let mut kept = sql(c.prepare_cached(
+                "SELECT 1 FROM settings WHERE key='vndb.term.'||?1 AND json_extract(value,'$.checked')>=?2",
+            ))?;
             for id in ids {
-                if sql(kept.query_row([&id], |_| Ok(())).optional())?.is_none() {
+                if sql(kept.query_row(params![&id, crate::db::now() - AGAIN], |_| Ok(())).optional())?
+                    .is_none()
+                {
                     unknown.push(id);
                 }
             }
@@ -93,7 +97,7 @@ impl Vndb<'_> {
                 let sexual = term["sexual"] == true || term["category"] == "ero";
                 found.insert(
                     format!("vndb.term.{id}"),
-                    json!({"name":term["name"],"group":group,"sexual":sexual}),
+                    json!({"name":term["name"],"group":group,"sexual":sexual,"checked":crate::db::now()}),
                 );
             }
         }
@@ -131,15 +135,14 @@ async fn works(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
     }
     let mut any = vec![json!("or")];
     any.extend(ids.iter().map(|id| json!(["id", "=", id])));
-    let fields = "rating,votecount,length_minutes,tags.id,tags.rating,tags.spoiler,tags.lie,va.staff.id,va.character.id";
+    let fields = "rating,votecount,length_minutes,tags.id,tags.spoiler,tags.lie,va.staff.id,va.character.id";
     let (found, _) = vndb.ask("vn", json!({"filters":any,"fields":fields,"results":WORKS})).await?;
     let mut terms = BTreeSet::new();
     let mut values = BTreeMap::new();
     for id in ids {
         // One that VNDB no longer has is not asked for again and again either.
         let vn = found.iter().find(|v| v["id"] == *id).unwrap_or(&Value::Null);
-        // Below one, more readers doubt the tag than back it.
-        let tags = plain(&vn["tags"]).filter(|t| t["rating"].as_f64().is_some_and(|r| r >= 1.0));
+        let tags = plain(&vn["tags"]);
         let tags = tags.filter_map(|t| t["id"].as_str()).collect::<Vec<_>>();
         terms.extend(tags.iter().map(|id| (*id).to_owned()));
         let tags = tags.into_iter().filter_map(|id| number(&json!(id))).collect::<Vec<_>>();
@@ -155,15 +158,13 @@ async fn works(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
 }
 /// The characters of the next works, or the next favourite characters. False when there are none.
 async fn casts(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
-    /// Enough for ten works with the largest casts there are.
-    const PAGES: usize = 20;
     let ids = pending(&a.db.read(), CAST_OF, "vndb.cast.", (CASTS / part).max(1))?;
     if ids.is_empty() {
         return Ok(false);
     }
     let mut casts = ids.iter().map(|id| (id.clone(), Vec::new())).collect::<BTreeMap<_, _>>();
     let mut terms = BTreeSet::new();
-    for page in 1..=PAGES {
+    for page in 1u32.. {
         let fields = "age,traits.id,traits.spoiler,traits.lie,vns.id,vns.spoiler";
         let body = json!({"filters":any(&ids),"fields":fields,"results":100,"page":page,"sort":"id"});
         let (found, more) = vndb.ask("character", body).await?;
@@ -277,8 +278,8 @@ mod tests {
             .route(
                 "/tag",
                 post(move |Json(body): Json<Value>| async move {
-                    assert_eq!(body["filters"], json!(["or", ["id", "=", "g1"]]));
-                    results(json!([{"id":"g1","name":"Drama","category":"cont"}]))
+                    assert_eq!(body["filters"], json!(["or", ["id", "=", "g1"],["id","=","g3"]]));
+                    results(json!([{"id":"g1","name":"Drama","category":"cont"},{"id":"g3","name":"New","category":"ero"}]))
                 }),
             )
             .route(
@@ -312,12 +313,17 @@ mod tests {
         };
         let score = kept("score.v7771");
         assert_eq!((&score["rating"], &score["minutes"]), (&json!(90.0), &json!(4800)));
-        // No spoilers, and nothing that most readers doubt.
-        assert_eq!((&score["tags"], &score["voices"]), (&json!([1]), &json!([[5, 7]])));
+        // Keep low-rated tags too, excluding spoilers.
+        assert_eq!((&score["tags"], &score["voices"]), (&json!([1, 3]), &json!([[5, 7]])));
         assert_eq!(kept("score.v2")["rating"], Value::Null);
         assert_eq!(kept("cast.v7771")["characters"], json!([[7, 20, [1]]]));
         assert_eq!(kept("cast.c9")["characters"], json!([[9, null, [1]]]));
-        assert_eq!(kept("term.i1"), json!({"name":"Black","group":"Hair","sexual":false}));
+        let label = kept("term.i1");
+        assert_eq!(
+            (label["name"].as_str(), label["group"].as_str(), label["sexual"].as_bool()),
+            (Some("Black"), Some("Hair"), Some(false))
+        );
+        assert!(label["checked"].as_i64().unwrap() > 0);
         assert_eq!(revisions(), before);
         server.abort();
     }

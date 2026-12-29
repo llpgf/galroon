@@ -219,7 +219,7 @@ function ReleaseRow({
                       id={release.vn_id}
                       title={release.original_title || release.title}
                       studio={release.producers[0]}
-                      source={release.image?.url}
+                      artwork={release.image}
                       hidden={safe}
                     />
                     <strong lang={titleLang(title)}>{title}</strong>

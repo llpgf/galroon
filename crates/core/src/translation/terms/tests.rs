@@ -82,8 +82,8 @@ async fn an_own_name_goes_first_and_the_service_only_fills_gaps() {
 #[test]
 fn an_answer_gives_only_names_that_were_asked_for() {
     let (_t, app, _) = collection();
-    let mut asked = entries(&app.db.lock().unwrap(), "zh-TW").unwrap();
-    asked.retain(|entry| entry.text.is_none() && !entry.kept);
+    let mut asked = entries(&app.db.lock().unwrap(), "zh-TW", &Default::default()).unwrap();
+    asked.retain(|entry| entry.text.is_none());
     assert_eq!(asked.iter().map(|entry| entry.term.as_str()).collect::<Vec<_>>(), ["g99999", "i99999"]);
     let text = "Here:\n```json\n{\"g99999\":\"新標籤\",\"g1\":\"別的\",\"i99999\":\"\"}\n```";
     assert_eq!(answered(text, &asked).unwrap(), [("g99999".to_owned(), "新標籤".to_owned())]);
@@ -162,7 +162,7 @@ async fn store_and_former_names_keep_their_filter_keys_and_share_edits_by_id() {
         .unwrap();
     let list = listed(&app, &owner).await;
     assert_eq!(list["items"].as_array().unwrap().iter().filter(|e| e["term"] == "g1403").count(), 1);
-    assert_eq!(entry(&list, "新しいタグ")["kept"], false);
+    assert!(entry(&list, "新しいタグ")["text"].is_null());
     assert_eq!(list["missing"], 3);
     assert_eq!(entry(&list, "陵辱")["text"], "凌辱");
     assert_eq!(entry(&list, "カジュアル")["text"], "休閒");
@@ -192,4 +192,21 @@ async fn store_and_former_names_keep_their_filter_keys_and_share_edits_by_id() {
     let table = names(&app, &owner, "zh-TW").await;
     assert_eq!(table["tags"][old], "多首片尾曲");
     assert_eq!(table["tags"]["幼なじみ"], "青梅竹馬");
+}
+
+#[tokio::test]
+async fn offline_character_terms_are_editable_and_every_missing_name_counts() {
+    let (_t, app, owner) = collection();
+    let library = crate::artwork_library::Library::open(&app.state_dir).unwrap();
+    library.save_profile("collection.v1.character.c1",&json!({"character":{"id":"c1","description":"Original","traits":[{"id":"i99998","name":"Child of Spring","spoiler":0,"group_name":"Role"}]}})).unwrap();
+    let list = listed(&app, &owner).await;
+    assert_eq!(entry(&list, "Child of Spring")["term"], "i99998");
+    assert_eq!(list["missing"], 3);
+    let c = app.db.lock().unwrap();
+    c.execute_batch("UPDATE works SET description='Revised';
+    INSERT INTO translations(target_kind,target_id,target_lang,source_hash,translated_text,provider,model,updated) VALUES('work','w1','zh-TW','old','Old','openai','model',1),('character','c1','zh-TW','old','Old','openai','model',1);").unwrap();
+    drop(c);
+    let counts = count_translation_targets(&app, "zh-TW").map_err(|e| e.0).unwrap();
+    assert_eq!((counts.stale_characters, counts.stale_works), (1, 1));
+    assert_eq!((counts.untranslated_characters, counts.untranslated_works), (0, 0));
 }

@@ -18,7 +18,20 @@ const THEMES: [ThemeChoice, string][] = [
 export function AppearancePanel() {
   const { t, i18n } = useTranslation();
   const textSize = useTextSize();
-  const { theme, setTheme, nameMode, setNameMode, titleMode, setTitleMode, safe, setSafe } = usePreferences();
+  const {
+    theme,
+    setTheme,
+    nameMode,
+    setNameMode,
+    titleMode,
+    setTitleMode,
+    safe,
+    setSafe,
+    hideRated,
+    setHideRated,
+    hideText,
+    setHideText,
+  } = usePreferences();
   return (
     <>
       <SettingsGroup title={t('settingsLook')}>
@@ -77,6 +90,12 @@ export function AppearancePanel() {
         </SettingsRow>
         <SettingsRow id="safe" title={t('safeMode')} hint={t('safeHint')}>
           <Switch aria-label={t('safeMode')} checked={safe} onChange={setSafe} />
+        </SettingsRow>
+        <SettingsRow title={t('hideRated')} hint={t('hideRatedHint')}>
+          <Switch aria-label={t('hideRated')} checked={hideRated} onChange={setHideRated} />
+        </SettingsRow>
+        <SettingsRow title={t('hideText')} hint={t('hideTextHint')}>
+          <Switch aria-label={t('hideText')} checked={hideText} onChange={setHideText} />
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={t('settingsNames')}>
