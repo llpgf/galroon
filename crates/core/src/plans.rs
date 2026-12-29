@@ -221,6 +221,20 @@ pub fn layout(
     };
     (folder, release_folder)
 }
+struct Leaf {
+    /// Empty when the folder itself is the place of the resource.
+    name: String,
+    volumes: bool,
+}
+impl Leaf {
+    fn of(&self, folder: &Path) -> PathBuf {
+        if self.name.is_empty() {
+            folder.to_path_buf()
+        } else {
+            folder.join(&self.name)
+        }
+    }
+}
 pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
     organize_checked(db, rid, destination, false)
 }
@@ -284,17 +298,36 @@ pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -
         .map_err(|e| e.to_string())?
         .query_row("SELECT title FROM resources WHERE id=?1", [rid], |r| r.get(0))
         .map_err(|e| e.to_string())?;
-    let (folder, release_folder) = layout(
-        &original,
-        external.as_deref(),
-        &workid,
-        &release,
-        edition_id.as_deref(),
-        role.as_deref(),
-        rid,
-        &title,
-    );
     crate::trial::files([source.as_path(), dest.as_path()])?;
+    // The folder that takes the files, and the name of what is put there. Volumes keep their names.
+    let (folder, leaf) = {
+        let c = db.lock().map_err(|e| e.to_string())?;
+        match crate::filing::Planner::new(&c, Some(&dest), Default::default())? {
+            Some(mut planner) => {
+                let paths: Vec<PathBuf> = files.iter().map(|(_, p)| PathBuf::from(p)).collect();
+                let parts = crate::filing::parts(&source, &title, &paths, relative.is_empty())?;
+                let volumes = matches!(&parts, crate::filing::Parts::Files(names) if names.len() > 1);
+                let own = crate::filing::position(&c, rid)?;
+                let place = planner.place(&c, &workid, role.as_deref(), &parts, own.as_deref())?;
+                (place.folder, Leaf { name: place.leaf, volumes })
+            }
+            None => {
+                let (folder, release_folder) = layout(
+                    &original,
+                    external.as_deref(),
+                    &workid,
+                    &release,
+                    edition_id.as_deref(),
+                    role.as_deref(),
+                    rid,
+                    &title,
+                );
+                // Under the old names every resource has a folder of its own, also when it is a single file.
+                let folder = Path::new(&folder).join(release_folder);
+                (folder, Leaf { name: String::new(), volumes: true })
+            }
+        }
+    };
     let beside = match source.parent() {
         Some(parent) if source != scan::canonical(Path::new(&root))? => parent,
         _ => &source,
@@ -304,12 +337,14 @@ pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -
     for (fid, p) in files {
         let p = scan::canonical(Path::new(&p))?;
         validate_chain(&p)?;
-        let suffix = if source.is_dir() {
-            p.strip_prefix(&source).map_err(|_| "Resource member is outside its folder")?.to_path_buf()
+        let target = if source.is_dir() {
+            let inside = p.strip_prefix(&source).map_err(|_| "Resource member is outside its folder")?;
+            leaf.of(&dest.join(&folder)).join(inside)
+        } else if leaf.volumes {
+            dest.join(&folder).join(p.file_name().ok_or("Invalid filename")?)
         } else {
-            PathBuf::from(p.file_name().ok_or("Invalid filename")?)
+            leaf.of(&dest.join(&folder))
         };
-        let target = dest.join(&folder).join(&release_folder).join(suffix);
         if target == p {
             continue;
         }
@@ -352,7 +387,7 @@ pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -
             plan["id"].as_str().unwrap(),
             rid,
             dest.to_string_lossy(),
-            Path::new(&folder).join(&release_folder).to_string_lossy()
+            leaf.of(&folder).to_string_lossy()
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -982,7 +1017,7 @@ mod tests {
         (t, db, rid, dest)
     }
     fn waiting(db: &Db) -> (usize, usize) {
-        let found = crate::organize_batch::candidates(&db.lock().unwrap(), 10).unwrap();
+        let found = crate::organize_batch::candidates(&db.lock().unwrap(), 10, Default::default()).unwrap();
         (found["items"].as_array().unwrap().len(), found["unfinished"].as_array().unwrap().len())
     }
     #[test]
@@ -1150,7 +1185,10 @@ mod tests {
             if index == 1 {
                 db.lock()
                     .unwrap()
-                    .execute("UPDATE works SET original_title='Renamed title' WHERE id='w'", [])
+                    .execute(
+                        "INSERT INTO resource_bindings(resource_id,work_id,role) SELECT id,'w','patch' FROM resources",
+                        [],
+                    )
                     .unwrap();
                 assert!(organize(&db, &rid, second.to_str().unwrap())
                     .unwrap_err()
@@ -1162,7 +1200,7 @@ mod tests {
             assert_eq!(execute(&db, pid).unwrap()["failed"], 0);
             let (root,relative):(String,String)=db.lock().unwrap().query_row("SELECT rt.path,r.relative_path FROM resources r JOIN roots rt ON rt.id=r.root_id WHERE r.id=?1",[&rid],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
             assert_eq!(Path::new(&root), scan::canonical(dest).unwrap());
-            assert!(Path::new(&root).join(relative).join("a.zip").is_file());
+            assert!(Path::new(&root).join(relative).is_file());
         }
     }
     #[test]

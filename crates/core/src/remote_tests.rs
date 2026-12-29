@@ -383,6 +383,7 @@ fn every_change_is_either_allowed_outside_or_kept_at_home() {
         "/api/context/device",
         "/api/duplicates",
         "/api/files/missing/clear",
+        "/api/filing",
         "/api/matching",
         "/api/metadata/defaults",
         "/api/metadata/defaults/preview",

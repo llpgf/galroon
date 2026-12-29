@@ -344,6 +344,7 @@ mod tests {
             "/api/plans/{id}/approve",
             "/api/plans/{id}/execute",
             "/api/plans/{id}/tidy",
+            "/api/filing",
             "/api/quarantine",
             "/api/scans",
             "/api/works/{id}/merge",

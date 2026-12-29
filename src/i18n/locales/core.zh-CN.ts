@@ -136,6 +136,11 @@ export const core: Record<CoreCode, string> = {
   match_weak: '名称太短，或候选作品的证据不够精确。',
   merge_both_linked: '两部作品都关联了 Bangumi，请先取消其中一个关联再合并。',
   merge_both_synced: '两部作品都关联了 VNDB 列表，请先取消其中一个关联再合并。',
+  filing_folder_invalid:
+    '这个名称不能当文件夹名称。请不要用 \\ / : * ? " < > |，开头不要是点，结尾也不要是空格或点。',
+  filing_language_first: '请先选择文件夹名称的语言。',
+  filing_layout_newer: '这个收藏库是由较新版的 Galroon 归档的。请先更新这一个。',
+  filing_language_unknown: '文件夹名称只有 en、zh-TW、zh-CN 和 ja 四种语言。',
   folder_read_only: 'Core 对 {{folder}} 只能读取，无法移动文件。在 NAS 上，请让容器能写入它。',
   folder_not_writable: 'Core 没有写入 {{folder}} 的权限。请给它的账号写入权限，再试一次。',
   separate_mounts: '{{from}} 和 {{to}} 是分开挂载的，不能互相移动。请把两个文件夹放在同一个挂载的文件夹里。',

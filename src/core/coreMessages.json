@@ -285,6 +285,18 @@
     "Resource has no available files",
     "Resource has no usable files"
   ],
+  "filing_folder_invalid": [
+    "This name cannot be used for a folder. Leave out \\ / : * ? \" < > | a dot at the start, and a space or dot at the end."
+  ],
+  "filing_language_first": [
+    "Choose the language of the folder names first"
+  ],
+  "filing_language_unknown": [
+    "Folder names are available in en, zh-TW, zh-CN and ja"
+  ],
+  "filing_layout_newer": [
+    "A newer Galroon files this library. Update this one first."
+  ],
   "folder_is_protected": [
     "This folder overlaps Galroon's own data, identity or control folder. Choose a folder outside it."
   ],

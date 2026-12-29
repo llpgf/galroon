@@ -236,7 +236,7 @@ pub fn history(db: &Db) -> R<serde_json::Value> {
     Ok(serde_json::json!(rows.into_iter().map(|(id,path,created,manifest,origin,mode,deleted)|serde_json::json!({"id":id,"path":path,"created":created,"origin":origin,"mode":mode,"deleted":deleted,"manifest":serde_json::from_str::<serde_json::Value>(&manifest).unwrap_or_default()})).collect::<Vec<_>>()))
 }
 pub(crate) fn clean_credentials(c: &Connection) -> R<()> {
-    c.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM settings WHERE key NOT IN ('schema_version','organization.managed_root');").map_err(|e|e.to_string())?;
+    c.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM settings WHERE key NOT IN ('schema_version','organization.managed_root','organization.layout');").map_err(|e|e.to_string())?;
     clean_transient(c)
 }
 fn clean_transient(c: &Connection) -> R<()> {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { ORIGIN, connect, setStage, type Stage, ROOT } from './stage.ts';
 
+const OUT = process.env.GALROON_UI_OUT || 'test-output/ui';
 const BACKUPS = join(ROOT, 'settings-backups');
 let stage: Stage, page: Page, errors: string[];
 test.beforeAll(async ({ browser }) => {
@@ -11,6 +12,7 @@ test.beforeAll(async ({ browser }) => {
   stage = await setStage(browser, 'settings');
   rmSync(BACKUPS, { recursive: true, force: true });
   mkdirSync(BACKUPS, { recursive: true });
+  mkdirSync(OUT, { recursive: true });
 });
 test.afterAll(() => stage?.stop());
 test.beforeEach(async ({ browser }) => {
@@ -299,4 +301,29 @@ test('About leads to the project, its license and feedback, and shows the data f
   });
   await row('Data folder').getByRole('button', { name: 'Open folder' }).click();
   expect(await page.evaluate(() => (window as any).revealed)).toBe(join(ROOT, 'settings', 'state'));
+});
+
+test('names the folders of the library, and one studio by hand', async () => {
+  await go('#/settings/care');
+  const words = page.getByLabel('Language of folder names');
+  await expect(words).toHaveValue('');
+  await words.selectOption('ja');
+  await expect(words).toHaveValue('ja');
+  await row('Studio folders').getByRole('button', { name: 'Show' }).click();
+  const list = page.getByRole('list', { name: 'Studio folders' });
+  const first = list.getByRole('listitem').first(),
+    studio = (await first.locator('strong').textContent())!;
+  const name = first.getByLabel(`Folder of ${studio}`);
+  await name.fill('a/b');
+  await name.press('Enter');
+  await expect(page.getByText('This name cannot be used for a folder')).toBeVisible();
+  await name.fill('My folder');
+  await first.getByRole('button', { name: 'Save' }).click();
+  await expect(first.getByRole('button', { name: 'Use its own name' })).toBeVisible();
+  const batch = await stage.core.api<{ items: { target: string }[] }>('/plans/organize/batch');
+  expect(batch.items.some(item => item.target.startsWith('My folder/['))).toBe(true);
+  await list.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(OUT, 'settings-filing.png') });
+  await first.getByRole('button', { name: 'Use its own name' }).click();
+  await expect(name).toHaveValue(studio);
 });

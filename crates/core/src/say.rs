@@ -562,6 +562,15 @@ messages! {
             MANAGED_OTHER_VOLUME = "Managed folder must be on the same volume",
             QUARANTINE_OTHER_VOLUME = "Quarantine must be on the same volume",
         }
+        "filing_folder_invalid" {
+            FILING_FOLDER_INVALID = "This name cannot be used for a folder. Leave out \\ / : * ? \" < > | a dot at the start, and a space or dot at the end.",
+        }
+        "filing_language_first" {
+            FILING_LANGUAGE_FIRST = "Choose the language of the folder names first",
+        }
+        "filing_layout_newer" {
+            FILING_LAYOUT_NEWER = "A newer Galroon files this library. Update this one first.",
+        }
         "folder_read_only" {
             FOLDER_READ_ONLY = "{folder} is read-only for Core, so files cannot be moved. On a NAS, give the container write access to it.",
         }
@@ -597,6 +606,9 @@ messages! {
         "archive_same_folder" {
             ARCHIVE_SAME_FOLDER = "Choose a separate destination to extract archives. Existing source files are reused without extraction.",
             ARCHIVE_IN_PLACE = "Existing files cannot be extracted in place. Choose a separate destination.",
+        }
+        "filing_language_unknown" {
+            FILING_LANGUAGE_UNKNOWN = "Folder names are available in en, zh-TW, zh-CN and ja",
         }
         "archive_password_invalid" {
             ARCHIVE_PASSWORD_INVALID = "Archive password must be one line of at most 1024 bytes",

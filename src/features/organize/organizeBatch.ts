@@ -1,5 +1,6 @@
 import { api, type Binding, type Plan } from '../../core/api';
 import { errorCode } from '../../core/coreText';
+import type { Language } from '../../i18n/languages';
 
 export type BatchItem = {
   resource_id: string;
@@ -14,9 +15,17 @@ export type BatchItem = {
   files: number;
   bytes: number;
   target: string;
+  /** Characters of the longest path inside the library. Older Cores leave it out. */
+  length?: number;
 };
+/** Windows and some programs cannot open longer paths; the drive or share a folder is opened through takes some. */
+const LONG_PATH = 240;
+export const isLong = (item: BatchItem, library: string) =>
+  !!item.length && library.length + 1 + item.length > LONG_PATH;
 export type BatchCandidates = {
   managed_root: string | null;
+  /** How folders are named. Null for a library that was filed under the old names, missing from older Cores. */
+  layout?: { version: number; language: Language; chosen: boolean } | null;
   items: BatchItem[];
   more: boolean;
   /** Moves that were cut short after some of their files. Older Cores leave it out. */
@@ -86,7 +95,11 @@ async function execute(call: Call, id: string) {
   throw new MoveFailed(plan.operations.find(o => o.error)?.error || state || '', state === 'partial');
 }
 
-export const loadBatch = (call: Call = api) => call<BatchCandidates>('/plans/organize/batch');
+/** `language` names the folders until one is chosen for the collection. */
+export const loadBatch = (language?: string, call: Call = api) =>
+  call<BatchCandidates>(
+    '/plans/organize/batch' + (language ? '?language=' + encodeURIComponent(language) : ''),
+  );
 
 type Named = Pick<BatchItem, 'resource_id' | 'title'>;
 /** One after another. One failing does not stop the rest; `shouldStop` is checked in between. */
@@ -134,6 +147,8 @@ export const runBatch = (
   onDone: (planId: string) => void = () => {},
   /** Read and compare every byte, also where Core can tell files apart without. */
   readAll = false,
+  /** The language of the folders. Core keeps the first one it is given. */
+  language?: string,
 ) =>
   oneByOne(
     items,
@@ -142,6 +157,7 @@ export const runBatch = (
         resource_id: item.resource_id,
         destination,
         ...(readAll && { read_all: true }),
+        ...(language && { language }),
       });
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
       return { plan_id: plan.id, ...(await execute(call, plan.id)) };
@@ -205,9 +221,10 @@ export function byWork(items: BatchItem[]): { work_id: string; work_title: strin
 
 /**
  * Where a part will go, as folder names a person reads: the work's folder, the folder for its type, its own name.
- * The short ids that keep folder names unique on disk are left out; the full path is `item.target`.
+ * The short ids that the old folder names have are left out; the full path is `item.target`.
  */
-export function filingPath(item: Pick<BatchItem, 'target' | 'resource_id'>): string[] {
+export function filingPath(item: Pick<BatchItem, 'target' | 'resource_id'>, plain = false): string[] {
+  if (plain) return item.target.split('/');
   const parts = item.target.split('/').filter(part => part !== item.resource_id);
   return parts.map(part => part.replace(/ \[[^[\]]+\]$/, ''));
 }

@@ -137,8 +137,17 @@ test('files parts under their work, shows where, and puts them back', async () =
   const groups = page.locator('.file-group');
   await expect(groups.first()).toBeVisible();
   const row = saves('夏空のアステリズム');
-  await expect(row.locator('.file-target')).toContainText('Save data');
-  await expect(row.locator('.file-target')).not.toContainText('[');
+  await expect(row.locator('.file-target')).toContainText('存檔');
+  // Studio, date and title, type, and the file's own name. The language of the folders is only asked the first time.
+  await expect(row.locator('.file-target bdi')).toHaveCount(4);
+  await expect(row.locator('.file-target bdi').nth(1)).toHaveText(
+    /^\[\d{4}-\d{2}-\d{2}\] 夏空のアステリズム$/,
+  );
+  const language = page.getByLabel('檔案樹語言');
+  await language.selectOption('ja');
+  await expect(row.locator('.file-target')).toContainText('セーブデータ');
+  await language.selectOption('zh-TW');
+  await expect(row.locator('.file-target')).toContainText('存檔');
   // Everything is chosen to begin with. Keep two save files only.
   await page.getByRole('checkbox', { name: '全部選取' }).click();
   await row.getByRole('checkbox').check();
@@ -152,6 +161,7 @@ test('files parts under their work, shows where, and puts them back', async () =
   await expect(page.locator('.file-report')).toContainText('已歸檔 2 項', MOVED);
   await expect(row).toHaveCount(0);
   await expect(page.locator('.file-into')).toContainText('Filed');
+  await expect(language).toHaveCount(0);
   await shot('organize-filed-dark');
   const moved = await part('全CGセーブデータ.zip');
   expect(moved).toBeTruthy();
@@ -168,12 +178,12 @@ test('changes what a part is from the list, and its folder follows', async () =>
   await go('#/organize');
   await tab('待歸檔').click();
   const row = page.locator('.file-row', { hasText: '夏空のアステリズム 店舗特典' });
-  await expect(row.locator('.file-target')).toContainText('Extras');
+  await expect(row.locator('.file-target')).toContainText('特典');
   await row.getByRole('combobox').selectOption({ label: '廣播劇／語音特典' });
-  await expect(row.locator('.file-target')).toContainText('Drama');
+  await expect(row.locator('.file-target')).toContainText('廣播劇');
   await expect.poll(async () => (await part('夏空のアステリズム 店舗特典')).bindings[0].role).toBe('drama');
   await row.getByRole('combobox').selectOption({ label: '特典' });
-  await expect(row.locator('.file-target')).toContainText('Extras');
+  await expect(row.locator('.file-target')).toContainText('特典');
 });
 
 test('suggests the clearer type of a part that was matched by hand', async () => {
@@ -190,7 +200,7 @@ test('suggests the clearer type of a part that was matched by hand', async () =>
   await expect(row.getByRole('button', { name: '改為存檔' })).toBeVisible();
   await shot('organize-file-kind-dark');
   await row.getByRole('button', { name: '改為存檔' }).click();
-  await expect(row.locator('.file-target')).toContainText('Save data');
+  await expect(row.locator('.file-target')).toContainText('存檔');
   await expect(row.locator('.file-tip')).toHaveCount(0);
 });
 
@@ -202,7 +212,7 @@ test('reviews, approves and carries out a single move, then its undo', async () 
   await row.getByRole('button', { name: /只檢查並移動/ }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toContainText('檢查這次移動', MOVED);
-  await expect(sheet.locator('.plan-route')).toContainText('Save data');
+  await expect(sheet.locator('.plan-route')).toContainText('存檔');
   await shot('organize-plan-dark');
   await expect(sheet.getByRole('button', { name: /現在移動/ })).toHaveCount(0);
   await sheet.getByRole('button', { name: '核准' }).click(MOVED);

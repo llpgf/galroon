@@ -401,7 +401,10 @@ mod tests {
     #[test]
     fn sequential_moves_must_be_undone_from_the_latest_location() {
         let (_t, db, rid, source, next, p) = fixture();
-        db.lock().unwrap().execute("UPDATE works SET original_title='Second title'", []).unwrap();
+        db.lock()
+            .unwrap()
+            .execute("INSERT INTO resource_bindings(resource_id,work_id,role) SELECT id,'w','patch' FROM resources", [])
+            .unwrap();
         let second = plans::organize(&db, &rid, next.to_str().unwrap()).unwrap();
         approve(&db, &second);
         assert_eq!(plans::execute(&db, second["id"].as_str().unwrap()).unwrap()["failed"], 0);

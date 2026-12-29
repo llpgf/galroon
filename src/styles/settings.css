@@ -1020,6 +1020,20 @@
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
+.filing-studios form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: 100%;
+}
+.filing-studios form > span {
+  flex: 1 1 160px;
+}
+.filing-studios form > input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
 .care-note {
   display: grid;
   flex: none;
