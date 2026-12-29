@@ -140,7 +140,9 @@ test('files parts under their work, shows where, and puts them back', async () =
   await expect(row.locator('.file-target')).toContainText('存檔');
   // Studio, date and title, type, and the file's own name. The language of the folders is only asked the first time.
   await expect(row.locator('.file-target bdi')).toHaveCount(4);
-  await expect(row.locator('.file-target bdi').nth(1)).toHaveText(/^\[\d{4}-\d{2}-\d{2}\] 夏空のアステリズム$/);
+  await expect(row.locator('.file-target bdi').nth(1)).toHaveText(
+    /^\[\d{4}-\d{2}-\d{2}\] 夏空のアステリズム$/,
+  );
   const language = page.getByLabel('檔案樹語言');
   await language.selectOption('ja');
   await expect(row.locator('.file-target')).toContainText('セーブデータ');
