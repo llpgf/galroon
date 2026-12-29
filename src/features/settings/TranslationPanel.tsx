@@ -5,6 +5,7 @@ import { api } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
 import { Notice, Skeleton, useToast } from '../../ui/Feedback';
+import { LANGUAGES, languageName, resolveLanguage } from '../../i18n/languages';
 import { SettingsGroup, SettingsRow, Switch, messageOf } from './parts';
 
 export type LlmProvider = 'openai' | 'gemini' | 'claude';
@@ -15,6 +16,8 @@ export type TranslationSettings = {
   model: string;
   default_model: string;
   target_language: string;
+  /** False while nobody has set anything up, so the language is only a default. An older Core does not say. */
+  target_language_set?: boolean;
   system_prompt: string;
   keep_original_names: boolean;
   has_api_key: boolean;
@@ -34,6 +37,7 @@ export type BatchStatus = {
   skipped: number;
   current_title: string | null;
   last_error: string | null;
+  target_language?: string;
   started_at: number | null;
   finished_at: number | null;
 };
@@ -43,15 +47,8 @@ export const PROVIDER_DEFAULTS: Record<LlmProvider, { baseUrl: string; model: st
   claude: { baseUrl: 'https://api.anthropic.com/v1/', model: 'claude-haiku-4-5' },
 };
 
-const LANGUAGES: [string, string][] = [
-  ['zh-TW', '繁體中文'],
-  ['zh-CN', '简体中文'],
-  ['en', 'English'],
-  ['ja', '日本語'],
-];
-
 export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void> }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const toast = useToast();
   const [settings, setSettings] = useState<TranslationSettings | null>(null);
   const [batch, setBatch] = useState<BatchStatus | null>(null);
@@ -101,8 +98,18 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
       setBusy(false);
     }
   };
+  // Until something is set up, new translations are in the language of the interface.
+  const unset = settings?.target_language_set === false;
+  const language = unset ? resolveLanguage(i18n.language) : settings?.target_language || 'zh-TW';
   const change = (patch: object) =>
-    void act(async () => setSettings(await api<TranslationSettings>('/translation/settings', patch)));
+    void act(async () =>
+      setSettings(
+        await api<TranslationSettings>('/translation/settings', {
+          ...(unset ? { target_language: language } : {}),
+          ...patch,
+        }),
+      ),
+    );
   const start = (scope: BatchScope) =>
     void act(async () => {
       const next = await api<BatchStatus>('/translations/batch', { scope, force });
@@ -115,7 +122,6 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
       setBatch(res.status);
       toast(t('translationBatchStopped'));
     });
-  const language = settings?.target_language || 'zh-TW';
   const done = batch ? batch.translated + batch.failed : 0;
   const finished = batch && !batch.running && batch.finished_at && batch.total > 0;
   /** What a batch would cover: everything when redoing, otherwise only what has no translation yet. */
@@ -143,21 +149,18 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
             >
               <Button onClick={() => setEditing(true)}>{t(settings.configured ? 'change' : 'setUp')}</Button>
             </SettingsRow>
-            <SettingsRow title={t('translationTargetLang')}>
+            <SettingsRow title={t('translationTargetLang')} hint={t('translationTargetLangHint')}>
               <select
                 aria-label={t('translationTargetLang')}
                 value={language}
                 disabled={busy}
                 onChange={e => change({ target_language: e.target.value })}
               >
-                {LANGUAGES.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
+                {[...new Set([...LANGUAGES.map(l => l.code), language])].map(code => (
+                  <option key={code} value={code} lang={code}>
+                    {languageName(code, i18n.language)}
                   </option>
                 ))}
-                {!LANGUAGES.some(([value]) => value === language) && (
-                  <option value={language}>{language}</option>
-                )}
               </select>
             </SettingsRow>
             <SettingsRow
@@ -178,6 +181,14 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
       {settings && (
         <SettingsGroup
           title={t('translationBatchTitle')}
+          hint={
+            settings.configured &&
+            !batch?.running &&
+            t('translationBatchInto', {
+              language: languageName(language, i18n.language),
+              model: settings.model || settings.default_model,
+            })
+          }
           actions={
             !batch?.running && (
               <Button
@@ -194,7 +205,12 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
             <SettingsRow
               title={
                 <span role="status">
-                  {t('translationBatchProgress', { done, total: batch.total, failed: batch.failed })}
+                  {t('translationBatchProgress', {
+                    language: languageName(batch.target_language || language, i18n.language),
+                    done,
+                    total: batch.total,
+                    failed: batch.failed,
+                  })}
                 </span>
               }
               hint={batch.current_title}
@@ -249,7 +265,12 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
         </SettingsGroup>
       )}
       {editing && settings && (
-        <TranslationService settings={settings} onSaved={setSettings} onClose={() => setEditing(false)} />
+        <TranslationService
+          settings={settings}
+          language={language}
+          onSaved={setSettings}
+          onClose={() => setEditing(false)}
+        />
       )}
     </>
   );
@@ -258,10 +279,13 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
 /** Where translations come from. Nothing here takes effect until it is saved. */
 function TranslationService({
   settings,
+  language,
   onSaved,
   onClose,
 }: {
   settings: TranslationSettings;
+  /** What it translates into; saved along with the first settings. */
+  language: string;
   onSaved: (settings: TranslationSettings) => void;
   onClose: () => void;
 }) {
@@ -297,7 +321,11 @@ function TranslationService({
   const save = () =>
     run('save', async () => {
       onSaved(
-        await api<TranslationSettings>('/translation/settings', { ...connection, system_prompt: prompt }),
+        await api<TranslationSettings>('/translation/settings', {
+          ...connection,
+          system_prompt: prompt,
+          ...(settings.target_language_set === false ? { target_language: language } : {}),
+        }),
       );
       toast(t('translationSaved'));
       onClose();
@@ -318,7 +346,7 @@ function TranslationService({
                 setTested(
                   await api('/translation/test', {
                     ...connection,
-                    target_language: settings.target_language,
+                    target_language: language,
                     keep_original_names: settings.keep_original_names,
                   }),
                 ),
