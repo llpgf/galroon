@@ -66,7 +66,7 @@ fn visible_table_writes_bump_and_rollback_does_not_publish() {
  ("works","UPDATE works SET notes='Edited',tags='[\"tag\"]'"),("releases","UPDATE releases SET label='Changed'"),("resources","UPDATE resources SET title='Changed'"),("files","UPDATE files SET availability='missing'"),
  ("resource_files","DELETE FROM resource_files"),("resource_bindings","DELETE FROM resource_bindings"),("work_preferences","DELETE FROM work_preferences"),
  ("work_releases","INSERT INTO works(id,title,original_title) VALUES('other','Other','Other'); INSERT INTO work_releases VALUES('other','edition')"),
- ("custom_tags","UPDATE custom_tags SET name='Changed'"),("custom_tag_works","DELETE FROM custom_tag_works"),("custom_tag_entities","DELETE FROM custom_tag_entities"),
+ ("removed_works","INSERT INTO removed_works VALUES('gone','Gone','Gone','',1,'{}')"),("custom_tags","UPDATE custom_tags SET name='Changed'"),("custom_tag_works","DELETE FROM custom_tag_works"),("custom_tag_entities","DELETE FROM custom_tag_entities"),
  ("curated_lists","UPDATE curated_lists SET name='Changed'"),("list_entries","UPDATE list_entries SET notes='Changed'"),("smart_lists","UPDATE smart_lists SET definition='{}'"),
  ("list_folders","INSERT INTO list_folders VALUES('folder','Summer')"),("list_details","INSERT INTO list_details(list_id,smart,cover) VALUES('list',0,'local:work')"),
  ("relation_overrides","UPDATE relation_overrides SET revision=revision+1"),("relation_corrections","UPDATE relation_corrections SET revision=revision+1"),("entity_overrides","UPDATE entity_overrides SET revision=revision+1"),

@@ -147,6 +147,10 @@ fn order(c: &Connection, ids: &[String]) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+/// After entries left from the middle or came in between.
+pub(crate) fn renumber(c: &Connection, list: &str) -> rusqlite::Result<()> {
+    order(c, &ordered(c, list)?)
+}
 /// Entries named by an edit, in the order of the list. All of them must still be on it.
 fn chosen(c: &Connection, id: &str, entry_ids: &[String]) -> R<Vec<String>> {
     let wanted = entry_ids.iter().collect::<std::collections::HashSet<_>>();

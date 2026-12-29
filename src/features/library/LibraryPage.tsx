@@ -36,6 +36,7 @@ export function LibraryPage({ active }: { active: boolean }) {
           ? (ids, patch) => void several(ids, patch)
           : undefined
       }
+      canRemove={canWrite && !!context?.capabilities.remove_works}
       canMatchAll={!!context?.capabilities.tag_match_all}
       byFiles={!!context?.capabilities.browse_by_files}
       onAdd={() => open({ kind: 'match' })}

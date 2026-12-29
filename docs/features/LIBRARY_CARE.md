@@ -24,6 +24,18 @@ It is refused while a scan, copy or file plan is active, while a plan is only pa
 
 A file is missing when the last scan could not find it. Clearing looks at the disk once more and forgets a file only when the disk says it does not exist. Nothing can be cleared while the source is unreadable or empty, or when every file of the source is missing: a share that is not mounted looks just like that.
 
+## Works without files
+
+A wrong match that was undone, or files that are gone from the disk, leave a card with nothing behind it. **Library care → Works without files** shows them in the collection, where several can be chosen and removed at once (`Delete`). The menu of a work's page has the same step.
+
+- Only a work without files can be removed, counting the works merged into it. With files it would come straight back from the next match, so its sheet says what to do first.
+- Its rows leave their tables in one transaction and are kept as they were in `removed_works` (schema 62, `crates/core/src/removed_works.rs`): the card and those merged into it, editions nobody else has, preferences, tags, places on lists and links to accounts. A test walks the schema and fails when a new table belongs to works and is not kept.
+- On lists, a work that VNDB knows stays as one that is not in the collection. Any other leaves its lists and gets its place back.
+- Bangumi and VNDB accounts do not offer it again as a new work, and nothing changes there.
+- **Removed works** lists them. Restoring puts everything back, except what was changed since: a tag that was deleted, a list it was taken off. When the same work was added again, it stays where it is. **Delete for good** is the only step that can't be undone.
+
+An assistant paired through MCP can't remove works unless it has full access.
+
 ## Skipped by scans
 
 Lists what the last complete scan of each source and the partial scans since left out: Galroon backups, system files, folders you excluded, links and special files. Reasons are kept as `skip_reason` entries of the job summary. Scans from before that show "not recorded".

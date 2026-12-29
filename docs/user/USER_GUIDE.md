@@ -33,7 +33,7 @@ The first time you file something you choose the folder everything is filed into
 
 Status, rating and files come first; below are the description, characters and voices, staff and related titles. Fields you changed are marked as yours and survive every refresh.
 
-If a title has two cards, open one and choose **Merge into another work** from its menu.
+If a title has two cards, open one and choose **Merge into another work** from its menu. A card with no files behind it, for example after a wrong match, can go with **Remove from the collection** in the same menu; **Settings → Library care** shows all such cards and puts removed ones back.
 
 ## Moving files, and taking it back
 

@@ -156,6 +156,15 @@ const LOOKS: [string, Go, boolean, ('light' | 'phone' | 'en' | 'wide')[]][] = [
     false,
     [],
   ],
+  [
+    'work-remove',
+    at(ONE, async page => {
+      await page.locator('.work-actions .popover-anchor button').last().click();
+      await page.locator('.work-actions .menu-item.danger').click();
+    }),
+    false,
+    [],
+  ],
   ['work-grouping', at(ONE, page => menu(page, 2)), false, []],
   [
     'work-relations',
