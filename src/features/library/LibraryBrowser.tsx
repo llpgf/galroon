@@ -89,7 +89,16 @@ const FACETS = ['studio', 'year', 'language', 'availability'] as const;
 /** What the children of a row need beside each other, however wide the row is now. */
 function needed(row: HTMLElement) {
   const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
-  return [...row.children].reduce((sum, item) => sum + (item as HTMLElement).offsetWidth + gap, 0);
+  return [...row.children].reduce((sum, item) => {
+    const { marginLeft, marginRight } = getComputedStyle(item);
+    return (
+      sum +
+      (item as HTMLElement).offsetWidth +
+      (parseFloat(marginLeft) || 0) +
+      (parseFloat(marginRight) || 0) +
+      gap
+    );
+  }, 0);
 }
 /** Puts the bar on two rows when its two halves do not fit beside each other: that depends on language and counts. */
 function useRows() {
@@ -97,6 +106,8 @@ function useRows() {
   const measure = useCallback(() => {
     const [tabs, end] = (bar.current?.children || []) as unknown as HTMLElement[];
     if (!bar.current || !tabs || !end || !bar.current.offsetWidth) return;
+    // Measured as one row, as two rows space things differently.
+    bar.current.removeAttribute('data-rows');
     bar.current.toggleAttribute('data-rows', needed(tabs) + needed(end) > bar.current.clientWidth);
   }, []);
   useLayoutEffect(measure);

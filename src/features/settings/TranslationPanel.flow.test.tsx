@@ -6,6 +6,7 @@ vi.mock('react', async original =>
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, opts?: Record<string, unknown>) => (opts ? `${key}:${JSON.stringify(opts)}` : key),
+    i18n: { language: 'ja' },
   }),
 }));
 vi.mock('../../core/api', () => ({ api: mock.api }));
@@ -66,6 +67,35 @@ describe('translation settings', () => {
       { target_language: 'en' },
       { keep_original_names: false },
     ]);
+  });
+  it('keeps a language that was set, and starts with that of the interface when none was', async () => {
+    await open();
+    expect(page.field('translationTargetLang').props.value).toBe('zh-TW');
+    page.unmount();
+    mock.api.mockImplementation(async (path: string, body?: object) =>
+      path === '/translations/batch'
+        ? batch(false)
+        : { ...settings, configured: false, target_language_set: !!body, ...body },
+    );
+    mock.api.mockClear();
+    await open();
+    expect(page.field('translationTargetLang').props.value).toBe('ja');
+    // Looking at it changes nothing. The first thing that is saved takes the language along, later ones do not.
+    expect(posted('/translation/settings')).toEqual([]);
+    await page.press('setUp');
+    await page.press('save');
+    await page.toggle('translationKeepOriginalNames', false);
+    expect(posted('/translation/settings')).toEqual([
+      expect.objectContaining({ provider: 'openai', target_language: 'ja' }),
+      { keep_original_names: false },
+    ]);
+  });
+  it('says what it translates into before it starts, and a new language starts nothing', async () => {
+    await open();
+    expect(page.text()).toContain('"language":"繁體中文","model":"gpt-4o-mini"');
+    await page.type('translationTargetLang', 'zh-CN');
+    expect(page.text()).toContain('"language":"简体中文"');
+    expect(posted('/translations/batch')).toEqual([]);
   });
   it('sends a key only when one was typed and never shows a saved one', async () => {
     await open();

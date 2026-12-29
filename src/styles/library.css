@@ -352,10 +352,16 @@
   color: #fff;
   font-size: 12.5px;
 }
+.work-card-tools > .popover-anchor,
+.work-card-tools .popover-anchor > .btn {
+  min-width: 0;
+}
 .work-card-tools .popover-anchor > .btn {
   padding: 0 10px;
+  overflow: hidden;
 }
 .work-card-tools > .btn-icon {
+  flex: none;
   width: 32px;
   margin-left: auto;
 }
@@ -633,7 +639,20 @@
   border-bottom: 1px solid var(--line);
 }
 [data-rows] > .library-bar-end {
-  flex: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+[data-rows] > .library-bar-end > * {
+  flex: none;
+}
+/* The one thing here that can be long gives way first. */
+[data-rows] > .library-bar-end > .select-quiet {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+[data-rows] > .library-bar-end select {
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 [data-rows] > .library-bar-end > .segmented {
   margin-left: auto;

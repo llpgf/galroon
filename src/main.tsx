@@ -5,7 +5,7 @@ import { installDrawerKeys } from './app/drawerKeys';
 import { installTextSize } from './app/textSize';
 import { installCoverTouch, installPressThrough } from './ui/motion';
 import './app/themeChoice';
-import './i18n/i18n';
+import { ready } from './i18n/i18n';
 import './styles/index.css';
 
 // Kept on the element so a hot reload in development reuses the same root and listeners.
@@ -20,9 +20,12 @@ container.__galroonDrawerKeys ??= installDrawerKeys();
 container.__galroonCoverTouch ??= installCoverTouch();
 container.__galroonPressThrough ??= installPressThrough();
 container.__galroonTextSize ??= installTextSize();
-container.__galroonRoot ??= createRoot(container);
-container.__galroonRoot.render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+const root = (container.__galroonRoot ??= createRoot(container));
+// Not before the words are here: the first screen would be in English for a moment.
+void ready.then(() =>
+  root.render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );

@@ -67,5 +67,27 @@ After a release, run `crates/core/fixtures/make_catalog.py` (its header says how
 
 ## Words
 
-Everything a person reads exists in English and Traditional Chinese (`src/i18n/`). Sentences from Core have a code in
-`crates/core/src/say.rs`, and a test asks for the translation. Keep them short and say what to do.
+Everything a person reads exists in English, Traditional Chinese, Simplified Chinese and Japanese (`src/i18n/`). A new
+sentence goes into `i18n.ts` and into each of `locales/`; the type check names the ones that are missing, and a test
+finds lost `{{parts}}`, text left in English and characters of another way of writing. Sentences from Core have a code
+in `crates/core/src/say.rs` and their translations in `locales/core.*.ts`. Keep them short and say what to do.
+
+Write what a player of visual novels there would say instead of converting one kind of Chinese into the other. These
+words stay the same everywhere, also in the README and the user guide:
+
+| English | 繁體中文 | 简体中文 | 日本語 |
+| --- | --- | --- | --- |
+| collection, work | 收藏、作品 | 收藏、作品 | コレクション、作品 |
+| edition, studio | 版本、品牌 | 版本、品牌 | エディション、ブランド |
+| match (files to a work) | 配對 | 匹配 | 照合 |
+| pair (a device) | 配對 | 配对 | ペアリング |
+| file (into the folder of a work) | 歸檔 | 归档 | 整理 |
+| file plan | 檔案計畫 | 移动计划 | 移動プラン |
+| source, scan | 來源、掃描 | 来源、扫描 | ソース、スキャン |
+| quarantine | 隔離區 | 隔离区 | 隔離 |
+| list, smart list, tag | 清單、智慧清單、標籤 | 列表、智能列表、标签 | リスト、スマートリスト、タグ |
+| patch, extra | 修正檔、特典 | 补丁、特典 | パッチ、特典 |
+| soundtrack, save data | 原聲帶、存檔 | 原声带、存档 | サウンドトラック、セーブデータ |
+| undo, restore a backup | 復原、還原 | 撤销、还原 | 元に戻す、復元 |
+| owner, sign in | 擁有者、登入 | 所有者、登录 | 所有者、サインイン |
+| Play status | 想玩、遊玩中、已完成、暫緩、已放棄 | 想玩、在玩、玩过、搁置、抛弃 | プレイしたい、プレイ中、クリア済み、中断中、断念 |

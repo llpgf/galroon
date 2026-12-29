@@ -2,7 +2,7 @@
 
 ## Using Galroon
 
-- User guide: [繁體中文](user/USER_GUIDE.zh-TW.md) · [English](user/USER_GUIDE.md)
+- User guide: [繁體中文](user/USER_GUIDE.zh-TW.md) · [简体中文](user/USER_GUIDE.zh-CN.md) · [English](user/USER_GUIDE.md) · [日本語](user/USER_GUIDE.ja.md)
 - [Platform support and limits](user/SUPPORT.md)
 - [Installing with an AI agent](user/AGENT_INSTALL.md)
 - [Core on a NAS](development/NAS.md)

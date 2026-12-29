@@ -44,6 +44,13 @@ export function Popover({
     root.current?.querySelector(':scope > [data-leaving]')?.remove();
     const panel = root.current?.querySelector<HTMLElement>(':scope > .popover');
     const anchor = root.current;
+    // Beside the edge of a narrow window, or with long words, it moves in as far as it must.
+    if (panel && anchor) {
+      const left = floating ? panel.offsetLeft : anchor.getBoundingClientRect().left + panel.offsetLeft,
+        most = document.documentElement.clientWidth - panel.offsetWidth - 8;
+      const move = Math.round(Math.max(8, Math.min(left, most)) - left);
+      if (move) panel.style.translate = `${move}px 0`;
+    }
     return () => {
       if (panel) leave(panel, anchor, 110);
     };

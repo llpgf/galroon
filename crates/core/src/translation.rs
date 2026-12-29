@@ -134,6 +134,8 @@ pub struct BatchStatus {
     pub skipped: usize,
     pub current_title: Option<String>,
     pub last_error: Option<String>,
+    /// What this run translates into, also when the setting changes while it is under way.
+    pub target_language: String,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
 }
@@ -169,7 +171,12 @@ impl BatchRunner {
         }
     }
     /// Claim the runner in one critical section, so a double click can't start two worker sets.
-    fn reserve(&self, scope: &str, stop: &Arc<AtomicBool>) -> Result<Reservation<'_>, ApiError> {
+    fn reserve(
+        &self,
+        scope: &str,
+        language: &str,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<Reservation<'_>, ApiError> {
         let mut s = self.state.lock_or_recover();
         if s.running {
             return Err(ApiError(crate::say::TRANSLATION_RUNNING.into()));
@@ -179,6 +186,7 @@ impl BatchRunner {
             generation,
             running: true,
             scope: scope.into(),
+            target_language: language.into(),
             started_at: Some(db::now()),
             ..BatchStatus::default()
         };
@@ -606,6 +614,8 @@ fn settings_json(device_dir: &Path, settings: &StoredSettings, counts: &Translat
      "model":settings.model,
      "default_model":settings.provider.default_model(),
      "target_language":settings.target_language,
+     // Nobody has set anything up yet, so the language above is only a default.
+     "target_language_set":settings_path(device_dir).exists(),
      "system_prompt":settings.system_prompt,
      "keep_original_names":settings.keep_original_names,
      "has_api_key":has_key,
@@ -870,6 +880,13 @@ pub async fn test_connection(
     ))
 }
 
+/// The languages something is already translated into, the latest first.
+fn translated_into(c: &Connection, kind: &str, id: &str) -> rusqlite::Result<Vec<String>> {
+    c.prepare("SELECT target_lang FROM translations WHERE target_kind=?1 AND target_id=?2 ORDER BY updated DESC,target_lang")?
+        .query_map([kind, id], |r| r.get(0))?
+        .collect()
+}
+
 #[derive(Deserialize, Default)]
 pub struct GetQuery {
     pub lang: Option<String>,
@@ -912,7 +929,10 @@ async fn get_translation_inner(
   let stale=current_hash.as_deref().is_some_and(|h|!h.is_empty()&&h!=shash);
   json!({"target_kind":kind,"target_id":id,"target_lang":tlang,"source_hash":shash,"translated_text":text,"provider":provider,"model":model,"updated":updated,"stale":stale})
  });
-    Ok(Json(json!({"configured":configured,"target_language":lang,"translation":translation})))
+    let languages = translated_into(&c, kind, id)?;
+    Ok(Json(
+        json!({"configured":configured,"target_language":lang,"translation":translation,"languages":languages}),
+    ))
 }
 
 pub async fn get_work_translation(
@@ -967,14 +987,16 @@ async fn translate_one_inner(
     };
     let shash = source_hash(&source_text);
     if !req.force {
-        let cached=a.db.lock_or_recover().query_row(
+        let c = a.db.lock_or_recover();
+        let cached=c.query_row(
    "SELECT target_lang,source_hash,translated_text,provider,model,updated FROM translations WHERE target_kind=?1 AND target_id=?2 AND target_lang=?3 AND source_hash=?4",
    params![kind,&id,&settings.target_language,&shash],
    |r|Ok(json!({"target_kind":kind,"target_id":&id,"target_lang":r.get::<_,String>(0)?,"source_hash":r.get::<_,String>(1)?,"translated_text":r.get::<_,String>(2)?,"provider":r.get::<_,String>(3)?,"model":r.get::<_,String>(4)?,"updated":r.get::<_,i64>(5)?,"stale":false,"cached":true})),
   ).optional()?;
         if let Some(hit) = cached {
+            let languages = translated_into(&c, kind, &id)?;
             return Ok(Json(
-                json!({"configured":true,"target_language":settings.target_language,"translation":hit}),
+                json!({"configured":true,"target_language":settings.target_language,"translation":hit,"languages":languages}),
             ));
         }
     }
@@ -991,7 +1013,7 @@ async fn translate_one_inner(
     let (translated, model_name) =
         execute_llm_translation(&a.device_dir, &settings, &source_text, &glossary).await?;
     let now = db::now();
-    {
+    let languages = {
         let c = a.db.lock_or_recover();
         c.execute(
    "INSERT INTO translations(target_kind,target_id,target_lang,source_hash,translated_text,provider,model,updated) VALUES(?1,?2,?3,?4,?5,?6,?7,?8) \
@@ -999,10 +1021,12 @@ async fn translate_one_inner(
    params![kind,&id,&settings.target_language,&shash,&translated,settings.provider.as_str(),&model_name,now],
   )?;
         let _ = crate::catalog_changes::bump(&c);
-    }
+        translated_into(&c, kind, &id)?
+    };
     Ok(Json(json!({
      "configured":true,
      "target_language":settings.target_language,
+     "languages":languages,
      "translation":{"target_kind":kind,"target_id":id,"target_lang":settings.target_language,"source_hash":shash,"translated_text":translated,"provider":settings.provider.as_str(),"model":model_name,"updated":now,"stale":false,"cached":false}
     })))
 }
@@ -1050,7 +1074,7 @@ async fn delete_translation_inner(
     if deleted > 0 {
         let _ = crate::catalog_changes::bump(&c);
     }
-    Ok(Json(json!({"deleted":deleted>0})))
+    Ok(Json(json!({"deleted":deleted>0,"languages":translated_into(&c, kind, id)?})))
 }
 
 pub async fn delete_work_translation(
@@ -1115,7 +1139,7 @@ pub async fn start_batch(
         return Err(ApiError(crate::say::TRANSLATION_NOT_CONFIGURED.into()));
     }
     let stop_flag = Arc::new(AtomicBool::new(false));
-    let mut reservation = a.translation_batch.reserve(scope, &stop_flag)?;
+    let mut reservation = a.translation_batch.reserve(scope, &settings.target_language, &stop_flag)?;
     let generation = reservation.generation;
     let items: Vec<BatchItem> = {
         let c = a.db.lock_or_recover();
@@ -1298,18 +1322,19 @@ mod tests {
     fn batch_reservation_is_exclusive_released_on_failure_and_ignores_stale_workers() {
         let runner = BatchRunner::default();
         let flag = Arc::new(AtomicBool::new(false));
-        let first = runner.reserve("works", &flag).map_err(|e| e.0).unwrap();
-        assert!(runner.reserve("works", &flag).is_err());
+        let first = runner.reserve("works", "ja", &flag).map_err(|e| e.0).unwrap();
+        assert!(runner.reserve("works", "ja", &flag).is_err());
         assert!(runner.snapshot().running);
         drop(first);
         assert!(!runner.snapshot().running);
-        let mut old = runner.reserve("works", &flag).map_err(|e| e.0).unwrap();
+        let mut old = runner.reserve("works", "ja", &flag).map_err(|e| e.0).unwrap();
         old.armed = false;
         let stale = old.generation;
         drop(old);
         assert!(runner.cancel());
         assert!(flag.load(Ordering::SeqCst));
-        let mut current = runner.reserve("all", &Arc::new(AtomicBool::new(false))).map_err(|e| e.0).unwrap();
+        let mut current =
+            runner.reserve("all", "en", &Arc::new(AtomicBool::new(false))).map_err(|e| e.0).unwrap();
         current.armed = false;
         drop(current);
         runner.finish(stale);
@@ -1444,6 +1469,8 @@ mod tests {
         let mut owner = HeaderMap::new();
         owner.insert(axum::http::header::AUTHORIZATION, format!("Bearer {}", app.token).parse().unwrap());
 
+        let fresh = get_settings(State(app.clone()), owner.clone()).await.map_err(|e| e.0).unwrap().0;
+        assert_eq!(fresh["target_language_set"], false);
         // 1. OpenAI-compatible + keep_original_names glossary injection
         let saved = save_settings_route(
             State(app.clone()),
@@ -1465,6 +1492,7 @@ mod tests {
         .0;
         assert_eq!(saved["has_api_key"], true);
         assert_eq!(saved["configured"], true);
+        assert_eq!(saved["target_language_set"], true);
         assert_eq!(saved["keep_original_names"], true);
         let res = translate_work(
             State(app.clone()),
@@ -1507,6 +1535,46 @@ mod tests {
         .unwrap()
         .0;
         assert_eq!(fetched["translation"]["stale"], true);
+
+        // Another language is a translation of its own beside the first, and the setting stays as it is.
+        let into = |lang: &str| TranslateRequest { lang: Some(lang.into()), ..TranslateRequest::default() };
+        let ja = translate_work(State(app.clone()), owner.clone(), ApiPath("w1".into()), Json(into("ja")))
+            .await
+            .map_err(|e| e.0)
+            .unwrap()
+            .0;
+        assert_eq!(ja["target_language"], "ja");
+        assert_eq!(ja["translation"]["translated_text"], "OPENAI_ZH:Updated text");
+        let asked = |lang: Option<&str>| {
+            get_work_translation(
+                State(app.clone()),
+                owner.clone(),
+                ApiPath("w1".into()),
+                Query(GetQuery { lang: lang.map(Into::into), ..GetQuery::default() }),
+            )
+        };
+        let first = asked(None).await.map_err(|e| e.0).unwrap().0;
+        assert_eq!(first["target_language"], "zh-TW");
+        assert_eq!(first["translation"]["stale"], true);
+        let mut both: Vec<&str> =
+            first["languages"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
+        both.sort_unstable();
+        assert_eq!(both, ["ja", "zh-TW"]);
+        // Asking for one that is not there translates nothing.
+        let none = asked(Some("en")).await.map_err(|e| e.0).unwrap().0;
+        assert_eq!(none["translation"], Value::Null);
+        assert_eq!(none["languages"].as_array().unwrap().len(), 2);
+        let deleted = delete_work_translation(
+            State(app.clone()),
+            owner.clone(),
+            ApiPath("w1".into()),
+            Query(DeleteQuery { lang: Some("ja".into()) }),
+        )
+        .await
+        .map_err(|e| e.0)
+        .unwrap()
+        .0;
+        assert_eq!(deleted["languages"], json!(["zh-TW"]));
 
         // 2. Claude-compatible
         let _ = save_settings_route(

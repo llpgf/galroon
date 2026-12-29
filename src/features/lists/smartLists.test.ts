@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
   vi.stubGlobal('navigator', { language: 'en' });
@@ -35,6 +35,8 @@ const field = (name: string, values: string[], more = {}): Rule => ({
 });
 const say = (rule: Rule, locale = 'zh-TW') => summarizeRule(rule, i18n.getFixedT(locale), options, locale);
 
+beforeAll(() => i18n.loadLanguages(['zh-TW', 'zh-CN', 'ja']));
+
 describe('smart list rules', () => {
   it('reads as a sentence', () => {
     const rule: Rule = {
@@ -64,6 +66,12 @@ describe('smart list rules', () => {
     };
     expect(say(rule)).toBe(
       '遊玩狀態是想玩或遊玩中，且（VNDB 標籤同時有Romance和Winter，或發售於 2020–2026 年（資料不足也列入）），且有一個版本的語言有繁體中文，且檔案狀態有可用',
+    );
+    expect(say(rule, 'zh-CN')).toBe(
+      '游玩状态是想玩或遊玩中，且（VNDB 标签同时有Romance和Winter，或发售于 2020–2026 年（数据不足也列入）），且有一个版本的语言有繁體中文，且文件状态有可用',
+    );
+    expect(say(rule, 'ja')).toBe(
+      'プレイ状況が想玩または遊玩中、かつ（VNDB のタグにRomance、Winterをすべて含む、または発売年が 2020–2026 年（情報不足も含める））、かつ条件に合うエディションがある（言語に繁體中文を含む、かつファイルの状態に可用を含む）',
     );
     expect(say(field('favorite', ['true']))).toBe('已標為最愛');
     expect(say({ kind: 'year', from: 2024, to: 2024, exclude: true, include_unknown: false }, 'en')).toBe(

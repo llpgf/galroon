@@ -959,6 +959,7 @@
 }
 fieldset.drawer-group:has(> label) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 .drawer-history .btn-link {
@@ -1434,6 +1435,9 @@ fieldset.drawer-group:has(> label) {
   align-items: center;
   gap: 4px 12px;
   margin: 6px 0 0 -4px;
+}
+.translation-bar .select-quiet select {
+  font-size: 13px;
 }
 .translation-stale {
   color: var(--warn);

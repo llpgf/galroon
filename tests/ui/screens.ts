@@ -10,7 +10,7 @@ import { favour, FAVOURITES, noFavouriteWorks } from './stage.ts';
 export type Screen = {
   name: string;
   theme: 'dark' | 'light';
-  language: 'zh-TW' | 'en';
+  language: 'zh-TW' | 'en' | 'zh-CN' | 'ja';
   width: number;
   height: number;
   full?: boolean;
@@ -30,6 +30,35 @@ export const work =
     await page.waitForTimeout(2500);
     await then?.(page);
   };
+/** A work translated into two languages, as Core would answer; no model is asked. */
+const TRANSLATED: Record<string, string> = {
+  'zh-TW': '天文社最後的夏天，五個人約好在流星雨來臨前，找回一顆被遺忘的星星。',
+  'zh-CN': '天文社最后的夏天，五个人约好在流星雨来临前，找回一颗被遗忘的星星。',
+  ja: '天文部、最後の夏。五人は流星群が来る前に、忘れられた一つの星を見つけ出そうと約束した。',
+  en: 'In the last summer of the astronomy club, five friends promise to find a forgotten star before the meteor shower.',
+};
+const translated = async (page: Page, core: DemoCore) => {
+  const own = await page.evaluate(() => localStorage.getItem('galroon.language') || 'en');
+  await page.route(/\/api\/translations\/work\/[^/]+(\?.*)?$/, route => {
+    const target_lang = new URL(route.request().url()).searchParams.get('lang') || own;
+    return route.fulfill({
+      json: {
+        configured: true,
+        target_language: own,
+        languages: [own, own === 'ja' ? 'zh-TW' : 'ja'],
+        translation: {
+          target_lang,
+          translated_text: TRANSLATED[target_lang],
+          provider: 'openai',
+          model: 'demo',
+          stale: false,
+        },
+      },
+    });
+  });
+  await work('夏空のアステリズム')(page, core);
+  await page.locator('.translation-bar').waitFor();
+};
 const list = (name: string, then?: (page: Page) => Promise<void>) => async (page: Page, core: DemoCore) => {
   for (const [path, prefix] of [
     ['/lists', ''],
@@ -226,6 +255,7 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
     }),
   ],
   ['work', work('夏空のアステリズム'), true],
+  ['work-translated', translated],
   ['work-bare', work('路地裏ねこ喫茶')],
   ['lists', visit('#/lists')],
   [
@@ -432,7 +462,7 @@ const ROUTES: [string, Screen['go'], boolean?][] = [
   ['quarantine', visit('#/quarantine')],
   ...SETTINGS_ROUTES,
 ];
-/** Every route in the usual dark window; these also in the light theme, on a phone and in English. */
+/** Every route in the usual dark window; these also in the light theme, on a phone and in other languages. */
 const LIGHT = [
     'settings-assistants',
     'settings-assistant-rights',
@@ -539,6 +569,28 @@ const LIGHT = [
     'entry-offline',
     'organize-file',
     'organize-all',
+  ],
+  /** One of each kind of page, as long labels and unusual breaks show there first. */
+  OTHERS = [
+    'home',
+    'library-filter',
+    'library-select',
+    'work',
+    'work-translated',
+    'list-rules',
+    'organize',
+    'organize-file',
+    'tasks',
+    'sources',
+    'settings',
+    'settings-translation',
+    'settings-schedule',
+    'settings-care',
+    'settings-assistant-rights',
+    'list-picking-covers',
+    'list-menu',
+    'favourites-offer',
+    'entry-firstrun',
   ];
 type Look = Omit<Screen, 'name' | 'go' | 'full'>;
 const DARK: Look = { theme: 'dark', language: 'zh-TW', width: 1600, height: 900 };
@@ -562,6 +614,10 @@ export const SCREENS: Screen[] = [
   { name: 'more-phone', ...DARK, width: 390, height: 844, go: more },
   { name: 'more-phone-light', ...DARK, theme: 'light', width: 390, height: 844, go: more },
   ...shots('en', { ...DARK, language: 'en', width: 1280, height: 800 }, ENGLISH),
+  ...(['zh-CN', 'ja'] as const).flatMap(language => [
+    ...shots(language, { ...DARK, language, width: 1280, height: 800 }, OTHERS),
+    ...shots(`${language}-phone`, { ...DARK, language, width: 390, height: 844 }, OTHERS),
+  ]),
   ...WORK_SCREENS,
   ...ACTIVITY_SCREENS,
   ...STATS_SCREENS,

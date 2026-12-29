@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { i18n as I18n } from 'i18next';
+import { LANGUAGES } from '../i18n/languages';
 import catalogue from './coreMessages.json';
 import { coreText, errorCode } from './coreText';
 
@@ -17,13 +18,14 @@ const show = (text: string | null) => coreText(i18n.t.bind(i18n), text);
 const partsOf = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 
 describe('Core messages', () => {
-  it('has English and Traditional Chinese text for every code', async () => {
-    for (const language of ['en', 'zh-TW']) {
+  it('has text in every language for every code', async () => {
+    for (const { code: language } of LANGUAGES) {
       await i18n.changeLanguage(language);
       for (const [code, texts] of Object.entries(catalogue)) {
         const own = i18n.getResource(language, 'translation', `core_${code}`) as string | undefined;
         expect(own, `${code} in ${language}`).toBeTruthy();
-        if (language === 'zh-TW') expect(own, `${code} is not translated`).toMatch(/\p{Script=Han}/u);
+        if (language !== 'en')
+          expect(own, `${code} is not translated`).toMatch(/[\p{Script=Han}\p{Script=Hiragana}]/u);
         for (const text of texts) {
           // Every sentence is recognised, and nothing of it is left untranslated or unfilled.
           const filled = text.replace(/\{(\w+)\}/g, '<$1>');

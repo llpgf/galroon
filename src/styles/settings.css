@@ -177,6 +177,7 @@
 .set-below {
   grid-column: 1 / -1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin-top: 10px;
 }
@@ -457,6 +458,7 @@
 /* Forms inside sheets */
 .set-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 .set-form > p {

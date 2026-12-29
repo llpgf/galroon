@@ -10,7 +10,7 @@
 
 Galroon works out which title each folder belongs to, keeps the game, bonuses, soundtrack, saves and patches together, and finds the one you want to play. It manages files; it does not launch games. Your collection stays on your own machines.
 
-<sub>The pictures show a demo collection with made-up ratings and progress. Its details come from [VNDB](https://vndb.org/). Covers and character art belong to their owners, who have nothing to do with Galroon. Waiting is cut from the animations.</sub>
+<sub>The interface speaks English, Traditional and Simplified Chinese, and Japanese. The pictures show a demo collection with made-up ratings and progress. Its details come from [VNDB](https://vndb.org/). Covers and character art belong to their owners, who have nothing to do with Galroon. Waiting is cut from the animations.</sub>
 
 ## Features
 
@@ -156,7 +156,7 @@ Duplicates you set aside go to **Quarantine**. They are not deleted, and come ba
 
 ### Translating descriptions
 
-Under **Settings → Translation**, enter a service that speaks the OpenAI, Gemini or Claude format, or Ollama. Nothing is sent until you do, and the original text is always kept.
+Under **Settings → Translation**, enter a service that speaks the OpenAI, Gemini or Claude format, or Ollama. It translates into English, Traditional or Simplified Chinese, or Japanese, and each work can use another one. Nothing is sent until you do, and the original text is always kept.
 
 ### On a NAS
 

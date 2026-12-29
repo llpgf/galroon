@@ -111,6 +111,22 @@ test('theme and language change at once and stay', async () => {
   await expect(page.locator('.page-bar h1')).toHaveText('Settings');
 });
 
+test('speaks the language of the system before anyone is signed in', async ({ browser }) => {
+  for (const [locale, language, words] of [
+    ['zh-SG', 'zh-CN', '登录收藏'],
+    ['zh-HK', 'zh-TW', '登入收藏'],
+    ['ja-JP', 'ja', 'コレクションにサインイン'],
+    ['fr-FR', 'en', 'Sign in to your collection'],
+  ]) {
+    const context = await browser.newContext({ locale });
+    const fresh = await context.newPage();
+    await fresh.goto(ORIGIN + '/');
+    await expect(fresh.locator('html')).toHaveAttribute('lang', language);
+    await expect(fresh.getByRole('heading', { level: 1 })).toHaveText(words);
+    await context.close();
+  }
+});
+
 test('backs up to a folder, lists it, and deletes it only after asking', async () => {
   await go('#/settings/backup');
   await expect(page.getByText('No backups yet.')).toBeVisible();

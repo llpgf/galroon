@@ -1,7 +1,7 @@
-import i18n from 'i18next';
+import i18n, { type BackendModule } from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { coreMessagesEn, coreMessagesZhTW } from './coreMessages';
-import { zhTW } from './locales/zh-TW';
+import { withCoreEn } from './coreMessages';
+import { LANGUAGES, loadWords, shownLanguage } from './languages';
 const en = {
   // Test build
   trialMark: 'Test version',
@@ -2416,7 +2416,7 @@ const en = {
   completed: 'Completed',
   on_hold: 'On hold',
   dropped: 'Dropped',
-  works: 'works',
+  works: 'Works',
   resources: 'resources',
   files: 'files',
   localCore: 'Local Core',
@@ -2731,6 +2731,8 @@ const en = {
   translationKeyKeepPlaceholder: 'Leave blank to keep saved key',
   translationKeyPlaceholder: 'sk-… / API key (optional for localhost)',
   translationTargetLang: 'Translate into',
+  translationTargetLangHint: 'For new translations. The page of a work or a character can use another one.',
+  translationPageLang: 'Language of the translation',
   translationKeepOriginalNames: "Keep characters' Japanese names",
   translationKeepOriginalNamesHint: "Names follow VNDB's kanji and kana instead of being translated.",
   translationPromptTitle: 'Custom instructions (optional)',
@@ -2742,6 +2744,7 @@ const en = {
   translationTest: 'Test connection',
   translationTestOk: 'Connected ({{model}} · {{ms}} ms)',
   translationBatchTitle: 'Translate the collection',
+  translationBatchInto: 'Into {{language}}, with {{model}}. Your own account there pays for it.',
   translationBatch_works: 'Work descriptions',
   translationBatch_characters: 'Character profiles',
   translationBatchLeft: '{{left}} of {{total}} not translated',
@@ -2752,7 +2755,7 @@ const en = {
   translationBatchStartCharacters: 'Translate {{count}}',
   translationBatchStartAll: 'Translate everything',
   translationBatchNone: 'All matching descriptions are already translated.',
-  translationBatchProgress: 'Translating {{done}} / {{total}} (failed: {{failed}})',
+  translationBatchProgress: 'Translating into {{language}}: {{done}} / {{total}} (failed: {{failed}})',
   translationBatchStopped: 'Batch translation stopped.',
   translationBatchDone: 'Finished: {{translated}} translated, {{failed}} failed.',
   translateDescription: 'Translate',
@@ -2774,20 +2777,25 @@ const en = {
   cancelled: 'Cancelled',
   cancelling: 'Cancelling',
 };
-/** Any Chinese locale uses the Traditional Chinese interface; everything else falls back to English. */
-export function resolveLanguage(value: string) {
-  return value.toLowerCase().startsWith('zh') ? 'zh-TW' : 'en';
-}
-void i18n.use(initReactI18next).init({
-  resources: {
-    en: { translation: { ...en, ...coreMessagesEn } },
-    'zh-TW': { translation: { ...zhTW, ...coreMessagesZhTW } },
-  },
-  fallbackLng: 'en',
-  supportedLngs: ['en', 'zh-TW'],
-  lng: resolveLanguage(localStorage.getItem('galroon.language') || navigator.language),
-  interpolation: { escapeValue: false },
-});
+type Key = keyof typeof en;
+type One = Extract<Key, `${string}_one`>;
+/** What another language has to say: everything English does. The languages here have no form for one of something. */
+export type Words = Record<Exclude<Key, One>, string>;
+
+// English is always here, for a language that can't be fetched just now. The others are fetched when they are used.
+/** Settles once the first screen has its words, also when they could not be fetched. */
+export const ready = i18n
+  .use(initReactI18next)
+  .use<BackendModule>({ type: 'backend', init: () => {}, read: loadWords })
+  .init({
+    resources: { en: { translation: withCoreEn(en) } },
+    partialBundledLanguages: true,
+    fallbackLng: 'en',
+    supportedLngs: LANGUAGES.map(language => language.code),
+    load: 'currentOnly',
+    lng: shownLanguage(localStorage.getItem('galroon.language')),
+    interpolation: { escapeValue: false },
+  });
 document.documentElement.lang = i18n.language;
 i18n.on('languageChanged', language => {
   document.documentElement.lang = language;

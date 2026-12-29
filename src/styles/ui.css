@@ -646,6 +646,7 @@ kbd {
 }
 .notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;
@@ -656,7 +657,7 @@ kbd {
   font-size: 13.5px;
 }
 .notice > div {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
 }

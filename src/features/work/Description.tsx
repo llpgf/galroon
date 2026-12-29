@@ -7,10 +7,12 @@ export function Description({
   text,
   about,
   collapsible = true,
+  lang,
 }: {
   text: string;
   about: string;
   collapsible?: boolean;
+  lang?: string;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(''),
@@ -27,7 +29,7 @@ export function Description({
   }, [collapsible, expanded, text]);
   return (
     <>
-      <p ref={target} className={'description' + (collapsible && expanded ? ' expanded' : '')}>
+      <p ref={target} lang={lang} className={'description' + (collapsible && expanded ? ' expanded' : '')}>
         {text}
       </p>
       {collapsible && (expanded || overflows) && (

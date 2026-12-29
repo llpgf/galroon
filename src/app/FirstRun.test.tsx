@@ -253,7 +253,7 @@ describe('first run', () => {
     mockApi.folder.mockResolvedValue('/backups/Galroon-backup-2026');
     await open({ initialCandidates: { searched: [], candidates: [] }, onComplete });
     await page.press(RESTORE);
-    await page.press('chooseFolder');
+    await page.press('pickFolder');
     expect(page.text()).not.toContain('firstRunOriginalOfflineConfirm');
     await page.press('firstRunStartRestore');
     expect(mockApi.restoreCore).toHaveBeenCalledWith('/backups/Galroon-backup-2026', 'deadbeef');

@@ -466,7 +466,7 @@ kbd > svg {
   overflow-wrap: anywhere;
   quotes: "「" "」";
 }
-:root:lang(en) .evidence q {
+:root:is(:lang(en), :lang(zh-CN)) .evidence q {
   quotes: "“" "”";
 }
 .finder-list {
@@ -525,8 +525,10 @@ kbd > svg {
   max-width: 100%;
   min-width: 0;
   margin-left: -14px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding-block: 6px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .finder-edition {
   flex-direction: row;
