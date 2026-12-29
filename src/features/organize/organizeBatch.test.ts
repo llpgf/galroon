@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../core/api', () => ({ api: vi.fn() }));
-import { byWork, filingPath, patiently, runBatch, undoBatch, type BatchItem } from './organizeBatch';
+import { byWork, filingPath, isLong, patiently, runBatch, undoBatch, type BatchItem } from './organizeBatch';
 const item = (id: string, work = 'w'): BatchItem => ({
   resource_id: id,
   title: id,
@@ -111,6 +111,15 @@ describe('filingPath', () => {
       'Soundtrack',
       'OST [FLAC]',
     ]);
+  });
+  it('shows every folder of the new layout as it is', () => {
+    const target = 'ブランド/[2020-01-01] ゲーム [v17]/遊戲本體/Game [FLAC]';
+    expect(filingPath({ resource_id: 'a', target }, true)).toEqual(target.split('/'));
+  });
+  it('warns when the whole path is long, wherever the library is', () => {
+    expect(isLong({ ...item('a', 'w'), length: 230 }, '/data')).toBe(false);
+    expect(isLong({ ...item('a', 'w'), length: 230 }, '/volume1/library')).toBe(true);
+    expect(isLong(item('a', 'w'), '/volume1/library')).toBe(false);
   });
 });
 describe('waiting for running tasks', () => {

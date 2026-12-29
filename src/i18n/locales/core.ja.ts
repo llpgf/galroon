@@ -155,6 +155,11 @@ export const core: Record<CoreCode, string> = {
   match_weak: '名前が短すぎるか、候補を絞る手がかりが足りません。',
   merge_both_linked: '両方の作品が Bangumi と連携しています。先に片方を解除してから統合してください。',
   merge_both_synced: '両方の作品が VNDB のリストと連携しています。先に片方を解除してから統合してください。',
+  filing_folder_invalid:
+    'この名前はフォルダーに使えません。\\ / : * ? " < > | と、先頭の点、末尾の空白や点は使わないでください。',
+  filing_language_first: '先にフォルダー名の言語を選んでください。',
+  filing_layout_newer: 'このライブラリは新しい Galroon で整理されています。先にこちらを更新してください。',
+  filing_language_unknown: 'フォルダー名の言語は en、zh-TW、zh-CN、ja から選べます。',
   folder_read_only:
     'Core は {{folder}} を読み取り専用で開いているため、ファイルを移動できません。NAS では、コンテナーに書き込みを許可してください。',
   folder_not_writable:

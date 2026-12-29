@@ -23,6 +23,7 @@ const AssistantsPanel = lazyPanel(() => import('./AssistantsPanel').then(m => m.
 const BackupPanel = lazyPanel(() => import('./BackupPanel').then(m => m.BackupPanel));
 const CorePanel = lazyPanel(() => import('./CorePanel').then(m => m.CorePanel));
 const DiagnosticsPanel = lazyPanel(() => import('./DiagnosticsPanel').then(m => m.DiagnosticsPanel));
+const FilingPanel = lazyPanel(() => import('./FilingPanel').then(m => m.FilingPanel));
 const MetadataDefaults = lazyPanel(() => import('./MetadataDefaults').then(m => m.MetadataDefaults));
 const RemovedWorks = lazyPanel(() => import('./RemovedWorks').then(m => m.RemovedWorks));
 const MissingFiles = lazyPanel(() => import('./MissingFiles').then(m => m.MissingFiles));
@@ -41,6 +42,7 @@ const PANELS = [
   BackupPanel,
   CorePanel,
   DiagnosticsPanel,
+  FilingPanel,
   MetadataDefaults,
   MissingFiles,
   RemovedWorks,
@@ -116,6 +118,12 @@ export function SettingsPage() {
       id: 'care',
       entries: [
         { row: 'auto-match', keys: ['autoMatch', 'autoMatchHint'] },
+        ...(context?.capabilities.filing_layout
+          ? [
+              { row: 'filing', keys: ['filingTitle', 'filingHint', 'filingLanguage'] },
+              { row: 'filing-studios', keys: ['filingStudios', 'filingStudiosHint'] },
+            ]
+          : []),
         { row: 'missing', keys: ['missingTitle', 'missingHint'] },
         ...(context?.capabilities.remove_works
           ? [
@@ -131,6 +139,7 @@ export function SettingsPage() {
           <SettingsGroup title={t('careMatching')}>
             <AutoMatchRow />
           </SettingsGroup>
+          {context?.capabilities.filing_layout && <FilingPanel />}
           <MissingFiles />
           {context?.capabilities.remove_works && <RemovedWorks />}
           <SkippedFiles />

@@ -81,7 +81,8 @@ fn main() {
         c.execute("UPDATE resources SET work_id='generated-work' WHERE id=?1", [&rid]).unwrap();
         rid
     };
-    let plan = plans::organize(&d, &rid, managed.to_str().unwrap()).unwrap();
+    // Reads every byte, so that the plan has a hash to compare with.
+    let plan = plans::organize_checked(&d, &rid, managed.to_str().unwrap(), true).unwrap();
     assert_eq!(plan["items"].as_array().unwrap().len(), 3);
     for (p, hash) in files.iter().zip(&originals) {
         assert_eq!(&plans::hash(p).unwrap(), hash);

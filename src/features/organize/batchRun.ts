@@ -136,12 +136,14 @@ export async function fileBatch(
   destination: string,
   after: () => Promise<void>,
   readAll = false,
+  language?: string,
 ) {
   if (!destination) return;
   await file(
     items.map(item => ({ id: item.resource_id, title: item.title })),
     [],
-    (onProgress, call, onDone) => runBatch(items, destination, onProgress, () => stop, call, onDone, readAll),
+    (onProgress, call, onDone) =>
+      runBatch(items, destination, onProgress, () => stop, call, onDone, readAll, language),
     after,
   );
 }

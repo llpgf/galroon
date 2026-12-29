@@ -74,6 +74,7 @@ pub fn select_plan(c: &Connection, pid: &str) -> R<()> {
     let path: String =
         sql(c.query_row("SELECT root_path FROM plan_locations WHERE plan_id=?1", [pid], |r| r.get(0)))?;
     validate(c, Path::new(&path))?;
+    crate::filing::settle(c, pid)?;
     sql(c.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?1,?2)", params![KEY, path]))?;
     sql(c.execute(
         "INSERT OR IGNORE INTO roots(id,path,label,role) VALUES(?1,?2,'Managed library','managed')",

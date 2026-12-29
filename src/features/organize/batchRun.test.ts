@@ -100,6 +100,10 @@ describe('filing a batch', () => {
     });
     expect(saved()).toEqual(['plan-a']);
   });
+  it('names the folders in the language that was chosen', async () => {
+    await fileBatch([item('a')], '/lib', after, false, 'ja');
+    expect(api.mock.calls[0][1]).toMatchObject({ language: 'ja' });
+  });
   it('lists old folders with only system files, and removes them when asked', async () => {
     api.mockImplementation(async (path: string, body?: { resource_id?: string }) => {
       if (path === '/plans/plan-a/execute') return { failed: 0, left: ['/in/a'] };
@@ -108,6 +112,7 @@ describe('filing a batch', () => {
     });
     await fileBatch([item('a'), item('b')], '/lib', after, true);
     expect(api.mock.calls[0][1]).toMatchObject({ read_all: true });
+    expect(api.mock.calls[0][1]).not.toHaveProperty('language');
     expect(batchState().result!.done.flatMap(d => d.left || [])).toEqual(['/in/a']);
     await tidyBatch();
     expect(batchState().result!.done.flatMap(d => d.left || [])).toEqual([]);

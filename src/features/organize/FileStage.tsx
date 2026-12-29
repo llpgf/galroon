@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { api, bytes, folder, isLocalDesktop, type Binding, type Resource, type Work } from '../../core/api';
 import { coreText } from '../../core/coreText';
 import { useOwnedWorks } from '../../core/useOwnedWorks';
+import { LANGUAGES } from '../../i18n/languages';
 import { Button, IconButton } from '../../ui/Button';
 import { Cover, titleLang } from '../../ui/Cover';
 import { EmptyState, Notice, Skeleton } from '../../ui/Feedback';
@@ -36,7 +37,14 @@ import {
   undoLastBatch,
   useBatchRun,
 } from './batchRun';
-import { byWork, filingPath, UNDO_ALONE, type BatchCandidates, type BatchItem } from './organizeBatch';
+import {
+  byWork,
+  filingPath,
+  isLong,
+  UNDO_ALONE,
+  type BatchCandidates,
+  type BatchItem,
+} from './organizeBatch';
 import { applyKinds, loadKinds, ROLES, type KindSuggestion } from './resourceKinds';
 
 const sum = (items: BatchItem[]) => items.reduce((n, item) => n + item.bytes, 0);
@@ -81,6 +89,7 @@ export function FileStage({
     [picked, setDestination] = useState<string>(),
     [readAll, setReadAll] = useState(false),
     [tidying, setTidying] = useState(false),
+    [naming, setNaming] = useState(false),
     [error, setError] = useState('');
   const items = found?.items || [];
   const groups = useMemo(() => byWork(items), [items]);
@@ -91,6 +100,20 @@ export function FileStage({
   const destination = picked ?? sampleDestination(roots, useTrial()?.sample);
   const target = (found?.managed_root || destination).trim();
   const busy = !!run;
+  const layout = found?.layout;
+  const file = (list: BatchItem[]) => void fileBatch(list, target, after, readAll, layout?.language);
+  const nameFolders = async (language: string) => {
+    setNaming(true);
+    setError('');
+    try {
+      await api('/filing', { language });
+      await onReload();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setNaming(false);
+    }
+  };
 
   const toggle = (ids: string[], on: boolean) =>
     setSkipped(list => (on ? list.filter(id => !ids.includes(id)) : [...new Set([...list, ...ids])]));
@@ -191,7 +214,7 @@ export function FileStage({
           {result?.stopped && <> {t('batchOrganizeStopped')}</>}
         </strong>
         {!!retry?.length && !!target && (
-          <Button size="s" onClick={() => void fileBatch(retry, target, after, readAll)}>
+          <Button size="s" onClick={() => file(retry)}>
             {t('batchRetryFailed')}
           </Button>
         )}
@@ -336,7 +359,7 @@ export function FileStage({
               </div>
               <ul>
                 {group.items.map(item => {
-                  const parts = filingPath(item);
+                  const parts = filingPath(item, !!layout);
                   const tip = kinds.of(item);
                   const name = item.title;
                   const state = moved.includes(item.resource_id)
@@ -375,6 +398,7 @@ export function FileStage({
                             </span>
                           ))}
                         </span>
+                        {isLong(item, target) && <small className="file-long">{t('fileLongPath')}</small>}
                       </span>
                       {tip && !busy && (
                         <Button
@@ -508,12 +532,28 @@ export function FileStage({
             ) : (
               <Destination value={plainPath(destination)} onChange={setDestination} onError={setError} />
             )}
+            {layout && !found.managed_root && (
+              <label className="file-language">
+                {t('filingLanguage')}
+                <select
+                  value={layout.language}
+                  disabled={naming}
+                  onChange={e => void nameFolders(e.target.value)}
+                >
+                  {LANGUAGES.map(({ code, name }) => (
+                    <option key={code} value={code} lang={code}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {undo}
             <Button
               variant="primary"
               size="l"
-              disabled={!chosen.length || !target || saving.length > 0}
-              onClick={() => void fileBatch(chosen, target, after, readAll)}
+              disabled={!chosen.length || !target || naming || saving.length > 0}
+              onClick={() => file(chosen)}
             >
               {t('batchOrganizeStart', { count: chosen.length })}
             </Button>

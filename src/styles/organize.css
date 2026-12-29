@@ -872,6 +872,16 @@ kbd > svg {
   flex: 1 0 100%;
   color: var(--muted);
 }
+.file-language {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.file-long {
+  color: var(--warn);
+}
 .file-notes {
   display: flex;
   flex: 1 0 100%;

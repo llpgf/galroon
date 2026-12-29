@@ -18,7 +18,7 @@ The home page shows which of these steps has something waiting.
 
 On first launch, start a new collection or restore a backup. Then choose the folder with your games under **Sources → Add a source**. Galroon only reads it: nothing is moved, renamed or deleted without your say.
 
-The first time you file something you choose the folder everything is filed into. It has to be on the same disk or share as the source, because filing moves files instead of copying them.
+The first time you file something you choose the folder everything is filed into. It has to be on the same disk or share as the source, because filing moves files instead of copying them. There, every studio gets a folder, with one folder per work inside. You also choose the language of folders such as Game files and Extras, which can be changed later in Settings.
 
 ## Finding a title
 

@@ -222,6 +222,8 @@ struct Seen {
     ext: String,
     /// The top folder is a bundle, see [`bundle`].
     split: bool,
+    /// Folders at the start of `relative` that Galroon made; what follows is grouped as if it were at the top.
+    own: usize,
 }
 struct Listed {
     dir: String,
@@ -262,10 +264,12 @@ struct Walk<'a> {
     root: PathBuf,
     recursive: bool,
     bundles: std::collections::HashMap<String, bool>,
+    /// In a library that Galroon files into: which top folders are studios. None for a source.
+    studios: Option<std::collections::HashMap<String, bool>>,
     batch: Batch,
 }
 fn run_inner(db: &Db, jid: &str) -> Result<(), String> {
-    let (spec, root, recursive) = {
+    let (spec, root, recursive, library) = {
         let c = db.lock().map_err(|e| e.to_string())?;
         let (s, st): (String, String) = c
             .query_row("SELECT spec,state FROM jobs WHERE id=?1", [jid], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -286,9 +290,19 @@ fn run_inner(db: &Db, jid: &str) -> Result<(), String> {
             params![jid, now()],
         )
         .map_err(|e| e.to_string())?;
-        (spec, canonical(Path::new(&root))?, recursive)
+        let library = crate::filing::applies(&c, &spec.root_id)?;
+        (spec, canonical(Path::new(&root))?, recursive, library)
     };
-    let mut walk = Walk { db, jid, spec, root, recursive, bundles: Default::default(), batch: Batch::new() };
+    let mut walk = Walk {
+        db,
+        jid,
+        spec,
+        root,
+        recursive,
+        bundles: Default::default(),
+        studios: library.then(Default::default),
+        batch: Batch::new(),
+    };
     let walked = walk.run();
     // What was seen before a failure is kept, as it would be for a folder that was finished.
     let written = walk.write();
@@ -431,10 +445,22 @@ impl Walk<'_> {
             .map(|t| t.as_nanos().to_string())
             .unwrap_or_default();
         let ext = path.extension().and_then(|s| s.to_str()).map(str::to_lowercase).unwrap_or_default();
-        let split = self.in_bundle(&relative)?;
+        let (own, split) = match self.studios {
+            Some(_) => (self.own_folders(&relative), false),
+            None => (0, self.in_bundle(&relative)?),
+        };
         let size = meta.len() as i64;
-        self.batch.files.push(Seen { full: full.to_owned(), relative, size, mtime, ext, split });
+        self.batch.files.push(Seen { full: full.to_owned(), relative, size, mtime, ext, split, own });
         Ok(true)
+    }
+    /// How many folders at the start of the path are those Galroon files into.
+    fn own_folders(&mut self, relative: &str) -> usize {
+        let (root, Some(studios)) = (&self.root, &mut self.studios) else { return 0 };
+        let parts: Vec<&str> =
+            Path::new(relative).components().filter_map(|p| p.as_os_str().to_str()).collect();
+        crate::filing::own_depth(&parts, |top| {
+            *studios.entry(top.to_owned()).or_insert_with(|| crate::filing::is_studio(&root.join(top)))
+        })
     }
     fn in_bundle(&mut self, relative: &str) -> Result<bool, String> {
         let mut parts = Path::new(relative).components();
@@ -559,6 +585,7 @@ impl Walk<'_> {
         let (relative, split) = (file.relative.as_str(), file.split);
         let parts: Vec<&str> =
             Path::new(relative).components().filter_map(|p| p.as_os_str().to_str()).collect();
+        let (above, parts) = parts.split_at(file.own);
         let top = parts[0];
         // Keep previously confirmed resource membership when scanning an organized tree.
         let existing: Option<String> = c
@@ -588,7 +615,7 @@ impl Walk<'_> {
             // Joined the way the platform does, as stored paths are.
             Path::new(top).join(parts[1]).to_string_lossy().into_owned()
         } else if parts.len() > 1 {
-            top.to_owned()
+            above.iter().chain([&top]).collect::<PathBuf>().to_string_lossy().into_owned()
         } else {
             relative.to_owned()
         };
@@ -669,7 +696,7 @@ struct Progress {
     resources: std::collections::BTreeSet<String>,
 }
 /// The range of stored paths inside a folder, for the index on (root_id,path).
-fn below(dir: &str) -> (String, String) {
+pub(crate) fn below(dir: &str) -> (String, String) {
     let separator = std::path::MAIN_SEPARATOR;
     let inside = dir.strip_suffix(separator).unwrap_or(dir);
     let after = char::from(separator as u8 + 1);
