@@ -32,12 +32,17 @@ pub async fn status(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> 
     } else {
         crate::artwork_library::Stats { images: 0, bytes: 0, profiles: 0 }
     };
-    let job = {
-        let c = a.db.read();
-        let mut s=c.prepare("SELECT id,state,processed,discovered,errors,message FROM jobs WHERE kind='artwork' ORDER BY rowid DESC LIMIT 1")?;
-        let rows=s.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"state":r.get::<_,String>(1)?,"processed":r.get::<_,i64>(2)?,"discovered":r.get::<_,i64>(3)?,"errors":r.get::<_,i64>(4)?,"message":r.get::<_,String>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        rows.into_iter().next()
-    };
+    // Resuming a download keeps its original row, even after a newer automatic batch.
+    let job = a.db.read().query_row(
+        "SELECT id,state,processed,discovered,errors,message FROM jobs WHERE kind='artwork'
+         ORDER BY state IN ('queued','running','pausing','cancelling','paused') DESC, updated DESC, rowid DESC LIMIT 1",
+        [],
+        |r| Ok(json!({
+            "id": r.get::<_,String>(0)?, "state": r.get::<_,String>(1)?,
+            "processed": r.get::<_,i64>(2)?, "discovered": r.get::<_,i64>(3)?,
+            "errors": r.get::<_,i64>(4)?, "message": r.get::<_,String>(5)?
+        })),
+    ).optional()?;
     let automatic = crate::collection_download::status(&a.db.read())?;
     Ok(Json(
         json!({"images":stats.images,"bytes":stats.bytes,"profiles":stats.profiles,"job":job,"automatic":automatic}),
@@ -538,6 +543,30 @@ mod tests {
         for url in [cover, portrait, person_image] {
             assert!(crate::artwork_library::contains(&a.state_dir, url).unwrap());
         }
+    }
+    #[tokio::test]
+    async fn status_follows_a_resumed_job_even_after_a_newer_batch() {
+        let t = tempfile::tempdir().unwrap();
+        let a = crate::initialize(t.path().join("data")).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", format!("Bearer {}", a.token).parse().unwrap());
+        a.db.lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO jobs(id,kind,state,spec,processed,discovered,created,updated) VALUES
+            ('manual','artwork','running','{}',17,39,1,2),
+            ('batch','artwork','completed','{}',1,1,2,2)",
+            )
+            .unwrap();
+        let Json(value) = status(State(a.clone()), headers.clone()).await.map_err(|e| e.0).unwrap();
+        assert_eq!(value["job"]["id"], "manual");
+        assert_eq!(value["job"]["processed"], 17);
+        a.db.lock()
+            .unwrap()
+            .execute("UPDATE jobs SET state='completed',processed=39,updated=3 WHERE id='manual'", [])
+            .unwrap();
+        let Json(value) = status(State(a), headers).await.map_err(|e| e.0).unwrap();
+        assert_eq!(value["job"]["processed"], 39);
     }
     #[tokio::test]
     async fn pause_and_restart_preserve_job_progress_and_owner_permissions() {

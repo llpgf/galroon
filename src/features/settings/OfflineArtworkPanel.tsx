@@ -1,29 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, bytes } from '../../core/api';
+import { api, bytes, type Job } from '../../core/api';
 import { coreText } from '../../core/coreText';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
+import { isActive } from '../activity/jobs';
 import { SettingsRow, messageOf } from './parts';
 
-type Job = {
-  id: string;
-  state: string;
-  processed: number;
-  discovered: number;
-  errors: number;
-  message: string;
-};
+type ArtworkJob = Pick<Job, 'id' | 'state' | 'processed' | 'discovered' | 'errors' | 'message'>;
 type Status = {
   images: number;
   bytes: number;
   profiles: number;
-  job: Job | null;
+  job: ArtworkJob | null;
   automatic?: { pending: number; errors: number; retry_at: number | null };
 };
 
 /** Every cover and portrait of the collection, kept by Core for good and included in backups. */
-export function OfflineArtworkPanel() {
+export function OfflineArtworkPanel({ jobs }: { jobs: Job[] }) {
   const { t } = useTranslation(),
     gate = useRef(false);
   const [status, setStatus] = useState<Status | null>(null),
@@ -69,8 +63,12 @@ export function OfflineArtworkPanel() {
       setBusy(false);
     }
   };
-  const job = status?.job,
-    active = job && ['queued', 'running', 'pausing', 'cancelling'].includes(job.state),
+  // The activity list keeps updating while Settings is closed. Use it until the library read arrives.
+  const job = status
+    ? status.job
+    : (jobs.find(j => j.kind === 'artwork' && (isActive(j) || j.state === 'paused')) ??
+      jobs.find(j => j.kind === 'artwork'));
+  const active = job && isActive(job),
     resting = job && ['paused', 'interrupted'].includes(job.state);
   return (
     <SettingsRow
@@ -83,11 +81,11 @@ export function OfflineArtworkPanel() {
               used: bytes(status.bytes),
               profiles: status.profiles,
             })
-          : t('offlineArtworkHint')
+          : t('loading')
       }
       below={
         <>
-          {job && (active || resting) && (
+          {job && (active || resting || job.state === 'completed') && (
             <div className="set-job" role="status">
               {t('offlineArtworkProgress', {
                 state: t(job.state),
@@ -95,7 +93,12 @@ export function OfflineArtworkPanel() {
                 total: job.discovered,
                 errors: job.errors,
               })}
-              <progress className="set-progress" value={job.processed} max={job.discovered || 1} />
+              <progress
+                aria-label={t('offlineArtworkTitle')}
+                className="set-progress"
+                value={job.processed}
+                max={job.discovered || 1}
+              />
               {active && <p className="hint">{t('offlineArtworkBackground')}</p>}
             </div>
           )}
@@ -134,7 +137,7 @@ export function OfflineArtworkPanel() {
         </Button>
       )}
       {!active && job?.state !== 'paused' && (
-        <Button disabled={busy} onClick={() => void act('/artwork/offline')}>
+        <Button disabled={busy || !status} onClick={() => void act('/artwork/offline')}>
           {t('offlineArtworkDownload')}
         </Button>
       )}
