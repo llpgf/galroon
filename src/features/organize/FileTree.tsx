@@ -44,17 +44,21 @@ export function FileTree({ roots, generation }: { roots: Root[]; generation: num
   const { works } = useOwnedWorks(data?.items.flatMap(item => item.works) ?? [], true, true);
   const list = useRef<HTMLUListElement>(null);
   const focus = useRef<string | undefined>(undefined);
+  // Keep the focused row mounted while refreshing the same directory.
+  useEffect(() => setData(undefined), [query]);
   useEffect(() => {
     if (!root) return;
     let active = true;
-    setData(undefined);
     fail('');
     api<Listing>('/tree?' + query).then(
       next => {
         if (active) setData(next);
       },
       e => {
-        if (active) fail(e.message);
+        if (active) {
+          setData(undefined);
+          fail(e.message);
+        }
       },
     );
     return () => {
