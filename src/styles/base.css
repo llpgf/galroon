@@ -509,3 +509,40 @@ dialog::backdrop {
     --content-pad: 18px;
   }
 }
+
+/* For a finger. Words that are buttons stay one line high to the eye, and take a press a little above and below. */
+@media (hover: none), (max-width: 760px) {
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 20px;
+    min-width: 20px;
+    height: 20px;
+  }
+  :is(
+      h3,
+      .cast-voice,
+      .chip,
+      .fav-name > small,
+      .list-row-title,
+      .profile-links,
+      .profile-voices > span,
+      .site-links,
+      .stats-gem,
+      .stats-note,
+      .sync-state,
+      .trait,
+      .work-card-by > span,
+      .work-facts,
+      .work-tags > li,
+      .work-tile-parts > li
+    )
+    > :is(button, a) {
+    position: relative;
+
+    &::after {
+      position: absolute;
+      inset: -6px 0;
+      content: "";
+    }
+  }
+}

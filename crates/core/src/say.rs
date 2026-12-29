@@ -261,6 +261,9 @@ messages! {
         "tasks_running" {
             TASKS_RUNNING = "Pause running tasks and wait for file operations to finish first",
         }
+        "update_tasks_running" {
+            UPDATE_TASKS_RUNNING = "Active background tasks are running. Wait for them to finish or confirm pausing before updating.",
+        }
         "artwork_busy" {
             ARTWORK_QUEUE_FULL = "Artwork queue is full; retry",
             ARTWORK_QUEUE_BUSY = "Artwork download queue is busy; retry",

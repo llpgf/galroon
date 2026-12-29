@@ -132,6 +132,8 @@ test.beforeEach(async ({ browser }) => {
 });
 test.afterEach(async () => {
   expect(errors).toEqual([]);
+  // An answer still on its way through a route would fail once its page is gone.
+  await page.unrouteAll({ behavior: 'wait' });
   await page.context().close();
 });
 

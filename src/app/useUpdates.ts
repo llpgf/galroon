@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import i18n from 'i18next';
 import { isDesktop } from '../core/api';
+import { errorCode } from '../core/coreText';
 import { APP_VERSION } from '../core/version';
 import {
   applyCoreUpdate,
@@ -176,7 +177,7 @@ export function useUpdates(core: string | null, coreVersion?: string) {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setError(message);
-      if (message.includes('Active background tasks')) setNeedsForceConfirm(true);
+      if (errorCode(e) === 'update_tasks_running') setNeedsForceConfirm(true);
       setProgress(IDLE);
     } finally {
       applyingRef.current = false;

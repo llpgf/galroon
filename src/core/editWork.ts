@@ -1,4 +1,5 @@
-import { ApiRequestError, api, type Work } from './api';
+import { api, type Work } from './api';
+import { errorCode } from './coreText';
 
 type Fields = Partial<Pick<Work, 'status' | 'favorite' | 'notes' | 'personal_rating'>>;
 /** What the person had in front of them: the revision, and the fields they are about to change. */
@@ -23,7 +24,7 @@ export function editWork(seen: SeenWork, patch: Fields): Promise<void> {
     try {
       await send(seen.revision);
     } catch (error) {
-      if (!(error instanceof ApiRequestError) || error.code !== 'revision_conflict') throw error;
+      if (errorCode(error) !== 'revision_conflict') throw error;
       const now = await api<Work>(path);
       const fields = Object.keys(patch) as (keyof Fields)[];
       if (fields.every(field => same(now[field], patch[field]))) return;

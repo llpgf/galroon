@@ -911,6 +911,9 @@
     "A selected file moved or became unavailable. Review the current source before undoing.",
     "Original plan integrity check failed"
   ],
+  "update_tasks_running": [
+    "Active background tasks are running. Wait for them to finish or confirm pausing before updating."
+  ],
   "vndb_already_linked": [
     "This card is already paired with VNDB"
   ],

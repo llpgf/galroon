@@ -177,6 +177,9 @@ test('protects unsaved details, saves an own title, and goes back to the source'
   await edit();
   const title = sheet().getByRole('textbox', { name: 'Display title' });
   await title.fill('Moonlit Campanella');
+  // Something else about it changes meanwhile, as when Core fills in a field. That does not get in the way.
+  const { revision } = await stage.core.api<Work>(`/works/${id}`);
+  await stage.core.api(`/works/${id}`, { revision, notes: 'Changed meanwhile' });
   await page.keyboard.press('Escape');
   await expect(sheet()).toContainText('Discard unsaved changes?');
   await button('Keep editing', sheet()).click();

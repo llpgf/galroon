@@ -34,6 +34,9 @@ function recognise(message: string): Pick<CoreMessage, 'code' | 'params'> {
 
 /** The code that came with a sentence, or the one an older Core's sentence stands for. */
 export const coreCode = (message: string, sent?: string) => sent ?? recognise(message).code;
+/** What an error from Core is about. Its text can be in any language by now, so nothing should look at that. */
+export const errorCode = (error: unknown) =>
+  error instanceof Error ? coreCode(error.message, (error as { code?: string }).code) : undefined;
 /** Core's sentence in the interface language, or as Core wrote it when nobody has translated it. */
 export function coreMessage(t: TFunction, sent: CoreMessage): string {
   const known = sent.code && Object.hasOwn(catalogue, sent.code) ? sent : recognise(sent.message);
