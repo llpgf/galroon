@@ -207,11 +207,14 @@ fn names_that_are_taken_get_something_to_tell_them_apart() {
     }
     // Files of one name from different folders, as separate resources.
     shelf.db.lock().unwrap().execute_batch("DELETE FROM resource_files; DELETE FROM resources").unwrap();
+    // As the catalog of this system writes it.
+    let native = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
     let make = |id: &str, path: &str| {
+        let path = &native(path);
         let c = shelf.db.lock().unwrap();
         c.execute(
             "INSERT INTO resources(id,root_id,relative_path,title,kind) VALUES(?1,'in',?2,?2,'x')",
-            [id, path],
+            [id, path.as_str()],
         )
         .unwrap();
         let (from, to) = scan::below(path);
@@ -223,7 +226,7 @@ fn names_that_are_taken_get_something_to_tell_them_apart() {
     };
     for (id, path) in [("1", "a/Game.zip"), ("2", "b/Game.zip"), ("3", "x/Set"), ("4", "y/Set")] {
         make(id, path);
-        shelf.file(path, "v1", "main");
+        shelf.file(&native(path), "v1", "main");
     }
     make("5", "s.7z.001");
     shelf
