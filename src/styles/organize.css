@@ -674,6 +674,26 @@ kbd > svg {
   padding: 0;
   list-style: none;
 }
+.file-loose {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.file-loose > summary {
+  padding: 14px 0;
+}
+.file-loose > .file-all {
+  display: flex;
+  min-height: 40px;
+}
+.file-loose ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.file-loose .file-row {
+  grid-template-columns: 16px minmax(0, 1fr) 92px;
+  padding-left: 0;
+}
 .file-group {
   padding: 14px 0 10px;
   content-visibility: auto;

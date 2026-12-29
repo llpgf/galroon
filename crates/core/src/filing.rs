@@ -450,6 +450,13 @@ impl Planner {
         let folder = folder.join(kind);
         Ok(self.fit(folder, parts, own))
     }
+    /// Where files of no work go. One that has a folder in another language keeps being used.
+    pub fn unmatched(&mut self, parts: &Parts, own: Option<&Path>) -> Place {
+        let known = self.names(Path::new("")).values().find(|name| is_unmatched(name)).cloned();
+        let folder = known.unwrap_or_else(|| self.layout.language.words().unmatched.to_owned());
+        self.claim(Path::new(""), &folder);
+        self.fit(folder.into(), parts, own)
+    }
     /// Keeps the parts' own names. A number is added only when something else has the name already.
     fn fit(&mut self, folder: PathBuf, parts: &Parts, own: Option<&Path>) -> Place {
         let numbered = |n: u32| match parts {
@@ -520,7 +527,8 @@ pub fn filed(c: &Connection, work: &str) -> R<Option<(String, String)>> {
 /// The studio and work folder a path in the library lies in, unless it is somewhere else, such as under old names.
 pub fn folders(relative: &str) -> Option<(String, String)> {
     let parts: Vec<&str> = Path::new(relative).components().filter_map(|p| p.as_os_str().to_str()).collect();
-    (parts.len() > 2 && looks_like_work(parts[1])).then(|| (parts[0].to_owned(), parts[1].to_owned()))
+    (parts.len() > 2 && looks_like_work(parts[1]) && !is_unmatched(parts[0]))
+        .then(|| (parts[0].to_owned(), parts[1].to_owned()))
 }
 /// Whether files of another work lie in this work folder.
 fn holds_another(c: &Connection, folder: &Path, work: &str) -> R<bool> {
@@ -539,8 +547,8 @@ pub fn settle(c: &Connection, pid: &str) -> R<()> {
         [pid],
         |r| Ok((r.get(0)?, r.get(1)?)),
     ))?;
-    let (Some((studio, name)), Some(work)) = (folders(&relative), work) else { return Ok(()) };
     let Some(mut layout) = current(c, Language::default())? else { return Ok(()) };
+    let (Some((studio, name)), Some(work)) = (folders(&relative), work) else { return store(c, &layout) };
     if holds_another(c, &Path::new(&studio).join(&name), &work)? {
         return Err(say::PLAN_CHANGED.into());
     }

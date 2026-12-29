@@ -1283,7 +1283,8 @@ async fn organize_plan(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
     auth(&a, &h)?;
     let rid = text(&v, "resource_id")?;
     let dest = text(&v, "destination")?;
-    let read_all = v["read_all"].as_bool().unwrap_or(false);
+    let on = |key: &str| v[key].as_bool().unwrap_or(false);
+    let how = plans::How { read_all: on("read_all"), unmatched: on("unmatched") };
     let language = v["language"].as_str().map(filing::Language::parse).transpose()?;
     let result = tokio::task::spawn_blocking(move || {
         let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
@@ -1291,7 +1292,7 @@ async fn organize_plan(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
             let c = a.db.lock().map_err(|e| e.to_string())?;
             filing::begin(&c, language)?;
         }
-        plans::organize_checked(&a.db, &rid, &dest, read_all)
+        plans::organize_checked(&a.db, &rid, &dest, how)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;

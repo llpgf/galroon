@@ -18,9 +18,11 @@ export type BatchItem = {
   /** Characters of the longest path inside the library. Older Cores leave it out. */
   length?: number;
 };
+/** Files of no work. They are filed only when a person picks them, into a folder for such files. */
+export type UnmatchedItem = Omit<BatchItem, 'work_id' | 'work_title' | 'role'> & { work_id?: undefined };
 /** Windows and some programs cannot open longer paths; the drive or share a folder is opened through takes some. */
 const LONG_PATH = 240;
-export const isLong = (item: BatchItem, library: string) =>
+export const isLong = (item: Pick<BatchItem, 'length'>, library: string) =>
   !!item.length && library.length + 1 + item.length > LONG_PATH;
 export type BatchCandidates = {
   managed_root: string | null;
@@ -28,6 +30,8 @@ export type BatchCandidates = {
   layout?: { version: number; language: Language; chosen: boolean } | null;
   items: BatchItem[];
   more: boolean;
+  /** Older Cores leave it out. */
+  unmatched?: UnmatchedItem[];
   /** Moves that were cut short after some of their files. Older Cores leave it out. */
   unfinished?: Unfinished[];
 };
@@ -139,7 +143,7 @@ async function oneByOne<T extends Named>(
 }
 /** Organize each resource with its own plan: preview, approve the exact digest, execute. */
 export const runBatch = (
-  items: BatchItem[],
+  items: (BatchItem | UnmatchedItem)[],
   destination: string,
   onProgress: (index: number, item: Named) => void,
   shouldStop: () => boolean = () => false,
@@ -158,6 +162,7 @@ export const runBatch = (
         destination,
         ...(readAll && { read_all: true }),
         ...(language && { language }),
+        ...(!item.work_id && { unmatched: true }),
       });
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
       return { plan_id: plan.id, ...(await execute(call, plan.id)) };

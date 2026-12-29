@@ -2083,6 +2083,11 @@ export const ja: Words = {
   fileMatchFirst_other: '先に {{count}} 項目を照合',
   fileTotals: '{{count}} 項目 · {{works}} 作品 · {{size}}',
   fileSelectAll: 'すべて選択',
+  fileLoose_other: '作品と照合されていない {{count}} 件',
+  fileLooseHint:
+    '選ばなければ元の場所に残ります。選ぶと「{{folder}}」に入り、照合されたら作品のフォルダーへ移せます。',
+  fileLooseAll: 'すべて選ぶ',
+  fileLooseTotals_other: '未照合 {{count}} 件、{{size}}',
   fileNoneChosen: '何も選択されていません',
   fileDestinationPlaceholder: 'まとめ先のフォルダー',
   fileKindsTip_other: '{{count}} 項目は、もっと具体的な種類にできそうです。',

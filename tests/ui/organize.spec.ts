@@ -1,5 +1,5 @@
 // The monthly batch: match what arrived, file it, take it back, and set duplicates aside. Real files on disk.
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { ORIGIN, connect, setStage, type Stage, ROOT } from './stage.ts';
@@ -172,6 +172,39 @@ test('files parts under their work, shows where, and puts them back', async () =
   await expect(page.locator('.file-report')).toContainText('移回原處', MOVED);
   await expect(row).toHaveCount(1);
   expect(existsSync(join(HOME, 'NAS/Galgame/夏空のアステリズム 全CGセーブデータ.zip'))).toBe(true);
+});
+
+test('files what has no work only when it is picked, and puts it back', async () => {
+  await go('#/organize');
+  await tab('待歸檔').click();
+  const loose = page.locator('.file-loose');
+  await expect(loose.locator('summary')).toContainText('沒有配對作品');
+  await page.getByRole('checkbox', { name: '全部選取' }).click();
+  const start = page.locator('.file-dock .btn-primary');
+  await expect(start).toBeDisabled();
+  await loose.locator('summary').click();
+  await expect(loose.locator('.hint')).toContainText('_未辨識');
+  const row = loose.locator('.file-row').first();
+  const name = (await row.locator('strong').textContent())!;
+  await row.getByRole('checkbox').check();
+  await expect(page.locator('.file-dock .file-all')).toContainText('未配對 1 項');
+  await shot('organize-loose-dark');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await row.scrollIntoViewIfNeeded();
+  await shot('organize-loose-phone');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await start.click();
+  await expect(page.locator('.file-report')).toContainText('已歸檔 1 項', MOVED);
+  await expect(loose.locator('.file-row', { hasText: name })).toHaveCount(0);
+  expect(readdirSync(join(FILED, '_未辨識'))).toHaveLength(1);
+  // It still waits for a match.
+  await tab('待配對').click();
+  await expect(page.locator('.inbox-list button', { hasText: name }).first()).toBeVisible();
+  await tab('待歸檔').click();
+  await page.getByRole('button', { name: /復原上一批/ }).click();
+  await expect(page.locator('.file-report')).toContainText('移回原處', MOVED);
+  expect(existsSync(join(FILED, '_未辨識'))).toBe(false);
 });
 
 test('changes what a part is from the list, and its folder follows', async () => {

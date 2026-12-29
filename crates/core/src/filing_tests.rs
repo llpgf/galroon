@@ -430,3 +430,45 @@ fn the_first_language_stays_until_it_is_changed_on_purpose() {
     begin(&c, Language::English).unwrap();
     assert_eq!(stored(&c).unwrap().unwrap().language, Language::Japanese);
 }
+#[test]
+fn files_of_no_work_have_a_place_until_they_are_matched() {
+    let shelf = Shelf::new(&["[2023-10-27] Odd/cover.jpg", "[2023-10-27] Odd/a.bin", "Known.rar"]);
+    shelf.language(Language::TraditionalChinese);
+    let rid = shelf.one("SELECT id FROM resources WHERE title LIKE '%Odd%'");
+    let list = |key: &str| {
+        let found =
+            crate::organize_batch::candidates(&shelf.db.lock().unwrap(), 10, Language::English).unwrap();
+        let items: Vec<String> =
+            found[key].as_array().unwrap().iter().map(|i| i["target"].as_str().unwrap().into()).collect();
+        items
+    };
+    assert_eq!(list("unmatched"), ["_未辨識/Known.rar", "_未辨識/[2023-10-27] Odd"]);
+    assert_eq!(list("items"), Vec::<String>::new());
+    // Only on purpose, not by forgetting to match.
+    let library = shelf.library.to_str().unwrap();
+    assert_eq!(plans::organize(&shelf.db, &rid, library).unwrap_err(), say::MATCH_FIRST.text);
+    let how = plans::How { unmatched: true, ..Default::default() };
+    let first = plans::organize_checked(&shelf.db, &rid, library, how).unwrap();
+    shelf.carry_out(&first);
+    let there = ["_未辨識/[2023-10-27] Odd/a.bin", "_未辨識/[2023-10-27] Odd/cover.jpg"];
+    assert_eq!(shelf.tree(), there);
+    // A folder that looks like that of a work is still one resource, and its cover is a file like others.
+    shelf.scan(&shelf.library_id());
+    assert_eq!(shelf.count("SELECT count(*) FROM resources"), 2);
+    assert_eq!(shelf.count("SELECT count(*) FROM files WHERE root_id!='in' AND availability='present'"), 2);
+    assert_eq!(list("unmatched"), ["_未辨識/Known.rar"]);
+    // Once it has a work it is offered again, and moves there.
+    shelf.work("v1", "Odd", "2023-10-27", "Studio");
+    let path = shelf.one("SELECT relative_path FROM resources WHERE root_id!='in'");
+    shelf.matched(&path, "v1", "main");
+    assert_eq!(list("items"), ["Studio/[2023-10-27] Odd/遊戲本體/[2023-10-27] Odd"]);
+    let second = shelf.plan(&rid);
+    shelf.carry_out(&second);
+    assert!(!shelf.library.join("_未辨識").exists());
+    for plan in [second, first] {
+        let undo = crate::undo::prepare(&shelf.db, plan["id"].as_str().unwrap()).unwrap();
+        shelf.carry_out(&undo);
+    }
+    assert_eq!(shelf.tree(), Vec::<String>::new());
+    assert!(shelf.t.path().join("Incoming/[2023-10-27] Odd/a.bin").exists());
+}

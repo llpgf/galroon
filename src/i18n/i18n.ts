@@ -2218,6 +2218,13 @@ const en = {
   fileMatchFirst_other: 'Match {{count}} items first',
   fileTotals: '{{count}} items for {{works}} works · {{size}}',
   fileSelectAll: 'Select everything',
+  fileLoose_one: '{{count}} item without a work',
+  fileLoose_other: '{{count}} items without a work',
+  fileLooseHint:
+    'They stay where they are unless you pick them. Then they go to {{folder}}, and on to their work once matched.',
+  fileLooseAll: 'Pick all of them',
+  fileLooseTotals_one: '{{count}} without a work, {{size}}',
+  fileLooseTotals_other: '{{count}} without a work, {{size}}',
   fileNoneChosen: 'Nothing selected',
   fileDestinationPlaceholder: 'Folder to file everything into',
   fileKindsTip_one: '{{count}} item looks like a more specific type.',

@@ -44,10 +44,11 @@ import {
   UNDO_ALONE,
   type BatchCandidates,
   type BatchItem,
+  type UnmatchedItem,
 } from './organizeBatch';
 import { applyKinds, loadKinds, ROLES, type KindSuggestion } from './resourceKinds';
 
-const sum = (items: BatchItem[]) => items.reduce((n, item) => n + item.bytes, 0);
+const sum = (items: { bytes: number }[]) => items.reduce((n, item) => n + item.bytes, 0);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -85,6 +86,8 @@ export function FileStage({
   const { run, moved, result, undone, error: runError, lastPlans } = useBatchRun();
   // What was left out is remembered rather than what was chosen, so anything new is included.
   const [skipped, setSkipped] = useState<string[]>([]),
+    // Files without a work are the other way round: they stay unless someone picks them.
+    [picks, setPicks] = useState<string[]>([]),
     [saving, setSaving] = useState<string[]>([]),
     [picked, setDestination] = useState<string>(),
     [readAll, setReadAll] = useState(false),
@@ -95,13 +98,16 @@ export function FileStage({
   const groups = useMemo(() => byWork(items), [items]);
   const works = useKnownWorks(groups.map(g => g.work_id));
   const kinds = useKinds(items);
-  const chosen = items.filter(item => !skipped.includes(item.resource_id));
+  const loose = found?.unmatched || [];
+  const matched = items.filter(item => !skipped.includes(item.resource_id));
+  const chosen = [...matched, ...loose.filter(item => picks.includes(item.resource_id))];
   const { roots } = useCatalog();
   const destination = picked ?? sampleDestination(roots, useTrial()?.sample);
   const target = (found?.managed_root || destination).trim();
   const busy = !!run;
   const layout = found?.layout;
-  const file = (list: BatchItem[]) => void fileBatch(list, target, after, readAll, layout?.language);
+  const file = (list: (BatchItem | UnmatchedItem)[]) =>
+    void fileBatch(list, target, after, readAll, layout?.language);
   const nameFolders = async (language: string) => {
     setNaming(true);
     setError('');
@@ -153,7 +159,7 @@ export function FileStage({
     }
   };
   const retry = result?.failed
-    .map(f => items.find(item => item.resource_id === f.resource_id))
+    .map(f => [...items, ...loose].find(item => item.resource_id === f.resource_id))
     .filter(item => !!item);
 
   const stayed = result?.failed.filter(f => !f.part) || [],
@@ -273,7 +279,7 @@ export function FileStage({
     </Notice>
   );
   if (!found) return <>{failures || <Skeleton className="skeleton-row" count={8} />}</>;
-  if (!items.length && !run)
+  if (!items.length && !loose.length && !run)
     return (
       <>
         {report}
@@ -477,7 +483,33 @@ export function FileStage({
           );
         })}
       </ul>
+      {!items.length && !run && (
+        <EmptyState
+          icon={<Check size={26} />}
+          title={t('batchOrganizeNone')}
+          action={
+            <Button variant="primary" onClick={onUnmatched}>
+              {t('fileMatchFirst', { count: Math.max(unmatched, loose.length) })}
+            </Button>
+          }
+        >
+          {t('batchOrganizeNoneHint')}
+        </EmptyState>
+      )}
       {found.more && <p className="hint">{t('batchOrganizeMore')}</p>}
+      {loose.length > 0 && (
+        <Loose
+          items={loose}
+          picks={picks}
+          busy={busy}
+          target={target}
+          moving={run?.id}
+          moved={moved}
+          onPick={(ids, on) =>
+            setPicks(list => (on ? [...new Set([...list, ...ids])] : list.filter(id => !ids.includes(id))))
+          }
+        />
+      )}
       <div className="file-dock" role="region" aria-label={t('stageFile')}>
         {report}
         <TrialFiles />
@@ -508,18 +540,27 @@ export function FileStage({
             <label className="file-all">
               <Check3
                 label={t('fileSelectAll')}
-                checked={chosen.length === items.length}
-                some={chosen.length > 0}
+                checked={!!items.length && matched.length === items.length}
+                some={matched.length > 0}
+                disabled={!items.length}
                 onChange={on => setSkipped(on ? [] : items.map(item => item.resource_id))}
               />
               <span>
-                {chosen.length
-                  ? t('fileTotals', {
-                      count: chosen.length,
-                      works: new Set(chosen.map(item => item.work_id)).size,
-                      size: bytes(sum(chosen)),
-                    })
-                  : t('fileNoneChosen')}
+                {[
+                  matched.length > 0 &&
+                    t('fileTotals', {
+                      count: matched.length,
+                      works: new Set(matched.map(item => item.work_id)).size,
+                      size: bytes(sum(matched)),
+                    }),
+                  chosen.length > matched.length &&
+                    t('fileLooseTotals', {
+                      count: chosen.length - matched.length,
+                      size: bytes(sum(chosen.slice(matched.length))),
+                    }),
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || t('fileNoneChosen')}
               </span>
             </label>
             {found.managed_root ? (
@@ -568,6 +609,78 @@ export function FileStage({
         )}
       </div>
     </div>
+  );
+}
+
+/** Files nobody has matched. They can be filed as they are, and move on to their work once they have one. */
+function Loose({
+  items,
+  picks,
+  busy,
+  target,
+  moving,
+  moved,
+  onPick,
+}: {
+  items: UnmatchedItem[];
+  picks: string[];
+  busy: boolean;
+  target: string;
+  moving?: string;
+  moved: string[];
+  onPick: (ids: string[], on: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const ids = items.map(item => item.resource_id);
+  const on = ids.filter(id => picks.includes(id)).length;
+  return (
+    <details className="file-loose">
+      <summary>{t('fileLoose', { count: items.length })}</summary>
+      <p className="hint">{t('fileLooseHint', { folder: items[0].target.split('/')[0] })}</p>
+      <label className="file-all">
+        <Check3
+          label={t('fileLooseAll')}
+          checked={on === ids.length}
+          some={on > 0}
+          disabled={busy}
+          onChange={checked => onPick(ids, checked)}
+        />
+        <span>{t('fileLooseAll')}</span>
+      </label>
+      <ul>
+        {items.map(item => {
+          const state = moved.includes(item.resource_id)
+            ? 'moved'
+            : moving === item.resource_id
+              ? 'moving'
+              : undefined;
+          return (
+            <li key={item.resource_id} className="file-row" data-state={state}>
+              {state === 'moved' ? (
+                <Check size={16} aria-label={t('batchRowMoved')} />
+              ) : state === 'moving' ? (
+                <LoaderCircle className="spin" size={16} aria-label={t('batchRowMoving')} />
+              ) : (
+                <input
+                  type="checkbox"
+                  aria-label={item.title}
+                  disabled={busy}
+                  checked={picks.includes(item.resource_id)}
+                  onChange={e => onPick([item.resource_id], e.target.checked)}
+                />
+              )}
+              <span className="file-name">
+                <strong title={item.path} lang={titleLang(item.title)}>
+                  {item.title}
+                </strong>
+                {isLong(item, target) && <small className="file-long">{t('fileLongPath')}</small>}
+              </span>
+              <span className="file-size">{bytes(item.bytes)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 

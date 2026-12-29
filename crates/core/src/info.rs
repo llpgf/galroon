@@ -37,7 +37,9 @@ const COVERS: [&str; 3] = ["cover.jpg", "cover.png", "cover.webp"];
 pub fn own_file(parts: &[&str]) -> bool {
     match parts {
         [name] => *name == INDEX,
-        [_, work, name] => own_name(name) && filing::looks_like_work(work),
+        [studio, work, name] => {
+            own_name(name) && filing::looks_like_work(work) && !filing::is_unmatched(studio)
+        }
         _ => false,
     }
 }
@@ -588,7 +590,7 @@ impl Kept {
     fn look(library: &Path) -> Self {
         let mut kept = Self { library: library.to_path_buf(), ..Default::default() };
         kept.see(INDEX.into());
-        for studio in names(library) {
+        for studio in names(library).into_iter().filter(|s| !filing::is_unmatched(s)) {
             for work in names(&library.join(&studio)).into_iter().filter(|w| filing::looks_like_work(w)) {
                 let folder = format!("{studio}/{work}");
                 for name in names(&join(library, &folder)) {
