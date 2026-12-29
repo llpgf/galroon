@@ -1,7 +1,8 @@
 // The monthly batch: match what arrived, file it, take it back, and set duplicates aside. Real files on disk.
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { unlinkSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { works } from './demo/catalog.ts';
 import { ORIGIN, connect, setStage, type Stage, ROOT } from './stage.ts';
 
 const OUT = process.env.GALROON_UI_OUT || 'test-output/ui';
@@ -307,4 +308,52 @@ test("shows an assistant's proposal first and applies it only when accepted", as
   await proposal.getByRole('button', { name: '採用' }).click();
   await expect(page.locator('.inbox-list button', { hasText: '冬物語セット' })).toHaveCount(0);
   await expect.poll(async () => (await part('冬物語セット')).work_id).toBeTruthy();
+});
+
+test('browses the actual source by keyboard and sees a new file before a scan', async () => {
+  const work = works.find(w => w.files[0][1] === 'dir')!;
+  const folder = work.files[0][0];
+  const added = join(HOME, 'NAS/Galgame', folder, 'new file.txt');
+  await go('#/organize');
+  await tab('檔案樹').click();
+  const tree = page.locator('.file-tree');
+  await tree.getByRole('button', { name: 'NAS Galgame', exact: true }).click();
+  const enter = tree.locator('li').getByRole('button', { name: folder, exact: true });
+  await expect(enter).toBeVisible();
+  await expect(
+    tree
+      .locator('li')
+      .filter({ has: page.getByRole('button', { name: folder, exact: true }) })
+      .getByRole('button'),
+  ).toHaveCount(2);
+  await shot('tree-root');
+  await enter.press('ArrowRight');
+  const disc = tree.locator('li', { hasText: 'disc1.iso' });
+  await expect(disc).toBeVisible();
+  await expect(disc.getByRole('button')).toBeVisible();
+  await shot('tree-folder');
+  await page.keyboard.press('ArrowLeft');
+  await expect(enter).toBeVisible();
+  await enter.click();
+  await expect(disc).toBeVisible();
+  writeFileSync(added, 'hello');
+  try {
+    await tree.getByRole('button', { name: '重新整理' }).click();
+    const extra = tree.locator('li', { hasText: 'new file.txt' });
+    await expect(extra).toContainText('多出來的檔案');
+    await expect(extra).toContainText('5 B');
+    await tree.getByRole('checkbox').check();
+    await expect(tree.locator('li')).toHaveCount(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(extra).toBeVisible();
+    await shot('tree-phone');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(
+      0,
+    );
+  } finally {
+    unlinkSync(added);
+  }
+  await tree.getByRole('checkbox').uncheck();
+  await disc.getByRole('button').click();
+  await expect(page).toHaveURL(/\/work\//);
 });

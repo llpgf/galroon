@@ -46,6 +46,7 @@ pub mod entity_overrides;
 pub mod entity_tags;
 pub mod exploration;
 pub mod file_audit;
+mod file_tree;
 pub mod filing;
 pub mod finder;
 pub mod grouping;
@@ -585,6 +586,8 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/setup/restore", post(setup_restore))
         .route("/api/plans", get(list_plans))
         .route("/api/plans/organize", post(organize_plan))
+        .route("/api/tree", get(file_tree::read))
+        .route("/api/tree/summary", get(file_tree::summary))
         .route("/api/plans/organize/batch", get(organize_batch::read))
         .route("/api/filing", get(filing::read).post(filing::save))
         .route("/api/plans/{id}", get(get_plan))

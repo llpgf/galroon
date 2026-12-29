@@ -394,7 +394,7 @@ impl Planner {
         Ok(found)
     }
     /// The folders a work gets from its details alone, whether it has some already or not.
-    fn wanted(&mut self, c: &Connection, work: &str) -> R<(String, String, Option<String>)> {
+    fn wanted(&self, c: &Connection, work: &str) -> R<(String, String, Option<String>)> {
         let words = self.layout.language.words();
         let studio = match maker(c, &self.pages, work)? {
             Some(m) => match self.layout.studios.get(&m.key) {
@@ -408,6 +408,28 @@ impl Planner {
             .prepare_cached("SELECT released,CASE WHEN trim(original_title)='' THEN title ELSE original_title END,vndb_id FROM works WHERE id=?1")
             .and_then(|mut s| s.query_row([work], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))))?;
         Ok((studio, work_name(released.trim(), &title, words), vndb))
+    }
+    /// Compare with the current names without reserving a new folder or moving anything.
+    pub fn matches_location(
+        &self,
+        c: &Connection,
+        work: &str,
+        role: Option<&str>,
+        relative: &Path,
+    ) -> R<bool> {
+        let (studio, name, vndb) = self.wanted(c, work)?;
+        let mut parts = relative.iter().map(|p| p.to_string_lossy());
+        let (Some(brand), Some(title), Some(kind)) = (parts.next(), parts.next(), parts.next()) else {
+            return Ok(false);
+        };
+        let suffix = title.rsplit_once(" (").and_then(|(_, n)| n.strip_suffix(')')?.parse::<u32>().ok());
+        let same = fold(&title) == fold(&name)
+            || vndb.is_some_and(|id| fold(&title) == fold(&with_suffix(&name, &format!(" [{id}]"))))
+            || suffix
+                .is_some_and(|n| n >= 2 && fold(&title) == fold(&with_suffix(&name, &format!(" ({n})"))));
+        Ok(same
+            && fold(&brand) == fold(&studio)
+            && fold(&kind) == fold(self.layout.language.words().of_type(role)))
     }
     fn fresh(&mut self, c: &Connection, work: &str) -> R<(String, String)> {
         let (studio, name, vndb) = self.wanted(c, work)?;

@@ -7,6 +7,7 @@ import { usePreferences } from '../../app/preferences';
 import type { Resource } from '../../core/api';
 import { PageBar } from '../../ui/PageBar';
 import { useBatchRun } from './batchRun';
+import { FileTree } from './FileTree';
 import { FileStage } from './FileStage';
 import { MatchStage } from './MatchStage';
 import { OrganizePanel } from './OrganizePanel';
@@ -28,7 +29,8 @@ export function OrganizePage() {
   const wanted: OrganizeStage = !canWrite
     ? 'all'
     : organizeStatus || (summary.unassigned ? 'unmatched' : 'to_file');
-  const stage = wanted === 'to_file' && !canFile ? 'all' : wanted;
+  const tree = canFile && context?.capabilities.file_tree;
+  const stage = (wanted === 'to_file' && !canFile) || (wanted === 'tree' && !tree) ? 'all' : wanted;
   useEffect(() => {
     if (canWrite && !organizeStatus) setOrganizeStatus(stage);
   }, []);
@@ -74,6 +76,7 @@ export function OrganizePage() {
                 ]
               : []),
             { value: 'all', label: t('stageAll'), count: summary.resources },
+            ...(tree ? [{ value: 'tree' as const, label: t('stageTree') }] : []),
           ]}
         />
       )}
@@ -109,6 +112,8 @@ export function OrganizePage() {
             onPreview={onPreview}
             {...dialogs}
           />
+        ) : stage === 'tree' ? (
+          <FileTree roots={roots} generation={generation} />
         ) : (
           <OrganizePanel
             canWrite={canWrite}
