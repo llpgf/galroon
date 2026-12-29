@@ -52,3 +52,11 @@ Names are labels on small chips and in charts of a visual novel library: short, 
 ## The table
 
 `crates/core/src/translation/terms.tsv` holds one line per name: VNDB's id, VNDB's name, `zh-TW`, `zh-CN`, `ja`, separated by tabs. Core builds it in. `python3 tools/term-names/fetch.py` lists what VNDB has added or renamed since.
+
+## Original names from stores and older imports
+
+`store-tags.tsv` uses three tab-separated fields. They are the original key (`n:` followed by the Japanese name), Traditional Chinese and Simplified Chinese. The Japanese interface shows the original. Match the exact genre strings Core imports, including punctuation.
+
+- Run `python3 tools/term-names/dlsite.py` to compare the Japanese genre lists for maniax, home, pro and soft. Keep older labels such as 陵辱 for previously imported works.
+- Steam supplies Japanese genre descriptions through `appdetails?l=japanese`. The table includes game genres observed there. スポーツ shares the DLsite entry and RPG already has a VNDB entry.
+- When VNDB renames a tag, retain the old spelling in `FORMER_TAGS` in `terms.rs` under the same ID. A collection can contain both spellings.

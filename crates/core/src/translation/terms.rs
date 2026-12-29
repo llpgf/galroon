@@ -1,19 +1,22 @@
-//! What VNDB's tags and character traits are called in the languages of the interface.
+//! What source tags and character traits are called in the languages of the interface.
 //!
-//! `terms.tsv` comes with Galroon: id, VNDB's name, and one name per language (tools/term-names). VNDB's own name
+//! `terms.tsv` comes with Galroon: id, VNDB's name, and one name per language (tools/term-names). The source name
 //! stays what everything is stored, filtered and synced by; these are only shown. A name of one's own goes before the
 //! one that comes with Galroon, and one asked from the translation service only fills a gap.
 use super::*;
 use std::sync::OnceLock;
 
 const TABLE: &str = include_str!("terms.tsv");
+const STORE_TAGS: &str = include_str!("store-tags.tsv");
+// Older collections still filter by the name they imported.
+const FORMER_TAGS: &[(&str, &str)] = &[("g1403", "Varying Ending Songs")];
 const LANGUAGES: [&str; 3] = ["zh-TW", "zh-CN", "ja"];
 /// Names asked of the service at once.
 const AT_ONCE: usize = 40;
 const MAX_NAME: usize = 80;
 
 struct Known {
-    /// By id: VNDB's name, and the names by language.
+    /// By id: source name, and the names by language.
     terms: HashMap<&'static str, (&'static str, [&'static str; 3])>,
     /// Works keep their tags by name.
     tags: HashMap<String, &'static str>,
@@ -29,6 +32,16 @@ fn known() -> &'static Known {
                 tags.insert(name.to_lowercase(), id);
             }
             terms.insert(id, (name, std::array::from_fn(|_| cells.next().unwrap_or_default())));
+        }
+        for line in STORE_TAGS.lines() {
+            let mut cells = line.split('\t');
+            let id = cells.next().unwrap();
+            let name = id.strip_prefix("n:").unwrap();
+            tags.insert(name.to_lowercase(), id);
+            terms.insert(id, (name, [cells.next().unwrap(), cells.next().unwrap(), name]));
+        }
+        for &(id, name) in FORMER_TAGS {
+            tags.insert(name.to_lowercase(), id);
         }
         Known { terms, tags }
     })
@@ -73,17 +86,20 @@ struct Seen {
     name: Option<String>,
     group: Option<String>,
 }
-/// The name works keep a tag by.
-fn tag_name(term: &str, seen: &std::collections::BTreeMap<String, Seen>) -> Option<String> {
-    match term.strip_prefix("n:") {
-        Some(name) => Some(name.to_owned()),
-        None => seen
-            .get(term)
-            .and_then(|seen| seen.name.clone())
-            .or_else(|| known().terms.get(term).map(|(name, _)| (*name).to_owned())),
-    }
+/// Current and former names can occur together in one collection.
+fn tag_names<'a>(
+    term: &'a str,
+    seen: &'a std::collections::BTreeMap<String, Seen>,
+) -> impl Iterator<Item = &'a str> {
+    let name = known()
+        .terms
+        .get(term)
+        .map(|row| row.0)
+        .or_else(|| term.strip_prefix("n:"))
+        .or_else(|| seen.get(term)?.name.as_deref());
+    name.into_iter().chain(FORMER_TAGS.iter().filter_map(move |&(id, old)| (id == term).then_some(old)))
 }
-/// Names of tags saved here in any language, for the search, by VNDB's name in lower case.
+/// Names of tags saved here in any language, for the search, by source name in lower case.
 pub(crate) fn saved_tags(c: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
     let rows = c
         .prepare_cached("SELECT term,text FROM term_names WHERE term NOT GLOB 'i[0-9]*' ORDER BY term,lang")?
@@ -93,8 +109,8 @@ pub(crate) fn saved_tags(c: &Connection) -> rusqlite::Result<HashMap<String, Vec
     if !rows.is_empty() {
         let seen = seen(c)?;
         for (term, text) in rows {
-            if let Some(name) = tag_name(&term, &seen) {
-                out.entry(name.to_lowercase()).or_default().push(text);
+            for name in tag_names(&term, &seen) {
+                out.entry(name.to_lowercase()).or_default().push(text.clone());
             }
         }
     }
@@ -125,7 +141,7 @@ struct Entry {
     built_in: Option<&'static str>,
     /// `built_in`, `service` or `own`.
     source: Option<&'static str>,
-    /// Left in English on purpose: neither missing nor sent to the service.
+    /// Left in the source language on purpose: neither missing nor sent to the service.
     kept: bool,
 }
 /// Every tag and trait of the collection with its name in `lang`.
@@ -135,10 +151,12 @@ fn entries(c: &Connection, lang: &str) -> R<Vec<Entry>> {
     let mut saved = saved(c, lang).map_err(|e| e.to_string())?;
     let mut found = Vec::<(String, String, Option<String>)>::new();
     let mut names = HashSet::new();
+    let mut ids = HashSet::new();
     for (id, term) in seen(c).map_err(|e| e.to_string())? {
         let Some(name) = term.name else { continue };
         if id.starts_with('g') {
             names.insert(name.to_lowercase());
+            ids.insert(id.clone());
         }
         found.push((id, name, term.group));
     }
@@ -151,7 +169,7 @@ fn entries(c: &Connection, lang: &str) -> R<Vec<Entry>> {
         for name in crate::collection_query::tag_names(&tags) {
             let folded = name.to_lowercase();
             let id = known.tags.get(&folded).map_or_else(|| format!("n:{name}"), |id| (*id).to_owned());
-            if names.insert(folded) {
+            if names.insert(folded) && ids.insert(id.clone()) {
                 found.push((id, name, None));
             }
         }
@@ -167,10 +185,7 @@ fn entries(c: &Connection, lang: &str) -> R<Vec<Entry>> {
                 (Some((text, false)), None) => (Some(text), Some("service")),
                 (None, None) => (None, None),
             };
-            // Tags from Bangumi can already be in Chinese. Keep the same exclusions for service requests.
-            let kept = text.is_none()
-                && (!name.chars().any(|c| c.is_ascii_alphabetic())
-                    || crate::collection_catalog::speaks_of_children(&name));
+            let kept = text.is_none() && crate::collection_catalog::speaks_of_children(&name);
             let kind = if term.starts_with('i') { "trait" } else { "tag" };
             Entry { term, kind, name, group, text, built_in, source, kept }
         })
@@ -182,17 +197,20 @@ fn entries(c: &Connection, lang: &str) -> R<Vec<Entry>> {
 pub struct Language {
     lang: String,
 }
-/// Tags by VNDB's name, as works have them; traits by id, since one name can stand in several groups.
+/// Tags by source name, as works have them; traits by id, since one name can stand in several groups.
 pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) -> crate::Result<Value> {
     crate::access::authenticate(&a, &h)?;
     let at = language(&q.lang)?;
     let (mut tags, mut traits) = (serde_json::Map::new(), serde_json::Map::new());
     for (id, (name, names)) in &known().terms {
-        if id.starts_with('g') {
+        if !id.starts_with('i') {
             tags.insert((*name).to_owned(), json!(names[at]));
         } else {
             traits.insert((*id).to_owned(), json!(names[at]));
         }
+    }
+    for &(id, name) in FORMER_TAGS {
+        tags.insert(name.to_owned(), json!(known().terms[id].1[at]));
     }
     let c = a.db.read();
     let saved = saved(&c, &q.lang)?;
@@ -204,8 +222,10 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) 
             }
             continue;
         }
-        if let Some(name) = tag_name(&term, &seen).filter(|name| own || !tags.contains_key(name)) {
-            tags.insert(name, json!(text));
+        for name in tag_names(&term, &seen) {
+            if own || !tags.contains_key(name) {
+                tags.insert(name.to_owned(), json!(text));
+            }
         }
     }
     Ok(Json(json!({"lang":q.lang,"tags":tags,"traits":traits})))

@@ -2760,7 +2760,7 @@ const en = {
   translationBatchDone: 'Finished: {{translated}} translated, {{failed}} failed.',
   termsTitle: 'Tag names',
   termsHint:
-    "Tags and character traits are shown in {{language}}. VNDB's own name appears when you point at one.",
+    'Tags and character traits are shown in {{language}}. The original name appears when you point at one.',
   termsOfCollection: 'Tags and traits in your collection',
   termsMissing: '{{count}} names, {{missing}} not translated',
   termsComplete: '{{count}} names, all translated',

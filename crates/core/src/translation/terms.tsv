@@ -503,7 +503,7 @@ g541	Police	警察	警察	警察
 g542	Otome Game	乙女遊戲	乙女游戏	乙女ゲーム
 g543	Hacking	駭客入侵	黑客入侵	ハッキング
 g544	Student Protagonist	學生主角	学生主角	学生主人公
-g545	Roguelike	Roguelike	Roguelike	ローグライク
+g545	Roguelike	肉鴿遊戲	肉鸽游戏	ローグライク
 g546	Narrating Others' Thoughts	可見他人心聲	可见他人心声	他者の心理描写
 g547	Officer Protagonist	軍官主角	军官主角	将校主人公
 g548	Curse	詛咒	诅咒	呪い
@@ -717,7 +717,7 @@ g779	Unreliable Narrator	不可靠的敘述者	不可靠的叙述者	信頼で�
 g780	Flashforward	預敘場景	闪前	フラッシュフォワード
 g781	Cheerleader Heroine	啦啦隊女主角	啦啦队女主角	チアリーダーヒロイン
 g782	Separate Windows	多視窗	多窗口	マルチウィンドウ
-g783	Cosplay	Cosplay	Cosplay	コスプレ
+g783	Cosplay	角色扮演	角色扮演	コスプレ
 g784	Smoker Heroine	吸菸女主角	吸烟女主角	喫煙ヒロイン
 g785	Smoker Protagonist	吸菸主角	吸烟主角	喫煙主人公
 g786	Alcoholism	酗酒	酗酒	アルコール依存症
@@ -800,7 +800,7 @@ g873	Desperation	絕境	绝境	絶望的状況
 g874	Pretending Heroine	偽裝性格的女主角	伪装性格的女主角	猫かぶりヒロイン
 g875	Twin Tail Heroine	雙馬尾女主角	双马尾女主角	ツインテールヒロイン
 g876	Bad Endings with Story	有劇情的壞結局	有剧情的坏结局	物語のあるバッドエンド
-g877	Game Over	Game Over	Game Over	ゲームオーバー
+g877	Game Over	遊戲結束	游戏结束	ゲームオーバー
 g878	Missionary Position	正常位	正常位	正常位
 g879	Singer Heroine	歌手女主角	歌手女主角	歌手ヒロイン
 g880	Protagonist in Relationship	有戀人的主角	有恋人的主角	恋人持ち主人公
@@ -1698,7 +1698,7 @@ g1943	Unavoidable Hero Rape	男主角被強姦（無法避開）	男主角被强
 g1944	Completely Avoidable Hero Rape	男主角被強姦（可完全避開）	男主角被强奸（可完全避开）	ヒーローのレイプ被害（完全回避可）
 g1945	Feeder Fetish	餵食增肥癖	喂食增肥癖	肥育フェチ
 g1946	Chubby Hero	肥胖男主角	肥胖男主角	ぽっちゃりヒーロー
-g1947	Game Jam	Game Jam	Game Jam	ゲームジャム
+g1947	Game Jam	限時遊戲創作活動	限时游戏创作活动	ゲームジャム
 g1948	Neon Genesis Evangelion	新世紀福音戰士	新世纪福音战士	新世紀エヴァンゲリオン
 g1950	Consensual Erotic Humiliation	情色羞辱（合意）	情色羞辱（自愿）	性的な辱め（合意）
 g1951	Public Masturbation	公共場所自慰	公共场所自慰	公共の場でのオナニー
@@ -2135,13 +2135,13 @@ g2552	Muscular Hero	肌肉發達男主角	肌肉发达男主角	筋肉質ヒー�
 g2553	Lifeguard Heroine	救生員女主角	救生员女主角	ライフガードヒロイン
 g2554	Anal Monster Birth	從肛門產下怪物	从肛门产下怪物	アナルからの魔物出産
 g2555	Maou Heroine	魔王女主角	魔王女主角	魔王ヒロイン
-g2557	Cow Cosplay	乳牛Cosplay	奶牛Cosplay	牛コスプレ
-g2558	Pig Cosplay	豬Cosplay	猪Cosplay	豚コスプレ
-g2559	Dog Cosplay	狗狗Cosplay	狗狗Cosplay	犬コスプレ
+g2557	Cow Cosplay	乳牛角色扮演	奶牛角色扮演	牛コスプレ
+g2558	Pig Cosplay	豬角色扮演	猪角色扮演	豚コスプレ
+g2559	Dog Cosplay	狗狗角色扮演	狗狗角色扮演	犬コスプレ
 g2560	Heroine with Latex	乳膠衣女主角	乳胶衣女主角	ラテックス衣装ヒロイン
-g2561	Cat Cosplay	貓咪Cosplay	猫咪Cosplay	猫コスプレ
+g2561	Cat Cosplay	貓咪角色扮演	猫咪角色扮演	猫コスプレ
 g2562	Heroine with Slave Tattoo (BDSM)	女主角有奴隸刺青（BDSM）	女主角有奴隶纹身（BDSM）	奴隷タトゥーのヒロイン（BDSM）
-g2564	Bunnygirl Cosplay	兔女郎Cosplay	兔女郎Cosplay	バニーガールコスプレ
+g2564	Bunnygirl Cosplay	兔女郎角色扮演	兔女郎角色扮演	バニーガールコスプレ
 g2566	Erotic Mummification	木乃伊式束縛	木乃伊式束缚	ミイラ拘束
 g2569	Space Pirate Heroine	宇宙海盜女主角	宇宙海盗女主角	宇宙海賊ヒロイン
 g2570	Feminization	女性化	女性化	女性化
@@ -2157,10 +2157,10 @@ g2587	Photographer Heroine	攝影師女主角	摄影师女主角	写真家ヒロ
 g2589	Threesome	3P	3P	3P
 g2590	Beauty Pageant	選美比賽	选美比赛	ミスコン
 g2591	Armbinder	束臂套	束臂套	アームバインダー
-g2592	Animal Cosplay	動物Cosplay	动物Cosplay	動物コスプレ
+g2592	Animal Cosplay	動物角色扮演	动物角色扮演	動物コスプレ
 g2594	Heroine with Crotchless Clothing	開襠衣物女主角	开裆衣物女主角	股割れ衣装ヒロイン
 g2595	Breast Press	乳房壓迫器	乳房压迫器	乳房圧迫器
-g2597	Tiger Cosplay	老虎Cosplay	老虎Cosplay	虎コスプレ
+g2597	Tiger Cosplay	老虎角色扮演	老虎角色扮演	虎コスプレ
 g2599	Ball-cupping	托捧睪丸	托捧睾丸	玉揉み
 g2600	Anal Rape	肛門強姦	肛门强奸	アナルレイプ
 g2604	Past United States of America	過去的美國	过去的美国	過去のアメリカ
@@ -2214,7 +2214,7 @@ g2739	Merchant Protagonist	商人主角	商人主角	商人主人公
 g2741	Witch Protagonist	魔女主角	魔女主角	魔女主人公
 g2748	Middle East	中東	中东	中東
 g2749	Gore Filter	血腥內容過濾	血腥内容过滤	グロ表現フィルター
-g2753	Sexual Cosplay	Cosplay性愛	Cosplay性爱	コスプレセックス
+g2753	Sexual Cosplay	角色扮演性愛	角色扮演性爱	コスプレセックス
 g2756	Seke Protagonist	可攻可受主角	可攻可受主角	リバ主人公
 g2757	Non-Binary Love Interest	非二元性別攻略對象	非二元性别攻略对象	ノンバイナリーの攻略対象
 g2758	Infertile Heroine	不孕女主角	不孕女主角	不妊ヒロイン
@@ -2449,7 +2449,7 @@ g3131	Forced Auto-Read Sections	強制自動播放片段	强制自动播放片�
 g3132	Legwear Footjob	穿襪足交	穿袜足交	レッグウェア足コキ
 g3133	Human Childbirth	人類分娩	人类分娩	人間の出産
 g3134	Pregnancy Good Ending	懷孕好結局	怀孕好结局	妊娠グッドエンド
-g3135	Non-sexual Cosplay	Cosplay（非情色）	Cosplay（非情色）	コスプレ（非エロ）
+g3135	Non-sexual Cosplay	角色扮演（非情色）	角色扮演（非情色）	コスプレ（非エロ）
 g3136	Non-erotic Mind Control	精神控制（非情色）	精神控制（非情色）	マインドコントロール（非エロ）
 g3137	Non-sexual Child Abuse	兒童虐待（非性）	儿童虐待（非性）	児童虐待（非性的）
 g3138	Single Boobjob	單人乳交	单人乳交	シングルパイズリ
@@ -2928,7 +2928,7 @@ g3952	Dickgirl on Female	無陰道扶他×女性	无阴道扶她×女性	膣な�
 g3954	Rus vs. Lizards	羅斯人對蜥蜴人	罗斯人对蜥蜴人	ルーシ対トカゲ
 g3956	Homeless Protagonist	無家可歸的主角	无家可归的主角	ホームレス主人公
 g3957	Cupid Hero	邱比特男主角	丘比特男主角	キューピッドヒーロー
-g3959	Maid Cosplay	女僕Cosplay	女仆Cosplay	メイドコスプレ
+g3959	Maid Cosplay	女僕角色扮演	女仆角色扮演	メイドコスプレ
 g3969	India	印度	印度	インド
 g3978	Sex Toy Support	支援情趣玩具	支持情趣玩具	アダルトグッズ連動
 g3983	Side Textbox	側邊對話框	侧边对话框	左右配置のメッセージ枠
@@ -3564,7 +3564,7 @@ i553	Swim Shorts	海灘褲	沙滩裤	サーフパンツ
 i554	One Piece Swimsuit	連身泳裝	连体泳装	ワンピース水着
 i555	Skiing	滑雪	滑雪	スキー
 i556	Possessive	佔有慾強	占有欲强	独占欲が強い
-i557	Cosplay	Cosplay	Cosplay	コスプレ
+i557	Cosplay	角色扮演	角色扮演	コスプレ
 i558	Commander	指揮官	指挥官	指揮官
 i559	American	美國人	美国人	アメリカ人
 i560	Tail	尾巴裝飾	尾巴装饰	付け尻尾
@@ -5111,11 +5111,11 @@ i2318	Group (4+) Boobjob	四人以上乳交	四人以上乳交	4人以上のパ�
 i2320	Lifeguard	救生員	救生员	ライフガード
 i2321	Tongue Piercing	舌環	舌环	舌ピアス
 i2322	Ball Gown	舞會禮服	舞会礼服	舞踏会ドレス
-i2324	Cow Cosplay	乳牛Cosplay	奶牛Cosplay	牛コスプレ
-i2325	Pig Cosplay	豬Cosplay	猪Cosplay	豚コスプレ
-i2326	Dog Cosplay	狗狗Cosplay	狗狗Cosplay	犬コスプレ
+i2324	Cow Cosplay	乳牛角色扮演	奶牛角色扮演	牛コスプレ
+i2325	Pig Cosplay	豬角色扮演	猪角色扮演	豚コスプレ
+i2326	Dog Cosplay	狗狗角色扮演	狗狗角色扮演	犬コスプレ
 i2327	Open Cup Baby-doll	露乳娃娃裝睡衣	露乳娃娃装睡衣	オープンカップベビードール
-i2328	Cat Cosplay	貓咪Cosplay	猫咪Cosplay	猫コスプレ
+i2328	Cat Cosplay	貓咪角色扮演	猫咪角色扮演	猫コスプレ
 i2329	Slave Tattoo (BDSM)	奴隸刺青（BDSM）	奴隶纹身（BDSM）	奴隷タトゥー（BDSM）
 i2330	Erotic Mummification	木乃伊式束縛	木乃伊式束缚	ミイラ拘束
 i2331	Space Pirate	太空海盜	太空海盗	宇宙海賊
@@ -5142,7 +5142,7 @@ i2360	Condoms (Clothing)	保險套裝飾	避孕套装饰	コンドームの装�
 i2361	Veterinarian	獸醫	兽医	獣医
 i2362	Intersex	雙性人	双性人	インターセックス
 i2363	Breast Press	乳房壓迫器	乳房压迫器	乳房圧迫器
-i2364	Tiger Cosplay	老虎Cosplay	老虎Cosplay	虎コスプレ
+i2364	Tiger Cosplay	老虎角色扮演	老虎角色扮演	虎コスプレ
 i2366	Tickle Torture	搔癢折磨	挠痒折磨	くすぐり責め
 i2367	Duct Tape Bondage	膠帶束縛	胶带束缚	ガムテープ拘束
 i2368	Duct Tape Bondage	膠帶束縛	胶带束缚	ガムテープ拘束
@@ -5210,10 +5210,10 @@ i2451	Trans Man	跨性別男性	跨性别男性	トランス男性
 i2454	Confinement in a Simulated Reality	受困虛擬世界	受困虚拟世界	仮想世界に囚われる
 i2455	Breakup	甩掉戀人	甩掉恋人	恋人を振る
 i2456	Nun	修女	修女	シスター
-i2457	Animal Cosplay	動物Cosplay	动物Cosplay	動物コスプレ
-i2458	Sexual Animal Cosplay	情色動物Cosplay	情色动物Cosplay	性的な動物コスプレ
+i2457	Animal Cosplay	動物角色扮演	动物角色扮演	動物コスプレ
+i2458	Sexual Animal Cosplay	情色動物角色扮演	情色动物角色扮演	性的な動物コスプレ
 i2459	Christian Priest	神父	神父	神父
-i2460	Sexual Cosplay	Cosplay性愛	Cosplay性爱	コスプレセックス
+i2460	Sexual Cosplay	角色扮演性愛	角色扮演性爱	コスプレセックス
 i2461	Anal Monster Birth	肛門產下怪物	肛门产下怪物	アナル魔物出産
 i2462	Dentist	牙醫	牙医	歯科医
 i2464	Non-consensual Porn Production	非合意色情片製作	非自愿色情片制作	非合意のポルノ制作
@@ -5231,7 +5231,7 @@ i2476	Spit Drinking	喝唾液	喝唾液	唾液飲み
 i2479	Godparent	教父或教母	教父或教母	名付け親
 i2480	Godchild	教子或教女	教子或教女	名付け子
 i2481	Humanoid (Non-human)	人形（非人類）	人形（非人类）	人型（人外）
-i2482	Bunnygirl Cosplay	兔女郎Cosplay	兔女郎Cosplay	バニーガールコスプレ
+i2482	Bunnygirl Cosplay	兔女郎角色扮演	兔女郎角色扮演	バニーガールコスプレ
 i2489	Spanking	打屁股	打屁股	スパンキング
 i2490	Spanking	打屁股	打屁股	スパンキング
 i2491	Color Blindness	色盲	色盲	色覚異常
@@ -5717,7 +5717,7 @@ i3176	Human Subject Research	人體實驗	人体实验	人体実験
 i3178	Body Smell Fetishism	體味癖	体味癖	体臭フェチ
 i3179	Armored Bra	鎧甲胸罩	铠甲胸罩	アーマーブラ
 i3180	Paw Boots	獸爪靴	兽爪靴	獣足ブーツ
-i3181	Horse Cosplay	馬Cosplay	马Cosplay	馬コスプレ
+i3181	Horse Cosplay	馬角色扮演	马角色扮演	馬コスプレ
 i3182	Grotesque Stretched Clitoris	獵奇陰蒂拉長	猎奇阴蒂拉长	グロテスクな伸長クリトリス
 i3183	Killing Sex	邊殺害邊性愛	边杀害边性爱	殺しながらのセックス
 i3188	Monster Rape	怪物強姦	怪物强奸	魔物レイプ
@@ -5893,7 +5893,7 @@ i3429	Lock Picking	撬鎖	撬锁	ピッキング
 i3430	Mail Carrier	郵差	邮递员	郵便配達員
 i3432	Armored Tiara	鎧甲頭冠	铠甲头冠	アーマーティアラ
 i3433	Gems	身體寶石	身体宝石	体の宝石
-i3436	Game Over Sex Scenes Only	僅Game Over性愛場景	仅Game Over性爱场景	ゲームオーバーHシーンのみ
+i3436	Game Over Sex Scenes Only	僅遊戲結束性愛場景	仅游戏结束性爱场景	ゲームオーバーHシーンのみ
 i3437	Haphephobia	接觸恐懼症	接触恐惧症	接触恐怖症
 i3438	Mental Age Regression	幼兒退行	幼儿退行	幼児退行
 i3439	Stargazing	觀星	观星	天体観測

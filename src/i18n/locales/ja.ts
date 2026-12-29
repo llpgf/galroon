@@ -2611,8 +2611,7 @@ export const ja: Words = {
   translationBatchStopped: '一括翻訳を停止しました。',
   translationBatchDone: '完了：{{translated}} 件を翻訳、{{failed}} 件が失敗。',
   termsTitle: 'タグの訳名',
-  termsHint:
-    'タグとキャラクターの特徴を{{language}}で表示します。ポインターを合わせると VNDB の元の名前が出ます。',
+  termsHint: 'タグとキャラクターの特徴を{{language}}で表示します。ポインターを合わせると元の名前が出ます。',
   termsOfCollection: 'コレクション内のタグと特徴',
   termsMissing: '全 {{count}} 件、{{missing}} 件は訳名なし',
   termsComplete: '全 {{count}} 件、すべて訳名あり',

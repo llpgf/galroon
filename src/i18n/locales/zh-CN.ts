@@ -2507,7 +2507,7 @@ export const zhCN: Words = {
   translationBatchStopped: '已停止批量翻译。',
   translationBatchDone: '翻译结束：成功 {{translated}} 条，失败 {{failed}} 条。',
   termsTitle: '标签译名',
-  termsHint: '标签与角色特征以{{language}}显示，指针移上去可看 VNDB 原名。',
+  termsHint: '标签与角色特征以{{language}}显示，指针移上去可看来源原名。',
   termsOfCollection: '收藏中的标签与特征',
   termsMissing: '共 {{count}} 个，{{missing}} 个没有译名',
   termsComplete: '共 {{count}} 个，都有译名',

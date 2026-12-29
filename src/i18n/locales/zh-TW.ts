@@ -2506,7 +2506,7 @@ export const zhTW: Words = {
   translationBatchStopped: '已停止批次翻譯。',
   translationBatchDone: '批次翻譯結束：成功 {{translated}} 筆，失敗 {{failed}} 筆。',
   termsTitle: '標籤譯名',
-  termsHint: '標籤與角色特徵以{{language}}顯示，游標移上去可看 VNDB 原名。',
+  termsHint: '標籤與角色特徵以{{language}}顯示，游標移上去可看來源原名。',
   termsOfCollection: '收藏中的標籤與特徵',
   termsMissing: '共 {{count}} 個，{{missing}} 個沒有譯名',
   termsComplete: '共 {{count}} 個，都有譯名',

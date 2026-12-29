@@ -7,7 +7,7 @@ fn collection() -> (tempfile::TempDir, App, HeaderMap) {
         .lock()
         .unwrap()
         .execute_batch(
-            r#"INSERT INTO works(id,title,original_title,tags) VALUES('w1','A','A','["Drama","Brand New Tag","校园","Lolicon"]');
+            r#"INSERT INTO works(id,title,original_title,tags) VALUES('w1','A','A','["Drama","Brand New Tag","幼なじみ","Lolicon"]');
             INSERT INTO settings(key,value) VALUES('vndb.term.g99999','{"name":"Brand New Tag"}'),
             ('vndb.term.i99999','{"name":"Brand New Trait","group":"Hair"}'),('vndb.term.i1','{"name":"Hair"}');"#,
         )
@@ -57,7 +57,7 @@ async fn an_own_name_goes_first_and_the_service_only_fills_gaps() {
     assert_eq!(before["missing"], 2, "{before}");
     let drama = entry(&before, "Drama").clone();
     assert_eq!(drama["source"], "built_in");
-    assert_eq!(entry(&before, "校园")["kept"], true);
+    assert_eq!(entry(&before, "幼なじみ")["text"], "青梅竹馬");
     assert_eq!(entry(&before, "Lolicon")["source"], "built_in");
     let term = drama["term"].as_str().unwrap();
     name_it(&app, &owner, term, Some(" 我的劇情 ")).await.unwrap();
@@ -128,4 +128,68 @@ async fn the_translation_service_is_asked_for_what_is_missing() {
     assert_eq!(listed(&app, &owner).await["missing"], 0);
     assert_eq!(go().await.map_err(|e| e.0).unwrap().0["total"], 0);
     server.abort();
+}
+
+#[test]
+fn store_tags_have_both_translations_and_unique_source_names() {
+    let mut names = HashSet::new();
+    for line in STORE_TAGS.lines() {
+        let cells: Vec<_> = line.split('\t').collect();
+        assert_eq!(cells.len(), 3, "{line}");
+        let name = cells[0].strip_prefix("n:").unwrap();
+        assert!(valid_term(cells[0]) && names.insert(name.to_lowercase()), "{line}");
+        assert!(cells[1..].iter().all(|name| valid_name(name) == Some(*name)), "{line}");
+        assert_eq!(spoken(name).collect::<Vec<_>>(), [cells[1], cells[2], name]);
+    }
+    assert_eq!(known().tags.len(), 3020 + names.len() + FORMER_TAGS.len());
+}
+
+#[tokio::test]
+async fn store_and_former_names_keep_their_filter_keys_and_share_edits_by_id() {
+    let (_t, app, owner) = collection();
+    let old = "Varying Ending Songs";
+    let current = "Multiple Ending Songs";
+    app.db
+        .lock()
+        .unwrap()
+        .execute_batch(
+            r#"
+        INSERT INTO settings(key,value) VALUES('vndb.term.g1403','{"name":"Varying Ending Songs"}');
+        INSERT INTO works(id,title,original_title,tags) VALUES('w2','B','B',
+        '["Multiple Ending Songs","Varying Ending Songs","新しいタグ","陵辱","カジュアル"]');
+    "#,
+        )
+        .unwrap();
+    let list = listed(&app, &owner).await;
+    assert_eq!(list["items"].as_array().unwrap().iter().filter(|e| e["term"] == "g1403").count(), 1);
+    assert_eq!(entry(&list, "新しいタグ")["kept"], false);
+    assert_eq!(list["missing"], 3);
+    assert_eq!(entry(&list, "陵辱")["text"], "凌辱");
+    assert_eq!(entry(&list, "カジュアル")["text"], "休閒");
+    for (lang, friend, songs) in [
+        ("zh-TW", "青梅竹馬", "多首片尾曲"),
+        ("zh-CN", "青梅竹马", "多首片尾曲"),
+        ("ja", "幼なじみ", "ED曲複数"),
+    ] {
+        let table = names(&app, &owner, lang).await;
+        assert_eq!(table["tags"]["幼なじみ"], friend);
+        assert_eq!(table["tags"][old], songs);
+        assert_eq!(table["tags"][current], songs);
+        assert!(spoken(old).any(|n| n == songs));
+    }
+    name_it(&app, &owner, "g1403", Some("多首ED")).await.unwrap();
+    name_it(&app, &owner, "n:幼なじみ", Some("兒時玩伴")).await.unwrap();
+    let table = names(&app, &owner, "zh-TW").await;
+    let search = saved_tags(&app.db.read()).unwrap();
+    for name in [old, current] {
+        assert_eq!(table["tags"][name], "多首ED");
+        assert_eq!(search[&name.to_lowercase()], ["多首ED"]);
+    }
+    assert_eq!(table["tags"]["幼なじみ"], "兒時玩伴");
+    assert_eq!(search["幼なじみ"], ["兒時玩伴"]);
+    name_it(&app, &owner, "g1403", None).await.unwrap();
+    name_it(&app, &owner, "n:幼なじみ", None).await.unwrap();
+    let table = names(&app, &owner, "zh-TW").await;
+    assert_eq!(table["tags"][old], "多首片尾曲");
+    assert_eq!(table["tags"]["幼なじみ"], "青梅竹馬");
 }

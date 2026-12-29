@@ -150,7 +150,7 @@ export function Likes({ taste }: { taste: Taste }) {
                   rows={characters.traits.map(row => ({
                     key: row.id,
                     original: row.label,
-                    name: `${terms.trait(row.id, row.label)} · ${t('statsTrait_' + row.group, { defaultValue: row.group })}`,
+                    name: `${terms.trait(row.id, row.label)} · ${t('statsTrait_' + row.group, { defaultValue: terms.group(row.group) })}`,
                     share: row,
                   }))}
                   whole={characters.characters}
@@ -284,7 +284,7 @@ export function Kinks({ taste }: { taste: Taste }) {
           <div className="stats-groups">
             {kinks.groups.map(({ group, rows }) => (
               <div key={group}>
-                <h4>{t('statsTrait_' + group, { defaultValue: group })}</h4>
+                <h4>{t('statsTrait_' + group, { defaultValue: terms.group(group) })}</h4>
                 <ol>
                   {rows.slice(0, 6).map((row, at) => (
                     <li key={row.id} style={{ '--at': at } as CSSProperties}>

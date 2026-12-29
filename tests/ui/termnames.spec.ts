@@ -128,3 +128,35 @@ test('fits a phone, in Japanese', async ({ browser }) => {
   await expect(page.locator('dt', { hasText: '髪' }).first()).toBeVisible();
   await picture('phone-character');
 });
+
+test('Japanese store labels and a former VNDB name appear translated with their original keys', async ({
+  browser,
+}) => {
+  const { id } = await stage.core.api('/works', {
+    title: 'Store labels',
+    original_title: 'Store labels',
+    tags: ['幼なじみ', 'カジュアル', 'Varying Ending Songs'],
+  });
+  await start(browser, 'zh-TW');
+  await go(`#/library/work/${id}`);
+  for (const [source, label] of [
+    ['幼なじみ', '青梅竹馬'],
+    ['カジュアル', '休閒'],
+    ['Varying Ending Songs', '多首片尾曲'],
+  ]) {
+    await expect(page.locator(`[title="${source}"]`).first()).toHaveText(label);
+  }
+  await picture('store-tags');
+  await go('#/library');
+  await page.getByRole('button', { name: '依標籤篩選' }).click();
+  const find = page.getByRole('searchbox', { name: '尋找標籤' });
+  const option = page.locator('.tag-filter-list').getByRole('button', { name: /^青梅竹馬/ });
+  for (const typed of ['幼なじみ', '青梅竹馬']) {
+    await find.fill(typed);
+    await expect(option).toHaveCount(1);
+  }
+  await option.click();
+  await expect
+    .poll(() => JSON.parse(asked.at(-1)?.searchParams.get('query') || '{}').filters?.tags)
+    .toEqual(['value:幼なじみ']);
+});
