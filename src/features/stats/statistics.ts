@@ -68,7 +68,8 @@ export type Taste = {
     studios: (Compared & { value: string })[];
     people: Partial<Record<Craft, (Compared & { id: string; original: string | null })[]>>;
     characters: { characters: Share; marked: number; traits: (Compared & { id: string; group: string })[] };
-    voices: (Person & { characters: number; traits: string[] })[];
+    /** An older Core sends the names of the traits only. */
+    voices: (Person & { characters: number; traits: string[]; trait_ids?: string[] })[];
   };
 };
 export type Statistics = {

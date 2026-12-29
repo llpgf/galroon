@@ -6,7 +6,13 @@ import { ROLES } from '../organize/resourceKinds';
 import { monthName } from './groups';
 import { withKind, type Filters } from './library';
 
-export type FacetOption = { value: string; label: string; count?: number };
+export type FacetOption = {
+  value: string;
+  label: string;
+  count?: number;
+  /** VNDB's own name for a translated tag. It is found by either. */
+  original?: string;
+};
 const AVAILABILITY = [
   'available',
   'has_resources',
@@ -38,7 +44,10 @@ function Facet({
   const [find, setFind] = useState('');
   const needle = find.trim().toLowerCase();
   const shown = options.filter(
-    option => selected(option.value) || !needle || option.label.toLowerCase().includes(needle),
+    option =>
+      selected(option.value) ||
+      !needle ||
+      [option.label, option.original].some(name => name?.toLowerCase().includes(needle)),
   );
   return (
     <section className="facet">
@@ -77,7 +86,7 @@ function Facet({
                     <Check size={12} strokeWidth={3} />
                   ) : null}
                 </i>
-                <span>{option.label}</span>
+                <span title={option.original}>{option.label}</span>
                 {option.count !== undefined && <small>{option.count}</small>}
               </button>
             </li>

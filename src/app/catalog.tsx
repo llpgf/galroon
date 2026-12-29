@@ -32,6 +32,7 @@ import { startCatalogPolling, type CatalogChange } from '../core/catalogPolling'
 import { reportClientError } from '../core/clientDiagnostics';
 import { CatalogGenerationContext } from '../core/useOwnedWorks';
 import type { JobPage } from '../features/activity/JobHistory';
+import { TermsProvider } from '../ui/terms';
 import { useUpdates } from './useUpdates';
 
 const ACTIVE_JOB_STATES = new Set(['queued', 'running', 'pausing', 'cancelling', 'executing']);
@@ -225,7 +226,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   };
   return (
     <CatalogContext.Provider value={value}>
-      <CatalogGenerationContext.Provider value={generation}>{children}</CatalogGenerationContext.Provider>
+      <CatalogGenerationContext.Provider value={generation}>
+        <TermsProvider available={!!context?.capabilities.term_names}>{children}</TermsProvider>
+      </CatalogGenerationContext.Provider>
     </CatalogContext.Provider>
   );
 }

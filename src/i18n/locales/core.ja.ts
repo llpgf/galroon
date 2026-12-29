@@ -272,6 +272,7 @@ export const core: Record<CoreCode, string> = {
   translation_running: '一括翻訳を実行中です。',
   translation_source_empty: '翻訳する文章がありません。',
   translation_test_failed: '接続を確認できませんでした：{{reason}}',
+  term_name_invalid: '名前は 1〜{{limit}} 文字で入力してください。',
   translation_text_too_long: '文章が長すぎます。{{limit}} 文字までです。',
   translation_url_invalid: 'API の URL は、http:// か https:// で始まる正しいものを入力してください。',
   undo_exists: 'この移動を元に戻すプランはすでにあります。そちらを開いてください。',

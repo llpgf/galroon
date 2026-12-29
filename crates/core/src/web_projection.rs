@@ -25,6 +25,8 @@ pub const WEB_ROUTES: &[(&str, WebAccess)] = &[
     ("/api/updates/check", WebAccess::Deny),
     ("/api/updates/settings", WebAccess::Deny),
     ("/api/updates/apply", WebAccess::Deny),
+    ("/api/term-names", WebAccess::Unchanged),
+    ("/api/term-names/list", WebAccess::Deny),
     ("/api/translation/settings", WebAccess::Deny),
     ("/api/translations/batch", WebAccess::Deny),
     ("/api/translations/work/{id}", WebAccess::Unchanged),

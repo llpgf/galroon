@@ -70,7 +70,7 @@ fn speaks_of(name: &str, words: &[&str]) -> bool {
     name.split(|c: char| !c.is_alphanumeric()).any(|word| words.contains(&word.to_lowercase().as_str()))
 }
 /// Names that speak of children. They are left out of everything here, also of the themes someone likes.
-fn childlike(name: &str) -> bool {
+pub(crate) fn childlike(name: &str) -> bool {
     const WORDS: &[&str] = &[
         "loli",
         "lolis",
@@ -399,6 +399,7 @@ fn voices(c: &Connection, facts: &Facts, known: &Known, works: &[&Work]) -> R<Va
         value["name"] = card["name"].clone();
         value["original"] = card["original"].clone();
         value["characters"] = json!(characters.len());
+        value["trait_ids"] = traits.iter().map(|(at, _)| json!(format!("i{at}"))).collect();
         value["traits"] = traits.iter().map(|(at, _)| json!(known.traits[at].name)).collect();
         rows.push((tally.count, value));
     }

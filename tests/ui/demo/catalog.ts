@@ -434,14 +434,15 @@ export function charactersOf(work: DemoWork): DemoCharacter[] {
   });
 }
 
+/** With their ids on VNDB, which Core knows translations by. Those above 90000 are not on VNDB and have none. */
 export const traits = [
-  ['i1', 'Hair', 'Long'],
-  ['i2', 'Hair', 'Ribbon'],
-  ['i3', 'Eyes', 'Blue'],
-  ['i4', 'Personality', 'Kind'],
-  ['i5', 'Personality', 'Curious'],
-  ['i6', 'Role', 'Astronomy Club Member'],
-  ['i7', 'Engages in', 'Stargazing'],
+  ['i22', 'Hair', 'Long'],
+  ['i90002', 'Hair', 'Ribbon'],
+  ['i110', 'Eyes', 'Blue'],
+  ['i515', 'Personality', 'Kind'],
+  ['i1159', 'Personality', 'Curious'],
+  ['i90006', 'Role', 'Astronomy Club Member'],
+  ['i3439', 'Engages in', 'Stargazing'],
 ].map(([id, group_name, name]) => ({ id, group_name, name, spoiler: 0, lie: false, sexual: false }));
 
 /** One work comes in two editions; the bonus belongs to the limited one. */

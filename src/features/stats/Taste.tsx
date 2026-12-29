@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../ui/Button';
 import { useNames } from '../../ui/display';
+import { originalName, useTerms } from '../../ui/terms';
 import { useBoard } from './board';
 import { Section } from './parts';
 import { CRAFTS, type Compared, type Share, type Taste } from './statistics';
@@ -10,7 +11,14 @@ const part = (n: number, of: number) => (of ? n / of : 0);
 /** The largest share among all rows that are read together: everywhere the same place then means the same share. */
 const largest = (rows: Share[], whole: Share) =>
   Math.max(0.01, ...rows.flatMap(row => [part(row.liked, whole.liked), part(row.all, whole.all)]));
-type Row = { key: string; name: string; share: Share; open?: () => void; chosen?: boolean };
+type Row = {
+  key: string;
+  name: string;
+  original?: string;
+  share: Share;
+  open?: () => void;
+  chosen?: boolean;
+};
 
 /**
  * How common something is among the favourites and in everything, as two dots on one line: the longer the line between
@@ -21,12 +29,12 @@ function Shares({ rows, whole, top }: { rows: Row[]; whole: Share; top: number }
   const { percent } = useBoard();
   return (
     <ol className="stats-shares">
-      {rows.map(({ key, name, share, open, chosen }, at) => {
+      {rows.map(({ key, name, original = name, share, open, chosen }, at) => {
         const liked = percent(share.liked, whole.liked),
           all = percent(share.all, whole.all);
         const body = (
           <>
-            <span className="stats-label" title={name}>
+            <span className="stats-label" title={original}>
               {name}
             </span>
             <span
@@ -87,14 +95,19 @@ export function Likes({ taste }: { taste: Taste }) {
   const { t } = useTranslation();
   const { pick, chosen, onPerson, number, percent, score } = useBoard();
   const names = useNames();
+  const terms = useTerms();
   const { likes, pending } = taste;
-  const filter = (facet: 'tag' | 'studio') => (row: Compared & { value: string }) => ({
-    key: row.value,
-    name: row.label,
-    share: row,
-    chosen: chosen(facet) === row.value,
-    open: () => pick({ facet, value: row.value, label: row.label }),
-  });
+  const filter = (facet: 'tag' | 'studio') => (row: Compared & { value: string }) => {
+    const name = facet === 'tag' ? terms.tag(row.label) : row.label;
+    return {
+      key: row.value,
+      name,
+      original: row.label,
+      share: row,
+      chosen: chosen(facet) === row.value,
+      open: () => pick({ facet, value: row.value, label: name }),
+    };
+  };
   const people = CRAFTS.map(craft => ({
     craft,
     rows: (likes.people[craft] || []).map(person => {
@@ -136,7 +149,8 @@ export function Likes({ taste }: { taste: Taste }) {
                   top={largest(characters.traits, characters.characters)}
                   rows={characters.traits.map(row => ({
                     key: row.id,
-                    name: `${row.label} · ${t('statsTrait_' + row.group, { defaultValue: row.group })}`,
+                    original: row.label,
+                    name: `${terms.trait(row.id, row.label)} · ${t('statsTrait_' + row.group, { defaultValue: terms.group(row.group) })}`,
                     share: row,
                   }))}
                   whole={characters.characters}
@@ -188,7 +202,13 @@ export function Likes({ taste }: { taste: Taste }) {
                         {voice.average ? ` · ★ ${score(voice.average)}` : ''}
                       </span>
                       {voice.traits.length > 0 && (
-                        <small>{t('statsVoiceTraits', { traits: voice.traits.join(t('statsComma')) })}</small>
+                        <small>
+                          {t('statsVoiceTraits', {
+                            traits: voice.traits
+                              .map((name, at) => terms.trait(voice.trait_ids?.[at], name))
+                              .join(t('statsComma')),
+                          })}
+                        </small>
                       )}
                     </button>
                   </li>
@@ -206,6 +226,7 @@ export function Likes({ taste }: { taste: Taste }) {
 export function Kinks({ taste }: { taste: Taste }) {
   const { t } = useTranslation();
   const { safe, number, chosen, pick } = useBoard();
+  const terms = useTerms();
   const [shown, setShown] = useState(false);
   const { kinks, pending } = taste;
   const most = Math.max(1, ...kinks.groups.flatMap(({ rows }) => rows.slice(0, 6).map(row => row.all)));
@@ -240,13 +261,17 @@ export function Kinks({ taste }: { taste: Taste }) {
           <Block title={t('statsKinkTags')}>
             <Shares
               top={largest(kinks.tags, kinks.works)}
-              rows={kinks.tags.map(({ value, ...row }) => ({
-                key: row.id,
-                name: row.label,
-                share: row,
-                chosen: !!value && chosen('tag') === value,
-                open: value ? () => pick({ facet: 'tag', value, label: row.label }) : undefined,
-              }))}
+              rows={kinks.tags.map(({ value, ...row }) => {
+                const name = terms.tag(row.label);
+                return {
+                  key: row.id,
+                  name,
+                  original: row.label,
+                  share: row,
+                  chosen: !!value && chosen('tag') === value,
+                  open: value ? () => pick({ facet: 'tag', value, label: name }) : undefined,
+                };
+              })}
               whole={kinks.works}
             />
           </Block>
@@ -259,12 +284,12 @@ export function Kinks({ taste }: { taste: Taste }) {
           <div className="stats-groups">
             {kinks.groups.map(({ group, rows }) => (
               <div key={group}>
-                <h4>{t('statsTrait_' + group, { defaultValue: group })}</h4>
+                <h4>{t('statsTrait_' + group, { defaultValue: terms.group(group) })}</h4>
                 <ol>
                   {rows.slice(0, 6).map((row, at) => (
                     <li key={row.id} style={{ '--at': at } as CSSProperties}>
                       <span className="stats-label" title={row.label}>
-                        {row.label}
+                        {terms.trait(row.id, row.label)}
                       </span>
                       <span className="stats-meter" aria-hidden="true">
                         <span style={{ '--share': row.all / most } as CSSProperties} />
