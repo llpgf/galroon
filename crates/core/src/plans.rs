@@ -597,6 +597,13 @@ fn move_whole(db: &Db, pid: &str, items: &[Item]) -> R<Option<usize>> {
     }
     Ok(Some(0))
 }
+/// A work that has left the library takes along what Galroon wrote about it there.
+fn leave_library(c: &rusqlite::Connection, items: &[Item]) -> R<()> {
+    if let Some(library) = crate::filing::managed_folder(c)? {
+        crate::info::leave(items.iter().map(|i| Path::new(&i.source)), Path::new(&library));
+    }
+    Ok(())
+}
 /// Removes the system files that kept folders of a finished move from being removed with it.
 pub fn tidy(db: &Db, pid: &str) -> R<Value> {
     let c = db.lock().map_err(|e| e.to_string())?;
@@ -610,7 +617,9 @@ pub fn tidy(db: &Db, pid: &str) -> R<Value> {
         .map_err(|e| e.to_string())?;
     let items: Vec<Item> = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
     crate::trial::files(items.iter().map(|i| Path::new(&i.source)))?;
-    Ok(json!({"id":pid,"left":crate::moves::tidy(&items, &root_paths(&c)?, true)}))
+    let left = crate::moves::tidy(&items, &root_paths(&c)?, true);
+    leave_library(&c, &items)?;
+    Ok(json!({"id":pid,"left":left}))
 }
 /// Moves each file that is still in its old place. A plan of which nothing moved ends as `failed` and leaves the
 /// files free for another plan; one that moved a part stays `partial` until it is finished.
@@ -739,6 +748,9 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
     // Only now, when nothing needs the old folders any more.
     let left =
         if failed == 0 && filing { crate::moves::tidy(items, &root_paths(&c)?, false) } else { vec![] };
+    if failed == 0 && filing {
+        leave_library(&c, items)?;
+    }
     Ok(json!({"id":pid,"state":state,"failed":failed,"total":items.len(),"left":left}))
 }
 pub fn isolate(db: &Db, fid: &str, keep: &str, dest: &str) -> R<Value> {

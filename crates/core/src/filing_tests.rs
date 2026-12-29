@@ -1,14 +1,14 @@
 use super::*;
 use crate::{db::Db, plans, scan, undo};
 
-struct Shelf {
-    t: tempfile::TempDir,
-    db: Db,
-    library: PathBuf,
+pub(crate) struct Shelf {
+    pub t: tempfile::TempDir,
+    pub db: Db,
+    pub library: PathBuf,
 }
 impl Shelf {
     /// A source with these files (each holds its own name), and an empty folder beside it to file into.
-    fn new(files: &[&str]) -> Self {
+    pub fn new(files: &[&str]) -> Self {
         let t = tempfile::tempdir().unwrap();
         let library = t.path().join("Library");
         fs::create_dir(&library).unwrap();
@@ -25,30 +25,30 @@ impl Shelf {
         shelf.add(files);
         shelf
     }
-    fn add(&self, files: &[&str]) {
+    pub fn add(&self, files: &[&str]) {
         for file in files {
             write(&self.t.path().join("Incoming").join(file));
         }
         self.scan("in");
     }
-    fn scan(&self, root: &str) {
+    pub fn scan(&self, root: &str) {
         let spec = scan::ScanSpec { root_id: root.into(), scope: String::new(), exclude: vec![] };
         let job = scan::create(&self.db, spec).unwrap();
         scan::run(self.db.clone(), job);
     }
-    fn library_id(&self) -> String {
+    pub fn library_id(&self) -> String {
         self.one("SELECT id FROM roots WHERE role='managed'")
     }
-    fn one(&self, query: &str) -> String {
+    pub fn one(&self, query: &str) -> String {
         self.db.lock().unwrap().query_row(query, [], |r| r.get(0)).unwrap()
     }
-    fn count(&self, query: &str) -> i64 {
+    pub fn count(&self, query: &str) -> i64 {
         self.db.lock().unwrap().query_row(query, [], |r| r.get(0)).unwrap()
     }
-    fn language(&self, language: Language) {
-        change(&self.db.lock().unwrap(), Change { language: Some(language), studio: None }).unwrap();
+    pub fn language(&self, language: Language) {
+        change(&self.db.lock().unwrap(), Change { language: Some(language), ..Default::default() }).unwrap();
     }
-    fn work(&self, id: &str, title: &str, released: &str, developer: &str) {
+    pub fn work(&self, id: &str, title: &str, released: &str, developer: &str) {
         self.db
             .lock()
             .unwrap()
@@ -59,12 +59,12 @@ impl Shelf {
             .unwrap();
     }
     /// What VNDB says about the studio of a work, as the downloaded page has it.
-    fn page(&self, work: &str, developers: Value) {
+    pub fn page(&self, work: &str, developers: Value) {
         let library = crate::artwork_library::Library::open(&self.t.path().join("state")).unwrap();
         let page = json!({"vn":{"id":work,"developers":developers}});
         library.save_profile(&format!("exploration.v4.work.{work}.1"), &page).unwrap();
     }
-    fn matched(&self, path: &str, work: &str, role: &str) -> String {
+    pub fn matched(&self, path: &str, work: &str, role: &str) -> String {
         let c = self.db.lock().unwrap();
         let rid: String = c
             .query_row("SELECT id FROM resources WHERE relative_path=?1", [path], |r| r.get(0))
@@ -77,21 +77,21 @@ impl Shelf {
         .unwrap();
         rid
     }
-    fn plan(&self, rid: &str) -> Value {
+    pub fn plan(&self, rid: &str) -> Value {
         plans::organize(&self.db, rid, self.library.to_str().unwrap()).unwrap()
     }
-    fn carry_out(&self, plan: &Value) {
+    pub fn carry_out(&self, plan: &Value) {
         let pid = plan["id"].as_str().unwrap();
         plans::approve(&self.db, pid, plan["digest"].as_str().unwrap()).unwrap();
         assert_eq!(plans::execute(&self.db, pid).unwrap()["state"], "completed");
     }
-    fn file(&self, path: &str, work: &str, role: &str) -> Value {
+    pub fn file(&self, path: &str, work: &str, role: &str) -> Value {
         let plan = self.plan(&self.matched(path, work, role));
         self.carry_out(&plan);
         plan
     }
     /// Every file in the library, relative to it.
-    fn tree(&self) -> Vec<String> {
+    pub fn tree(&self) -> Vec<String> {
         let mut found = Vec::new();
         let mut pending = vec![self.library.clone()];
         while let Some(dir) = pending.pop() {
@@ -274,7 +274,7 @@ fn studios_have_one_folder_and_can_be_given_a_name() {
     }
     let name = |key: &str, folder: Option<&str>| {
         let studio = StudioChange { key: key.into(), folder: folder.map(Into::into) };
-        change(&shelf.db.lock().unwrap(), Change { language: None, studio: Some(studio) })
+        change(&shelf.db.lock().unwrap(), Change { studio: Some(studio), ..Default::default() })
     };
     for bad in ["", "a/b", "ends.", ".hidden", "CON"] {
         assert!(name("p1", Some(bad)).is_err(), "{bad}");

@@ -20,6 +20,8 @@ On first launch, start a new collection or restore a backup. Then choose the fol
 
 The first time you file something you choose the folder everything is filed into. It has to be on the same disk or share as the source, because filing moves files instead of copying them. There, every studio gets a folder, with one folder per work inside. You also choose the language of folders such as Game files and Extras, which can be changed later in Settings.
 
+Every filed work also gets a text file with its details, its cover and a data file, and the library an `index.html` that shows all of it in a browser, without Galroon and without a network. They hold your status, rating and tags, and your notes only if you want that: **Settings → Library care**. Once you change one of these files, Galroon leaves it alone.
+
 ## Finding a title
 
 - **Search:** `Ctrl K` on any page. Part of a title, the original, romanized or translated one, a studio or a tag all work, and so do voices, staff and characters, by any name they use. A typo or two still finds the closest. So does the name of a folder or an archive, or a product code such as RJ01234567; files that have no work yet are listed apart and open where you match them. To look beyond your collection, press `Shift Enter` to search VNDB, Bangumi and Steam for the same words. The page of a work links to its pages there.

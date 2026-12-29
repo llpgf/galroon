@@ -30,7 +30,7 @@ const submit = async (index: number) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  state = { managed_root: null, legacy: false, language: null, studios };
+  state = { managed_root: null, legacy: false, language: null, personal: true, notes: false, studios };
   mock.api.mockImplementation(async () => state);
 });
 afterEach(() => page.unmount());
@@ -54,6 +54,20 @@ it('leaves the language alone once there is one', async () => {
   await page.type('filingStudioFolder:{"name":"Other"}', '');
   await submit(1);
   expect(sent()).toEqual([['/filing', { studio: { key: 'p2', folder: null } }]]);
+});
+it('changes what the files in the library say', async () => {
+  state = { ...state, managed_root: '/lib', language: 'ja', info_error: 'disk is gone' };
+  await open();
+  expect(page.text()).toContain('filingInfoError');
+  const [personal, notes] = page.all(node => node.props?.role === 'switch');
+  personal.props.onChange({ target: { checked: false } });
+  await page.settle();
+  notes.props.onChange({ target: { checked: true } });
+  await page.settle();
+  expect(sent()).toEqual([
+    ['/filing', { personal: false }],
+    ['/filing', { notes: true }],
+  ]);
 });
 it('shows no studio folders while a library keeps its old names', async () => {
   state = { managed_root: '/lib', legacy: true, language: null, studios };

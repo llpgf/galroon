@@ -50,6 +50,7 @@ pub mod filing;
 pub mod finder;
 pub mod grouping;
 pub mod hashing;
+pub mod info;
 pub mod issue_scan;
 pub mod issues;
 pub mod job_history;
@@ -151,6 +152,7 @@ pub struct App {
     pub vndb_sync_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub bangumi_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub finder: std::sync::Arc<finder::Finder>,
+    pub library_info: std::sync::Arc<info::State>,
     pub updates: std::sync::Arc<updates::Updates>,
     pub backup_schedule: std::sync::Arc<backup_schedule::Schedule>,
     pub translation_batch: std::sync::Arc<translation::BatchRunner>,
@@ -308,6 +310,7 @@ pub fn initialize_with_device(
         vndb_sync_gate: Default::default(),
         bangumi_gate: Default::default(),
         finder: Default::default(),
+        library_info: Default::default(),
         updates: updates::Updates::load(device_dir),
         backup_schedule: backup_schedule::Schedule::load(device_dir),
         translation_batch: Default::default(),

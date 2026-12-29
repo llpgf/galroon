@@ -403,6 +403,12 @@ export const ja: Words = {
   filingLegacy: '以前のフォルダー名',
   filingLegacyHint:
     'このコレクションは以前のバージョンのフォルダー名を使っています。言語を選ぶと、今後はブランドごとに整理します。',
+  filingPersonal: 'プレイ状況・評価・タグもライブラリに書き込む',
+  filingPersonalHint:
+    '整理した作品ごとに説明のテキスト、ジャケット、データファイルを置くので、Galroon がなくても中身がわかります。',
+  filingNotes: 'メモも書き込む',
+  filingNotesHint: 'ライブラリのフォルダーを開ける人は誰でも読めます。',
+  filingInfoError: '作品の説明ファイルを書き込めませんでした：{{reason}}',
   filingStudios: 'ブランドのフォルダー',
   filingStudiosHint: 'ブランドのフォルダー名を変えたり、2 つのブランドを同じフォルダーにまとめたりできます。',
   filingStudioSearch: 'ブランドを探す',

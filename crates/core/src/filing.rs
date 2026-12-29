@@ -71,6 +71,14 @@ impl Language {
     pub fn parse(s: &str) -> R<Self> {
         serde_json::from_value(json!(s)).map_err(|_| say::FILING_LANGUAGE_UNKNOWN.into())
     }
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::TraditionalChinese => "zh-TW",
+            Self::SimplifiedChinese => "zh-CN",
+            Self::Japanese => "ja",
+        }
+    }
     pub fn words(self) -> &'static Words {
         match self {
             Self::English => &Words {
@@ -139,10 +147,18 @@ pub struct Layout {
     /// By VNDB id, or by name for a studio without one.
     #[serde(default)]
     pub studios: BTreeMap<String, Studio>,
+    /// Whether status, rating and the person's own tags go into the files that explain the library, see `info`.
+    #[serde(default = "yes")]
+    pub personal: bool,
+    #[serde(default)]
+    pub notes: bool,
+}
+fn yes() -> bool {
+    true
 }
 impl Layout {
     fn new(language: Language) -> Self {
-        Self { version: VERSION, language, studios: BTreeMap::new() }
+        Self { version: VERSION, language, studios: BTreeMap::new(), personal: true, notes: false }
     }
 }
 pub fn stored(c: &Connection) -> R<Option<Layout>> {
@@ -237,7 +253,7 @@ fn work_name(released: &str, title: &str, words: &Words) -> String {
 fn with_suffix(name: &str, suffix: &str) -> String {
     format!("{}{suffix}", cut(name, NAME_BYTES - suffix.len()))
 }
-fn looks_like_work(name: &str) -> bool {
+pub fn looks_like_work(name: &str) -> bool {
     crate::re!(r"^\[\d{4}(-\d{2}(-\d{2})?)?\] ").is_match(name)
         || Language::ALL.iter().any(|l| name.starts_with(l.words().no_date))
 }
@@ -397,22 +413,26 @@ impl Planner {
         let (studio, name, vndb) = self.wanted(c, work)?;
         let studio = self.existing(Path::new(""), studio);
         let folder = PathBuf::from(&studio);
-        if !self.taken(&folder, &name, None) {
-            return Ok((studio, name));
-        }
-        if let Some(id) = vndb {
-            let named = with_suffix(&name, &format!(" [{id}]"));
-            if !self.taken(&folder, &named, None) {
-                return Ok((studio, named));
-            }
-        }
+        let told_apart = vndb.as_ref().map(|id| with_suffix(&name, &format!(" [{id}]")));
         let numbered = (2..).map(|n| with_suffix(&name, &format!(" ({n})")));
-        for named in numbered {
-            if !self.taken(&folder, &named, None) {
+        for named in [name.clone()].into_iter().chain(told_apart).chain(numbered) {
+            if !self.taken(&folder, &named, None)
+                || self.left_behind(c, &folder.join(&named), work, vndb.as_deref())?
+            {
                 return Ok((studio, named));
             }
         }
         unreachable!()
+    }
+    /// Whether a folder on the disk says it is of this work, as one does where a person changed what Galroon wrote
+    /// before all files were put back.
+    fn left_behind(&self, c: &Connection, folder: &Path, work: &str, vndb: Option<&str>) -> R<bool> {
+        let Some(root) = &self.root else { return Ok(false) };
+        let own = crate::info::read(&root.join(folder).join(crate::info::DATA)).is_some_and(|info| {
+            info.id == work || vndb.is_some_and(|id| info.vndb_id.as_deref() == Some(id))
+        });
+        // Two cards of one VNDB work, such as an original and its remake, have a folder each.
+        Ok(own && !holds_another(c, folder, work)?)
     }
     /// Where the parts go. `own` is where they are in the library now, which is not in their way.
     pub fn place(
@@ -502,6 +522,15 @@ pub fn folders(relative: &str) -> Option<(String, String)> {
     let parts: Vec<&str> = Path::new(relative).components().filter_map(|p| p.as_os_str().to_str()).collect();
     (parts.len() > 2 && looks_like_work(parts[1])).then(|| (parts[0].to_owned(), parts[1].to_owned()))
 }
+/// Whether files of another work lie in this work folder.
+fn holds_another(c: &Connection, folder: &Path, work: &str) -> R<bool> {
+    let (from, to) = crate::scan::below(&folder.to_string_lossy());
+    sql(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM resources r JOIN roots t ON t.id=r.root_id WHERE t.role='managed' AND r.relative_path>=?1 AND r.relative_path<?2 AND r.work_id IS NOT NULL AND r.work_id!=?3)",
+        params![from, to, work],
+        |r| r.get(0),
+    ))
+}
 /// Keeps what an approved plan settles: the layout itself and the folder of the studio. Refuses a plan whose work
 /// folder has meanwhile become that of another work.
 pub fn settle(c: &Connection, pid: &str) -> R<()> {
@@ -512,13 +541,7 @@ pub fn settle(c: &Connection, pid: &str) -> R<()> {
     ))?;
     let (Some((studio, name)), Some(work)) = (folders(&relative), work) else { return Ok(()) };
     let Some(mut layout) = current(c, Language::default())? else { return Ok(()) };
-    let (from, to) = crate::scan::below(&Path::new(&studio).join(&name).to_string_lossy());
-    let other: bool = sql(c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM resources r JOIN roots t ON t.id=r.root_id WHERE t.role='managed' AND r.relative_path>=?1 AND r.relative_path<?2 AND r.work_id IS NOT NULL AND r.work_id!=?3)",
-        params![from, to, work],
-        |r| r.get(0),
-    ))?;
-    if other {
+    if holds_another(c, &Path::new(&studio).join(&name), &work)? {
         return Err(say::PLAN_CHANGED.into());
     }
     if let Some(m) = maker(c, &Pages::beside(c), &work)? {
@@ -574,17 +597,21 @@ pub fn overview(c: &Connection) -> R<Value> {
     Ok(json!({
         "managed_root": managed,
         "legacy": managed.is_some() && layout.is_none(),
+        "personal": known.personal,
+        "notes": known.notes,
         "language": layout.map(|l| l.language),
         "languages": languages,
         "studios": studios,
     }))
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     /// Also moves a library with old names on to the new ones. Files that are filed already stay where they are.
     language: Option<Language>,
     studio: Option<StudioChange>,
+    personal: Option<bool>,
+    notes: Option<bool>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -614,14 +641,25 @@ pub fn change(c: &Connection, change: Change) -> R<()> {
             }
         }
     }
-    store(c, &layout)
+    layout.personal = change.personal.unwrap_or(layout.personal);
+    layout.notes = change.notes.unwrap_or(layout.notes);
+    store(c, &layout)?;
+    // The files that explain the library follow the settings.
+    sql(crate::catalog_changes::bump(c))
+}
+/// With what keeps the files that explain the library from being written, if something does.
+fn described(a: &crate::App) -> R<Value> {
+    let mut found = overview(&a.db.read())?;
+    found["info_error"] = json!(a.library_info.error());
+    say::label(&mut found, "info_error");
+    Ok(found)
 }
 pub async fn read(
     axum::extract::State(a): axum::extract::State<crate::App>,
     h: axum::http::HeaderMap,
 ) -> crate::Result<Value> {
     crate::access::authenticate(&a, &h)?;
-    let found = tokio::task::spawn_blocking(move || overview(&a.db.read()))
+    let found = tokio::task::spawn_blocking(move || described(&a))
         .await
         .map_err(|e| crate::ApiError(e.to_string()))??;
     Ok(axum::Json(found))
@@ -640,7 +678,7 @@ pub async fn save(
             change(&tx, v)?;
             sql(tx.commit())?;
         }
-        overview(&a.db.read())
+        described(&a)
     })
     .await
     .map_err(|e| crate::ApiError(e.to_string()))??;
@@ -708,4 +746,4 @@ pub fn position(c: &Connection, rid: &str) -> R<Option<PathBuf>> {
 }
 #[cfg(test)]
 #[path = "filing_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -414,6 +414,12 @@ const en = {
   filingLegacy: 'Old folder names',
   filingLegacyHint:
     'This library uses the names of an earlier version. Choose a language to file by studio from now on.',
+  filingPersonal: 'Write status, rating and tags into the library',
+  filingPersonalHint:
+    'Every filed work gets a text file, its cover and a data file, so the library explains itself without Galroon.',
+  filingNotes: 'Write notes as well',
+  filingNotesHint: 'Anyone who can open the library folder can read them.',
+  filingInfoError: 'The files that describe each work could not be written: {{reason}}',
   filingStudios: 'Studio folders',
   filingStudiosHint:
     'Give a studio another folder name, or give two studios the same one to keep them together.',
