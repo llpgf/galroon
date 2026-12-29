@@ -4,7 +4,7 @@ import { TEXT_SIZES, setTextSize, useTextSize, type TextSize } from '../../app/t
 import type { ThemeChoice } from '../../app/themeChoice';
 import { isDesktop } from '../../core/api';
 import { readStored, writeStored } from '../../core/storage';
-import { resolveLanguage } from '../../i18n/i18n';
+import { LANGUAGES, resolveLanguage } from '../../i18n/languages';
 import { Segmented } from '../../ui/Segmented';
 import { SettingsGroup, SettingsRow, Switch } from './parts';
 
@@ -68,8 +68,11 @@ export function AppearancePanel() {
             }}
           >
             <option value="system">{t('system')}</option>
-            <option value="en">English</option>
-            <option value="zh-TW">繁體中文</option>
+            {LANGUAGES.map(({ code, name }) => (
+              <option key={code} value={code} lang={code}>
+                {name}
+              </option>
+            ))}
           </select>
         </SettingsRow>
         <SettingsRow id="safe" title={t('safeMode')} hint={t('safeHint')}>

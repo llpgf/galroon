@@ -1,5 +1,9 @@
-// Traditional Chinese (Taiwan). Keys missing here fall back to English.
-export const zhTW: Record<string, string> = {
+// Traditional Chinese (Taiwan).
+import { withCore } from '../coreMessages';
+import type { Words } from '../i18n';
+import { core } from './core.zh-TW';
+
+export const zhTW: Words = {
   // Test build
   trialMark: '測試版',
   trialTitle: 'Galroon 測試版',
@@ -887,8 +891,8 @@ export const zhTW: Record<string, string> = {
   smartOrderNewest: '發售年份，新到舊',
   smartOrderOldest: '發售年份，舊到新',
   smartIncomplete: '把每個條件填完，就會顯示結果數量',
-  smartMatches: '符合 {{count}} 部',
-  smartUnknown: '{{count}} 部資料不足，無法判斷',
+  smartMatches_other: '符合 {{count}} 部',
+  smartUnknown_other: '{{count}} 部資料不足，無法判斷',
   smartUnknownWhy:
     '這些作品缺少規則需要的資料，例如還沒從 VNDB 取得的標籤、品牌或發售年份，所以沒有列入。想一起列入，可以在條件勾選「資料不足也列入」。',
   smartNoMatches: '目前沒有符合的作品',
@@ -2185,7 +2189,7 @@ export const zhTW: Record<string, string> = {
   completed: '已完成',
   on_hold: '暫緩',
   dropped: '已放棄',
-  works: '部作品',
+  works: '作品',
   resources: '個資源',
   files: '個檔案',
   localCore: '本機 Core',
@@ -2268,7 +2272,6 @@ export const zhTW: Record<string, string> = {
   stageMatch: '待配對',
   stageFile: '待歸檔',
   stageAll: '全部檔案',
-  filesCount_one: '{{count}} 個檔案',
   filesCount_other: '{{count}} 個檔案',
   moreActionsFor: '{{name}}的更多動作',
   filed: '已歸檔',
@@ -2335,7 +2338,6 @@ export const zhTW: Record<string, string> = {
   planFailed_other: '有 {{count}} 個檔案沒有移動，列在最前面。',
   planReversed: '這次移動已經復原。',
   approve: '核准',
-  executeCount_one: '現在移動 {{count}} 個檔案',
   executeCount_other: '現在移動 {{count}} 個檔案',
   from: '從',
   to: '到',
@@ -2476,6 +2478,8 @@ export const zhTW: Record<string, string> = {
   translationKeyKeepPlaceholder: '留空維持已儲存的金鑰',
   translationKeyPlaceholder: '輸入 API Key（本機 localhost 可留空）',
   translationTargetLang: '翻譯成',
+  translationTargetLangHint: '新譯文用這個語言。在作品和角色頁可以另外選。',
+  translationPageLang: '譯文的語言',
   translationKeepOriginalNames: '保留角色的日文原名',
   translationKeepOriginalNamesHint: '人名沿用 VNDB 的漢字與假名，不另外翻譯。',
   translationPromptTitle: '自訂提示詞（選填）',
@@ -2487,6 +2491,7 @@ export const zhTW: Record<string, string> = {
   translationTest: '測試連線',
   translationTestOk: '連線成功（{{model}} · {{ms}} ms）',
   translationBatchTitle: '翻譯整個收藏',
+  translationBatchInto: '會用 {{model}} 翻譯成{{language}}，費用算在你自己的服務帳號。',
   translationBatch_works: '作品介紹',
   translationBatch_characters: '角色簡介',
   translationBatchLeft: '{{total}} 筆中有 {{left}} 筆未翻譯',
@@ -2497,7 +2502,7 @@ export const zhTW: Record<string, string> = {
   translationBatchStartCharacters: '翻譯 {{count}} 筆',
   translationBatchStartAll: '全部翻譯',
   translationBatchNone: '所有符合條件的介紹皆已完成翻譯。',
-  translationBatchProgress: '翻譯中 {{done}} / {{total}}（失敗：{{failed}}）',
+  translationBatchProgress: '正在翻譯成{{language}}：{{done}} / {{total}}（失敗：{{failed}}）',
   translationBatchStopped: '已停止批次翻譯。',
   translationBatchDone: '批次翻譯結束：成功 {{translated}} 筆，失敗 {{failed}} 筆。',
   translateDescription: '翻譯介紹',
@@ -2519,3 +2524,4 @@ export const zhTW: Record<string, string> = {
   cancelled: '已取消',
   cancelling: '取消中',
 };
+export default withCore(zhTW, core);

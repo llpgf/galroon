@@ -101,11 +101,26 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
-/* Taiwanese glyph forms for the interface; Japanese titles carry their own language and keep Japanese forms. */
-:root:lang(zh-TW) {
-  --font-ui:
+/* Each kind of Chinese in its own glyph forms; Japanese titles carry their own language and keep Japanese forms. */
+:root {
+  --font-zh-tw:
     var(--font-latin), "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC",
     "Noto Sans TC", sans-serif;
+  --font-zh-cn:
+    var(--font-latin), "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC",
+    "Noto Sans SC", sans-serif;
+}
+:root:lang(zh-TW) {
+  --font-ui: var(--font-zh-tw);
+}
+:root:lang(zh-CN) {
+  --font-ui: var(--font-zh-cn);
+}
+[lang="zh-TW"] {
+  font-family: var(--font-zh-tw);
+}
+[lang="zh-CN"] {
+  font-family: var(--font-zh-cn);
 }
 [lang="ja"] {
   font-family: var(--font-ja);

@@ -466,7 +466,7 @@ kbd > svg {
   overflow-wrap: anywhere;
   quotes: "「" "」";
 }
-:root:lang(en) .evidence q {
+:root:is(:lang(en), :lang(zh-CN)) .evidence q {
   quotes: "“" "”";
 }
 .finder-list {
