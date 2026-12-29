@@ -23,6 +23,18 @@ pub struct Item {
     pub sha256: String,
     pub size: u64,
     pub retained: Option<String>,
+    /// Set instead of `sha256` for a rename on one local disk, which does not touch the content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<crate::moves::Mark>,
+    /// Undo only: the file number differs from the one of the move, so only size and time say it is the same file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub loose: bool,
+}
+impl Item {
+    /// What the journal keeps to tell which content was moved.
+    fn fingerprint(&self) -> String {
+        self.mark.as_ref().map_or_else(|| self.sha256.clone(), |m| format!("file:{}:{}", m.file, m.mtime))
+    }
 }
 pub fn hash(p: &Path) -> R<(u64, String)> {
     let before = fs::symlink_metadata(p).map_err(|e| crate::say::file_error(p, &e))?;
@@ -73,7 +85,7 @@ fn system_link(p: &Path, m: &fs::Metadata) -> bool {
 fn system_link(_: &Path, _: &fs::Metadata) -> bool {
     false
 }
-fn existing_parent(p: &Path) -> R<PathBuf> {
+pub(crate) fn existing_parent(p: &Path) -> R<PathBuf> {
     let mut p = p.to_path_buf();
     while !p.exists() {
         if !p.pop() {
@@ -85,27 +97,9 @@ fn existing_parent(p: &Path) -> R<PathBuf> {
 fn same_volume(a: &Path, b: &Path) -> R<bool> {
     #[cfg(windows)]
     {
-        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
-        fn volume(p: &Path) -> R<u32> {
-            let f = fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(0x02000000)
-                .open(p)
-                .map_err(|e| e.to_string())?;
-            let mut info = unsafe {
-                std::mem::zeroed::<windows_sys::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION>()
-            };
-            if unsafe {
-                windows_sys::Win32::Storage::FileSystem::GetFileInformationByHandle(
-                    f.as_raw_handle(),
-                    &mut info,
-                )
-            } == 0
-            {
-                return Err(std::io::Error::last_os_error().to_string());
-            }
-            Ok(info.dwVolumeSerialNumber)
-        }
+        let volume = |p: &Path| {
+            crate::moves::handle_info(p).map(|info| info.dwVolumeSerialNumber).map_err(|e| e.to_string())
+        };
         Ok(volume(a)? == volume(b)?)
     }
     #[cfg(not(windows))]
@@ -136,58 +130,24 @@ pub(crate) fn publish(a: &Path, b: &Path) -> R<()> {
     }
     fs::create_dir_all(b.parent().ok_or("Missing destination parent")?).map_err(|e| e.to_string())?;
     validate_chain(b)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        let aw: Vec<u16> = a.as_os_str().encode_wide().chain(Some(0)).collect();
-        let bw: Vec<u16> = b.as_os_str().encode_wide().chain(Some(0)).collect();
-        // Antivirus/indexer handles can briefly deny a directory rename. Every
-        // retry retains the kernel's no-replace guarantee and rechecks links.
-        for attempt in 0..6 {
-            validate_chain(a)?;
-            validate_chain(b)?;
-            if b.exists() {
-                return Err(crate::say::DESTINATION_EXISTS.into());
-            }
-            if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(aw.as_ptr(), bw.as_ptr(), 0x8) }
-                != 0
-            {
-                break;
-            }
-            let error = std::io::Error::last_os_error();
-            if attempt == 5 || !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
-                return Err(move_error(a, b, &error));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100 * (attempt + 1)));
-        }
-    }
-    // The kernel refuses to replace an existing target, so a racing writer can never be overwritten.
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        let ac = std::ffi::CString::new(a.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-        let bc = std::ffi::CString::new(b.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+    // Antivirus/indexer handles can briefly deny a directory rename on Windows. Every retry retains the kernel's
+    // no-replace guarantee and rechecks links.
+    let attempts = if cfg!(windows) { 6 } else { 1 };
+    for attempt in 1..=attempts {
         validate_chain(a)?;
         validate_chain(b)?;
-        #[cfg(target_os = "macos")]
-        let rc = unsafe { libc::renamex_np(ac.as_ptr(), bc.as_ptr(), libc::RENAME_EXCL) };
-        #[cfg(target_os = "linux")]
-        let rc = unsafe {
-            libc::renameat2(libc::AT_FDCWD, ac.as_ptr(), libc::AT_FDCWD, bc.as_ptr(), libc::RENAME_NOREPLACE)
-        };
-        if rc != 0 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() == std::io::ErrorKind::AlreadyExists {
-                return Err(crate::say::DESTINATION_EXISTS.into());
-            }
+        if b.exists() {
+            return Err(crate::say::DESTINATION_EXISTS.into());
+        }
+        let Err(error) = crate::moves::rename_new(a, b) else { break };
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            return Err(crate::say::DESTINATION_EXISTS.into());
+        }
+        if attempt == attempts || !matches!(error.raw_os_error(), Some(5 | 32 | 33)) {
             return Err(move_error(a, b, &error));
         }
+        std::thread::sleep(std::time::Duration::from_millis(100 * attempt));
     }
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-    {
-        return Err("Mutation adapter is not available on this platform".into());
-    }
-    #[allow(unreachable_code)]
     Ok(())
 }
 pub fn safe_name(s: &str) -> String {
@@ -262,6 +222,10 @@ pub fn layout(
     (folder, release_folder)
 }
 pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
+    organize_checked(db, rid, destination, false)
+}
+/// With `read_all` every file is read and compared before and after the move, also where that is not needed.
+pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -> R<Value> {
     let origin = {
         let c = db.lock().map_err(|e| e.to_string())?;
         crate::roots::require_files_idle(&c)?;
@@ -330,6 +294,12 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
         rid,
         &title,
     );
+    crate::trial::files([source.as_path(), dest.as_path()])?;
+    let beside = match source.parent() {
+        Some(parent) if source != scan::canonical(Path::new(&root))? => parent,
+        _ => &source,
+    };
+    let quick = crate::moves::probe(beside, &dest)? && !read_all;
     let mut items = Vec::new();
     for (fid, p) in files {
         let p = scan::canonical(Path::new(&p))?;
@@ -349,7 +319,13 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
         if !same_volume(&p, &dest)? {
             return Err(crate::say::MANAGED_OTHER_VOLUME.into());
         }
-        let (size, sha256) = hash(&p)?;
+        let (size, sha256, mark) = if quick {
+            let (size, mark) = crate::moves::mark(&p)?;
+            (size, String::new(), Some(mark))
+        } else {
+            let (size, sha256) = hash(&p)?;
+            (size, sha256, None)
+        };
         items.push(Item {
             id: id(),
             file_id: fid,
@@ -358,6 +334,8 @@ pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
             sha256,
             size,
             retained: None,
+            mark,
+            loose: false,
         });
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
@@ -462,6 +440,13 @@ pub fn approve(db: &Db, pid: &str, digest: &str) -> R<()> {
 }
 fn verify(p: &Path, item: &Item) -> R<()> {
     validate_chain(p)?;
+    if let Some(mark) = &item.mark {
+        let (size, now) = crate::moves::mark(p)?;
+        if size != item.size || now != *mark {
+            return Err(crate::say::PLAN_CONTENT_CHANGED.into());
+        }
+        return Ok(());
+    }
     let (size, h) = hash(p)?;
     if size != item.size || h != item.sha256 {
         return Err(crate::say::PLAN_CONTENT_CHANGED.into());
@@ -489,6 +474,16 @@ pub fn execute(db: &Db, pid: &str) -> R<Value> {
             crate::undo::validate(&c, pid, &items)?;
         }
         crate::managed_root::select_plan(&c, pid)?;
+        // Find out that a folder cannot be written before the first file is on its way.
+        if let Some(item) = items.iter().find(|i| Path::new(&i.source).exists()) {
+            let from = Path::new(&item.source).parent().ok_or("Missing source parent")?;
+            let to = Path::new(&item.target).parent().ok_or("Missing destination parent")?;
+            if let Err(e) = crate::moves::probe(from, &existing_parent(to)?) {
+                c.execute("UPDATE plans SET state='failed' WHERE id=?1 AND state='approved'", [pid])
+                    .map_err(|e| e.to_string())?;
+                return Err(e);
+            }
+        }
         c.execute("UPDATE plans SET state='executing' WHERE id=?1", [pid]).map_err(|e| e.to_string())?;
         (kind, items)
     };
@@ -507,12 +502,89 @@ pub fn execute(db: &Db, pid: &str) -> R<Value> {
     }
     result
 }
+/// Every folder of the collection, as the file system spells it.
+fn root_paths(c: &rusqlite::Connection) -> R<Vec<PathBuf>> {
+    let mut s = c.prepare("SELECT path FROM roots").map_err(|e| e.to_string())?;
+    let rows = s.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?;
+    rows.map(|r| {
+        let path = PathBuf::from(r.map_err(|e| e.to_string())?);
+        Ok(scan::canonical(&path).unwrap_or(path))
+    })
+    .collect()
+}
+/// Renames the folder of a resource in one step when nothing else is in it: all of it arrives or none does. The
+/// journal is written first, so after a crash the files are found in the new place like any that were moved.
+/// Answers how many files stand in the way of that, or None when the files have to go one by one.
+fn move_whole(db: &Db, pid: &str, items: &[Item]) -> R<Option<usize>> {
+    let (to, roots, started) = {
+        let c = db.lock().map_err(|e| e.to_string())?;
+        let to: Option<PathBuf> = c
+            .query_row("SELECT root_path,relative_path FROM plan_locations WHERE plan_id=?1", [pid], |r| {
+                Ok(Path::new(&r.get::<_, String>(0)?).join(r.get::<_, String>(1)?))
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let started: bool = c
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM operations WHERE plan_id=?1 AND state='completed')",
+                [pid],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        (to, root_paths(&c)?, started)
+    };
+    let Some(to) = to.filter(|_| !started) else { return Ok(None) };
+    let Some(from) = crate::moves::whole_folder(items, &to, &roots) else { return Ok(None) };
+    let record = |c: &rusqlite::Connection, item: &Item, state: &str, error: &str| {
+        c.execute("INSERT INTO operations(id,plan_id,source,target,state,fingerprint,error) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET state=excluded.state,error=excluded.error",params![item.id,pid,item.source,item.target,state,item.fingerprint(),error]).map(|_| ()).map_err(|e| e.to_string())
+    };
+    let changed: Vec<(&Item, String)> = items
+        .iter()
+        .filter_map(|item| verify(Path::new(&item.source), item).err().map(|e| (item, e)))
+        .collect();
+    let mut c = db.lock().map_err(|e| e.to_string())?;
+    if !changed.is_empty() {
+        for (item, error) in &changed {
+            record(&c, item, "conflict", error)?;
+        }
+        return Ok(Some(changed.len()));
+    }
+    let tx = c.transaction().map_err(|e| e.to_string())?;
+    for item in items {
+        record(&tx, item, "prepared", "")?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    if let Err(error) = no_replace_move(&from, &to) {
+        c.execute("DELETE FROM operations WHERE plan_id=?1 AND state='prepared'", [pid])
+            .map_err(|e| e.to_string())?;
+        record(&c, &items[0], "conflict", &error)?;
+        return Ok(Some(1));
+    }
+    Ok(Some(0))
+}
+/// Removes the system files that kept folders of a finished move from being removed with it.
+pub fn tidy(db: &Db, pid: &str) -> R<Value> {
+    let c = db.lock().map_err(|e| e.to_string())?;
+    crate::roots::require_files_idle(&c)?;
+    let payload: String = c
+        .query_row(
+            "SELECT items FROM plans WHERE id=?1 AND state='completed' AND kind IN ('organize','undo_organize')",
+            [pid],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let items: Vec<Item> = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
+    crate::trial::files(items.iter().map(|i| Path::new(&i.source)))?;
+    Ok(json!({"id":pid,"left":crate::moves::tidy(&items, &root_paths(&c)?, true)}))
+}
 /// Moves each file that is still in its old place. A plan of which nothing moved ends as `failed` and leaves the
 /// files free for another plan; one that moved a part stays `partial` until it is finished.
 fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
-    let mut failed = 0;
+    let filing = ["organize", "undo_organize"].contains(&kind);
+    let blocked = if filing { move_whole(db, pid, items)?.unwrap_or(0) } else { 0 };
+    let mut failed = blocked;
     let mut moved = false;
-    for item in items {
+    for item in items.iter().filter(|_| blocked == 0) {
         let result = (|| -> R<()> {
             let state: Option<String> = {
                 let c = db.lock().map_err(|e| e.to_string())?;
@@ -536,7 +608,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
                 }
                 {
                     let c = db.lock().map_err(|e| e.to_string())?;
-                    c.execute("INSERT INTO operations(id,plan_id,source,target,state,fingerprint) VALUES(?1,?2,?3,?4,'prepared',?5) ON CONFLICT(id) DO UPDATE SET state='prepared',error=''",params![item.id,pid,item.source,item.target,item.sha256]).map_err(|e|e.to_string())?;
+                    c.execute("INSERT INTO operations(id,plan_id,source,target,state,fingerprint) VALUES(?1,?2,?3,?4,'prepared',?5) ON CONFLICT(id) DO UPDATE SET state='prepared',error=''",params![item.id,pid,item.source,item.target,item.fingerprint()]).map_err(|e|e.to_string())?;
                 }
                 no_replace_move(source, target)?;
             } else if state.is_none() {
@@ -614,7 +686,7 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
         if let Err(e) = result {
             failed += 1;
             let c = db.lock().map_err(|e| e.to_string())?;
-            c.execute("INSERT INTO operations(id,plan_id,source,target,state,fingerprint,error) VALUES(?1,?2,?3,?4,'conflict',?5,?6) ON CONFLICT(id) DO UPDATE SET state='conflict',error=excluded.error",params![item.id,pid,item.source,item.target,item.sha256,e]).map_err(|e|e.to_string())?;
+            c.execute("INSERT INTO operations(id,plan_id,source,target,state,fingerprint,error) VALUES(?1,?2,?3,?4,'conflict',?5,?6) ON CONFLICT(id) DO UPDATE SET state='conflict',error=excluded.error",params![item.id,pid,item.source,item.target,item.fingerprint(),e]).map_err(|e|e.to_string())?;
         }
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
@@ -624,12 +696,15 @@ fn run_items(db: &Db, pid: &str, kind: &str, items: &[Item]) -> R<Value> {
         (_, true) => "partial",
         (_, false) => "failed",
     };
-    if failed == 0 && ["organize", "undo_organize"].contains(&kind) {
+    if failed == 0 && filing {
         tx.execute("UPDATE resources SET revision=revision+1,root_id=(SELECT rt.id FROM plan_locations l JOIN roots rt ON rt.path=l.root_path WHERE l.plan_id=?1),relative_path=(SELECT relative_path FROM plan_locations WHERE plan_id=?1) WHERE id=(SELECT resource_id FROM plan_locations WHERE plan_id=?1)",[pid]).map_err(|e|e.to_string())?;
     }
     tx.execute("UPDATE plans SET state=?2 WHERE id=?1", params![pid, state]).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(json!({"id":pid,"state":state,"failed":failed,"total":items.len()}))
+    // Only now, when nothing needs the old folders any more.
+    let left =
+        if failed == 0 && filing { crate::moves::tidy(items, &root_paths(&c)?, false) } else { vec![] };
+    Ok(json!({"id":pid,"state":state,"failed":failed,"total":items.len(),"left":left}))
 }
 pub fn isolate(db: &Db, fid: &str, keep: &str, dest: &str) -> R<Value> {
     if fid == keep {
@@ -685,6 +760,8 @@ pub fn isolate(db: &Db, fid: &str, keep: &str, dest: &str) -> R<Value> {
             sha256,
             size,
             retained: Some(retained.to_string_lossy().into()),
+            mark: None,
+            loose: false,
         }],
     )
 }
@@ -697,7 +774,21 @@ pub fn restore(db: &Db, qid: &str) -> R<Value> {
         return Err(crate::say::RESTORE_OCCUPIED.into());
     }
     let (size, sha256) = hash(Path::new(&source))?;
-    store(db, "restore", vec![Item { id: id(), file_id: fid, source, target, sha256, size, retained: None }])
+    store(
+        db,
+        "restore",
+        vec![Item {
+            id: id(),
+            file_id: fid,
+            source,
+            target,
+            sha256,
+            size,
+            retained: None,
+            mark: None,
+            loose: false,
+        }],
+    )
 }
 
 #[cfg(test)]
@@ -906,7 +997,7 @@ mod tests {
         let pid = p["id"].as_str().unwrap();
         approve(&db, pid, p["digest"].as_str().unwrap()).unwrap();
         assert!(execute(&db, left["id"].as_str().unwrap()).is_err());
-        // Something is in the way of every file.
+        // Something is in the way.
         for item in p["items"].as_array().unwrap() {
             let target = Path::new(item["target"].as_str().unwrap());
             fs::create_dir_all(target.parent().unwrap()).unwrap();
@@ -914,6 +1005,7 @@ mod tests {
         }
         let result = execute(&db, pid).unwrap();
         assert_eq!((&result["state"], &result["failed"]), (&json!("failed"), &json!(2)));
+        assert!(Path::new(p["items"][0]["source"].as_str().unwrap()).is_file());
         assert_eq!(waiting(&db), (1, 0));
         for item in p["items"].as_array().unwrap() {
             assert_eq!(fs::read(item["target"].as_str().unwrap()).unwrap(), b"in the way");
@@ -938,6 +1030,104 @@ mod tests {
         fs::remove_file(blocked).unwrap();
         assert_eq!(execute(&db, pid).unwrap()["state"], "completed");
         assert_eq!(waiting(&db), (0, 0));
+    }
+    /// Plans, approves and carries out one filing.
+    fn file(db: &Db, rid: &str, dest: &Path) -> (Value, Value) {
+        let p = organize(db, rid, dest.to_str().unwrap()).unwrap();
+        approve(db, p["id"].as_str().unwrap(), p["digest"].as_str().unwrap()).unwrap();
+        let done = execute(db, p["id"].as_str().unwrap()).unwrap();
+        (p, done)
+    }
+    #[test]
+    fn a_folder_moves_as_one_with_what_a_scan_leaves_out() {
+        let (t, db, rid, dest) = folder_to_file();
+        let game = t.path().join("source/Game");
+        fs::create_dir_all(game.join("empty")).unwrap();
+        fs::write(game.join("Thumbs.db"), b"system").unwrap();
+        let (p, done) = file(&db, &rid, &dest);
+        assert_eq!((&done["state"], &done["left"]), (&json!("completed"), &json!([])));
+        assert!(!game.exists() && t.path().join("source").exists());
+        let new = Path::new(p["items"][0]["target"].as_str().unwrap()).parent().unwrap();
+        assert!(new.join("empty").is_dir() && new.join("Thumbs.db").is_file());
+    }
+    #[test]
+    fn a_folder_with_an_unknown_file_is_filed_one_by_one_and_stays() {
+        let (t, db, rid, dest) = folder_to_file();
+        let game = t.path().join("source/Game");
+        let p = organize(&db, &rid, dest.to_str().unwrap()).unwrap();
+        approve(&db, p["id"].as_str().unwrap(), p["digest"].as_str().unwrap()).unwrap();
+        fs::write(game.join("late.txt"), b"came later").unwrap();
+        assert_eq!(execute(&db, p["id"].as_str().unwrap()).unwrap()["state"], "completed");
+        assert_eq!(fs::read(game.join("late.txt")).unwrap(), b"came later");
+        assert_eq!(fs::read_dir(&game).unwrap().count(), 1);
+    }
+    #[test]
+    fn system_files_left_behind_are_removed_only_when_asked() {
+        let (t, db, rid, dest) = folder_to_file();
+        let game = t.path().join("source/Game");
+        fs::write(game.join("Thumbs.db"), b"system").unwrap();
+        let p = organize(&db, &rid, dest.to_str().unwrap()).unwrap();
+        let pid = p["id"].as_str().unwrap();
+        approve(&db, pid, p["digest"].as_str().unwrap()).unwrap();
+        // Its folder exists already, so the files go one by one and the system file does not go along.
+        fs::create_dir_all(Path::new(p["items"][0]["target"].as_str().unwrap()).parent().unwrap()).unwrap();
+        let done = execute(&db, pid).unwrap();
+        let left = scan::canonical(&game).unwrap();
+        assert_eq!((&done["state"], &done["left"]), (&json!("completed"), &json!([left])));
+        assert!(game.join("Thumbs.db").exists());
+        assert_eq!(tidy(&db, pid).unwrap()["left"], json!([]));
+        assert!(!game.exists() && t.path().join("source").exists());
+    }
+    #[test]
+    fn a_file_that_changed_since_the_preview_keeps_the_whole_folder_in_place() {
+        for read_all in [false, true] {
+            let (t, db, rid, dest) = folder_to_file();
+            let game = t.path().join("source/Game");
+            let p = organize_checked(&db, &rid, dest.to_str().unwrap(), read_all).unwrap();
+            assert_eq!(p["items"][0].get("mark").is_none(), read_all, "{p}");
+            approve(&db, p["id"].as_str().unwrap(), p["digest"].as_str().unwrap()).unwrap();
+            fs::write(game.join("b.bin"), b"changed").unwrap();
+            let done = execute(&db, p["id"].as_str().unwrap()).unwrap();
+            assert_eq!((&done["state"], &done["failed"]), (&json!("failed"), &json!(1)));
+            assert!(game.join("a.bin").is_file() && game.join("b.bin").is_file());
+            assert_eq!(waiting(&db), (1, 0));
+        }
+    }
+    #[test]
+    fn a_folder_moved_before_a_crash_is_recorded_on_the_next_try() {
+        let (_t, db, rid, dest) = folder_to_file();
+        let p = organize(&db, &rid, dest.to_str().unwrap()).unwrap();
+        let pid = p["id"].as_str().unwrap();
+        approve(&db, pid, p["digest"].as_str().unwrap()).unwrap();
+        let items: Vec<Item> = serde_json::from_value(p["items"].clone()).unwrap();
+        assert_eq!(move_whole(&db, pid, &items).unwrap(), Some(0));
+        // Core stopped here: the folder is in its new place and no file is recorded there yet.
+        assert_eq!(execute(&db, pid).unwrap()["state"], "completed");
+        assert_eq!(waiting(&db), (0, 0));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_core_may_not_write_is_reported_before_anything_moves() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let (t, db, rid, dest) = folder_to_file();
+        let mode = |bits| fs::set_permissions(&dest, fs::Permissions::from_mode(bits)).unwrap();
+        mode(0o555);
+        let refused = organize(&db, &rid, dest.to_str().unwrap()).unwrap_err();
+        mode(0o755);
+        assert_eq!(crate::say::find(&refused).unwrap().message.code, "folder_not_writable");
+        let p = organize(&db, &rid, dest.to_str().unwrap()).unwrap();
+        let pid = p["id"].as_str().unwrap();
+        approve(&db, pid, p["digest"].as_str().unwrap()).unwrap();
+        mode(0o555);
+        let refused = execute(&db, pid).unwrap_err();
+        mode(0o755);
+        assert_eq!(crate::say::find(&refused).unwrap().message.code, "folder_not_writable");
+        assert!(t.path().join("source/Game/a.bin").is_file());
+        assert_eq!(waiting(&db), (1, 0));
+        assert_eq!(execute(&db, pid).unwrap()["state"], "completed");
     }
     #[test]
     fn organized_resource_can_be_organized_again() {

@@ -96,7 +96,12 @@ export function PlanReview({
       onClose={onClose}
       footer={
         <>
-          {canWrite && plan.state === 'ready' && <p className="hint">{t('planBody')}</p>}
+          {canWrite && plan.state === 'ready' && (
+            <p className="hint">
+              {t('planBody')}
+              {plan.kind === 'organize' && <> {t('moveOldPaths')}</>}
+            </p>
+          )}
           {undoable && plan.has_origin && (
             <Button
               icon={<Undo2 size={16} />}
@@ -146,6 +151,7 @@ export function PlanReview({
           {t('undoPlanHint')}
         </Notice>
       )}
+      {open && plan.items.some(item => item.loose) && <Notice tone="warn">{t('undoLoose')}</Notice>}
       {plan.reversed_by && (
         <Notice
           action={

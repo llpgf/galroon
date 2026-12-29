@@ -155,6 +155,12 @@ export const core: Record<CoreCode, string> = {
   match_weak: '名前が短すぎるか、候補を絞る手がかりが足りません。',
   merge_both_linked: '両方の作品が Bangumi と連携しています。先に片方を解除してから統合してください。',
   merge_both_synced: '両方の作品が VNDB のリストと連携しています。先に片方を解除してから統合してください。',
+  folder_read_only:
+    'Core は {{folder}} を読み取り専用で開いているため、ファイルを移動できません。NAS では、コンテナーに書き込みを許可してください。',
+  folder_not_writable:
+    'Core には {{folder}} に書き込む権限がありません。Core のアカウントに書き込みを許可してから、もう一度試してください。',
+  separate_mounts:
+    '{{from}} と {{to}} は別々にマウントされているため、移動できません。両方を、マウントした一つのフォルダーの中に置いてください。',
   move_failed: '{{from}} を {{to}} に移動できませんでした：{{reason}}',
   no_source_value: '{{field}} には、戻せる元の情報がありません。',
   no_vndb_source: 'この作品は VNDB と対応付けられていないため、更新できません。',

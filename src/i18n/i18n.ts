@@ -2187,6 +2187,18 @@ const en = {
   batchOrganizePart: '{{count}} moved only in part:',
   batchUnfinished_one: '{{count}} item was cut short while moving: {{title}}',
   batchUnfinished_other: '{{count}} items were cut short while moving: {{title}}',
+  moveOldPaths:
+    'Programs that use the old paths, such as BitTorrent clients that are seeding, will not find these files after the move.',
+  fileReadAll: 'Compare the full content',
+  fileReadAllHint:
+    'Reads every byte before and after the move. Core already checks that each file is the same one; this takes much longer.',
+  batchLeftFolders_one: '{{count}} old folder now holds only system files.',
+  batchLeftFolders_other: '{{count}} old folders now hold only system files.',
+  batchLeftRemove: 'Remove them',
+  undoLoose:
+    'The files are on another disk or were copied since the move. Only their size and date could be compared, not their content.',
+  batchUndoAlone:
+    'Only the size and date of these files can still be compared. Undo them one at a time under Activity → File plans.',
   batchFinish: 'Finish them',
   batchRetryFailed: 'Try these again',
   batchUndoFailed: '{{count}} could not be moved back:',
@@ -2582,7 +2594,7 @@ const en = {
   planKind_restore: 'Restore from quarantine',
   undoPlanTitle: 'Review undo',
   undoPlanHint:
-    'Files go back to where they were once you approve. Nothing is overwritten, empty folders stay, and your notes and metadata are untouched.',
+    'Files go back to where they were once you approve. Nothing is overwritten, and your notes and metadata are untouched.',
   undoMoveHint: "Undo prepares a plan that moves the files back. It won't overwrite anything.",
   legacyUndoUnavailable:
     'This older plan has no original-location snapshot. Automatic undo is unavailable for this record.',

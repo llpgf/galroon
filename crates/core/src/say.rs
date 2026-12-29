@@ -562,6 +562,15 @@ messages! {
             MANAGED_OTHER_VOLUME = "Managed folder must be on the same volume",
             QUARANTINE_OTHER_VOLUME = "Quarantine must be on the same volume",
         }
+        "folder_read_only" {
+            FOLDER_READ_ONLY = "{folder} is read-only for Core, so files cannot be moved. On a NAS, give the container write access to it.",
+        }
+        "folder_not_writable" {
+            FOLDER_NOT_WRITABLE = "Core may not write to {folder}. Give its account write access, then try again.",
+        }
+        "separate_mounts" {
+            SEPARATE_MOUNTS = "Files cannot be moved from {from} to {to}, because Core reaches them through separate mounts. Put both folders inside one mounted folder.",
+        }
         "match_first" {
             MATCH_FIRST = "Match this resource to a work first",
         }

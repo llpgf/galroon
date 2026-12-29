@@ -9,7 +9,7 @@
 - GitHub Actions `ubuntu-24.04` 建置 Linux x86_64 Core 與前端，產出一個 `galroon-nas-x86_64` artifact。NAS 可用記憶體約 1.3 GB，在 NAS 上執行 rustc 容易 OOM 且速度慢；Mac 也沒有 Docker，因此不採多階段 image 編譯或 Mac `docker save`／NAS `docker load`。
 - NAS 只以預先建好的檔案組裝 runtime image。使用 `ubuntu:24.04`，與 CI 的 glibc 世代一致，取代計畫的 debian-slim。安裝 `7zip`（7-Zip 23.01，執行檔為 `/usr/bin/7z`）與 CA 憑證，設定 `GALROON_7ZIP`。Core 與 `web/` 放在 `/opt/galroon/`，符合 `lib.rs` 的 `ServeDir` 路徑。
 - 不發布或拉取 Galroon registry image；image 只在 NAS 上建置及保留。首次建置仍需取得指定的 Ubuntu 基底 image 與 Ubuntu 套件。
-- 只掛載實際需要的 `/volume1/Backup/Galgame`，保留 NAS 原路徑與唯讀限制，不掛載整個 Backup。
+- 只掛載實際需要的 `/volume1/Backup/Galgame`，保留 NAS 原路徑，不掛載整個 Backup。預設唯讀；要在 NAS 上歸檔時見[讓 Core 能搬移檔案](#讓-core-能搬移檔案)。
 - uid/gid 由 compose 注入，不寫死在 image；部署預設 `1032:100`。使用絕對 executable 路徑執行 owner，以符合 N1a 與 image 的 PATH。
 
 N1a 已在既有 `ci.yml` 提供 Linux build／Core lib tests，本 workflow 專責 release artifact。Rust 程式碼不需修改。
@@ -30,7 +30,7 @@ NAS 需要 Container Manager 的 `/usr/local/bin/docker` 與 `docker compose` pl
 | `/volume1/docker/galroon/compose.yaml`、`.env` | 最近一次部署的 compose 與非機密設定 |
 | `/volume1/docker/galroon/release.*` | 每次上傳的獨立 build context，保留供檢查 |
 | `/volume1/docker/galroon/previous-image-id` | 更新前 container 的 image ID（若存在） |
-| `/volume1/Backup/Galgame` | 唯讀收藏，同路徑掛入 container |
+| `/volume1/Backup/Galgame` | 收藏，同路徑掛入 container，預設唯讀 |
 
 `/data` 必須位於 NAS 本機磁碟；N1a 拒絕 NFS、CIFS/SMB、FUSE。控制通道放在 container 內 tmpfs 的子目錄 `/run/galroon/control`，由 Core 啟動時自行以 0700 建立（Docker 24 在 container 重新啟動時不會重新套用 tmpfs 的 `mode=0700`，實測會變成 755），socket 為 0600。不放在 `/data` 底下，是因為 Synology 共用資料夾的 ACL 會讓目錄權限固定為 777（第一次實機部署時因此重啟迴圈），Core 與 owner CLI 皆用相同非 root uid，雙向驗證 peer uid。此目錄不可分享給其他 container；信任能存取 socket 的同 uid 程序，並不防護 NAS root 或 Docker 管理員。
 
@@ -78,6 +78,27 @@ Dockerfile 未設定固定 `USER`，因此**一律透過 compose 執行**；若�
    每次部署會重寫 `.env`，不會自動繼承之前手動修改或 polling 設定。腳本不做 image prune、container 清理、compose down、孤立服務移除或資料刪除。失敗的 build context 也會保留；請勿同時執行兩次部署。
 
 4. 檢查 `/api/health`、Web UI 與日誌。`up -d` 成功只表示已提交啟動，並不代表 Core 已就緒；必須做下方通道與 HTTP 檢查。埠衝突、資料目錄 ACL 等會使 Core 啟動失敗。不要改綁 `0.0.0.0` 解決問題。
+
+## 讓 Core 能搬移檔案
+
+歸檔需要寫入收藏。部署時加上 `GALROON_LIBRARY_MODE=rw`：
+
+```bash
+GALROON_LIBRARY_MODE=rw scripts/nas/deploy.sh
+```
+
+之後的部署沒有指定時會沿用上一次的設定，要改回來就指定 `ro`。改成可寫之前，先確認有可以還原的資料庫備份，並替收藏建立一份 DSM 快照。
+
+來源和收藏庫都要在這**一個**掛載點裡面，例如 `/volume1/Backup/Galgame/Incoming` 和 `/volume1/Backup/Galgame/Library`。Linux 不能在兩個掛載點之間改名，即使它們是同一個磁碟。2026-12-29 在 DS920+（核心 4.4、Btrfs）實測：
+
+| 情況 | 結果 |
+| --- | --- |
+| 同一個掛載點內搬整個資料夾，不覆寫（`renameat2 RENAME_NOREPLACE`） | 成功，inode、大小、修改時間不變，空的子資料夾一起過去 |
+| 目的地已有同名檔案 | 拒絕（EEXIST），原檔不變 |
+| 同一個磁碟的兩個掛載點之間，`st_dev` 相同 | 拒絕（EXDEV） |
+| 唯讀掛載 | 拒絕（EROFS） |
+
+Core 在預覽和搬移前會先搬一個自己的小檔試寫，所以上面這些情況會在動到收藏之前就說明原因。
 
 ## owner 與 SSH 通道
 
