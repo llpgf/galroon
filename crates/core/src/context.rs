@@ -150,6 +150,10 @@ pub async fn get(
         crate::Transport::Lan => "lan",
         crate::Transport::Remote => "remote",
     });
+    // The owner is whoever sits at this computer; nobody else learns where its files are.
+    if who.role == "owner" && !crate::trial::on() {
+        value["core"]["data_folder"] = json!(a.device_dir);
+    }
     if transport == crate::Transport::Remote {
         for capability in ["file_operations", "acquire_on_core"] {
             value["capabilities"][capability] = json!(false);

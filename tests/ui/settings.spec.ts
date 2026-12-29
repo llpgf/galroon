@@ -254,3 +254,49 @@ test('keeps what was typed while Core is away and carries on when it is back', a
   await row('Collection name').getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.side-status')).toContainText('Night shelf');
 });
+
+test('the interval of update checks is kept, and hidden while checks are off or Core has no choice', async () => {
+  const kept = () =>
+    stage.core
+      .api<{ enabled: boolean; interval_days: number }>('/updates')
+      .then(u => [u.enabled, u.interval_days]);
+  await go('#/settings/about');
+  const every = page.getByRole('radiogroup', { name: 'Check every' });
+  await expect(every.getByRole('radio', { name: 'Day', exact: true })).toBeChecked();
+  await every.getByRole('radio', { name: '30 days' }).click();
+  await expect(every.getByRole('radio', { name: '30 days' })).toBeChecked();
+  expect(await kept()).toEqual([true, 30]);
+  const automatic = page.getByRole('switch', { name: 'Automatically check for updates' });
+  await automatic.click();
+  await expect(every).toHaveCount(0);
+  await automatic.click();
+  await expect(every.getByRole('radio', { name: '30 days' })).toBeChecked();
+  expect(await kept()).toEqual([true, 30]);
+  // A Core from before the setting does not name an interval.
+  await page.route('**/api/updates', async route => {
+    const { interval_days: _, ...older } = await stage.core.api('/updates');
+    await route.fulfill({ json: older });
+  });
+  await page.reload();
+  await expect(automatic).toBeChecked();
+  await expect(every).toHaveCount(0);
+});
+
+test('About leads to the project, its license and feedback, and shows the data folder', async () => {
+  await go('#/settings/about');
+  const leads = (text: string) => row(text).getByRole('link').getAttribute('href');
+  expect(await leads('Project page')).toBe('https://github.com/llpgf/galroon');
+  expect(await leads('License')).toBe('https://github.com/llpgf/galroon/blob/master/LICENSE');
+  expect(await leads('Third-party components')).toContain('/third-party/README.md');
+  expect(await leads('Feedback')).toMatch(/\/issues\/new\?body=.*Core%20/);
+  await page.evaluate(() => {
+    const shell = (window as any).__TAURI_INTERNALS__;
+    const before = shell.invoke;
+    shell.invoke = async (command: string, args: { path: string }) => {
+      if (command !== 'reveal_in_folder') return before(command, args);
+      (window as any).revealed = args.path;
+    };
+  });
+  await row('Data folder').getByRole('button', { name: 'Open folder' }).click();
+  expect(await page.evaluate(() => (window as any).revealed)).toBe(join(ROOT, 'settings', 'state'));
+});

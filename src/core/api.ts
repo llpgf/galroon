@@ -878,6 +878,8 @@ export type CollectionContext = {
     version: string;
     location: string;
     transport: string;
+    /** Only told to the app that runs this Core on its own computer. */
+    data_folder?: string;
   };
   api: { min: number; max: number };
   capabilities: {

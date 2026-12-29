@@ -4,10 +4,11 @@ import { useTrial } from '../../app/catalog';
 import { BrandMark } from '../../app/BrandMark';
 import { UpdateButton, UpdateProgress, updateHint, updateProblem } from '../../app/UpdateStatus';
 import type { useUpdates } from '../../app/useUpdates';
-import { compareSemver } from '../../app/updates';
+import { UPDATE_INTERVALS, compareSemver } from '../../app/updates';
 import { isDesktop, type CollectionContext } from '../../core/api';
 import { APP_VERSION } from '../../core/version';
 import { Button } from '../../ui/Button';
+import { Segmented } from '../../ui/Segmented';
 import { TrialSettings } from '../trial/TrialSettings';
 import { SettingsGroup, SettingsRow, Switch, when } from './parts';
 
@@ -159,7 +160,7 @@ export function AboutPanel({
             {canWrite && updates.canApply && <UpdateButton updates={updates} />}
           </SettingsRow>
           {state && (
-            <SettingsRow id="auto-update" title={t('updateAutomatic')} hint={t('updatePrivacyHint')}>
+            <SettingsRow id="auto-update" title={t('updateAutomatic')}>
               {canWrite ? (
                 <Switch
                   checked={state.enabled}
@@ -171,6 +172,23 @@ export function AboutPanel({
                 <span className="hint">
                   {t(state.enabled ? 'updateAutomaticEnabled' : 'updateAutomaticDisabled')}
                 </span>
+              )}
+            </SettingsRow>
+          )}
+          {state?.enabled && state.interval_days !== undefined && (
+            <SettingsRow id="update-interval" title={t('updateInterval')}>
+              {canWrite ? (
+                <Segmented
+                  label={t('updateInterval')}
+                  value={String(state.interval_days)}
+                  options={UPDATE_INTERVALS.map(days => ({
+                    value: days,
+                    label: t('updateInterval_' + days),
+                  }))}
+                  onChange={days => void updates.setIntervalDays(Number(days))}
+                />
+              ) : (
+                <span className="hint">{t('updateInterval_' + state.interval_days)}</span>
               )}
             </SettingsRow>
           )}

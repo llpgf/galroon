@@ -70,6 +70,8 @@ describe('release updates', () => {
     expect(api).toHaveBeenLastCalledWith('/updates');
     await setUpdateSettings(false);
     expect(api).toHaveBeenLastCalledWith('/updates/settings', { enabled: false });
+    await setUpdateSettings(true, 30);
+    expect(api).toHaveBeenLastCalledWith('/updates/settings', { enabled: true, interval_days: 30 });
     await checkUpdates();
     expect(api).toHaveBeenLastCalledWith('/updates/check', {});
   });
