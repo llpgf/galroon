@@ -267,6 +267,10 @@ export function Kinks({ taste }: { taste: Taste }) {
   const [mode, setMode] = useState<'ero' | 'all'>('ero');
   const [find, setFind] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (detail) results.current?.scrollIntoView({ block: 'nearest' });
+  }, [detail]);
   const { kinks, pending } = taste;
   const hasOthers = !!kinks.other_tags?.length;
   if (!kinks.tags.length && !hasOthers && !kinks.groups.length) {
@@ -294,10 +298,6 @@ export function Kinks({ taste }: { taste: Taste }) {
   const matches = (...names: string[]) => !wanted || names.some(name => normalized(name).includes(wanted));
   const found = tags.filter(row => matches(row.label, terms.tag(row.label)));
   const selected = found.find(row => row.id === detail);
-  const results = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (detail) results.current?.scrollIntoView({ block: 'nearest' });
-  }, [detail]);
   const groups = kinks.groups
     .map(({ group, rows }) => ({
       group,
