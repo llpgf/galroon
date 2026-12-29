@@ -855,7 +855,14 @@ export interface Plan {
   kind: string;
   state: string;
   digest: string;
-  items: { id: string; source: string; target: string; size: number }[];
+  items: {
+    id: string;
+    source: string;
+    target: string;
+    size: number;
+    /** Undo: only size and time could be compared with the moved file. */
+    loose?: boolean;
+  }[];
   operations: { id: string; state: string; error: string }[];
 }
 export interface Isolated {

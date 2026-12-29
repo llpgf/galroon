@@ -64,6 +64,14 @@ describe('monthly batch organizing', () => {
     expect(result.done.map(d => d.resource_id)).toEqual(['a']);
     expect(result.stopped).toBe(true);
   });
+  it('leaves files that only size and date vouch for to an undo of their own', async () => {
+    const call = vi.fn(async (path: string) =>
+      path.endsWith('/undo') ? { id: 'u' } : { id: 'u', digest: 'd', items: [{ loose: true }] },
+    );
+    const result = await undoBatch(['p'], () => undefined, call as never);
+    expect(result).toEqual({ undone: [], failed: [{ plan_id: 'p', error: 'undo_alone' }] });
+    expect(call.mock.calls.some(([path]) => path.endsWith('/approve'))).toBe(false);
+  });
   it('undoes newest first through reviewed undo plans', async () => {
     const calls: string[] = [];
     const call = vi.fn(async (path: string) => {

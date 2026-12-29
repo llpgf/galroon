@@ -27,8 +27,16 @@ import type { WorkAssets } from '../work/useWorkAssets';
 import { useCatalog, useTrial } from '../../app/catalog';
 import { sampleDestination } from '../trial/sample';
 import { TrialFiles } from '../trial/TrialFiles';
-import { clearBatchResult, fileBatch, finishBatch, stopBatch, undoLastBatch, useBatchRun } from './batchRun';
-import { byWork, filingPath, type BatchCandidates, type BatchItem } from './organizeBatch';
+import {
+  clearBatchResult,
+  fileBatch,
+  finishBatch,
+  stopBatch,
+  tidyBatch,
+  undoLastBatch,
+  useBatchRun,
+} from './batchRun';
+import { byWork, filingPath, UNDO_ALONE, type BatchCandidates, type BatchItem } from './organizeBatch';
 import { applyKinds, loadKinds, ROLES, type KindSuggestion } from './resourceKinds';
 
 const sum = (items: BatchItem[]) => items.reduce((n, item) => n + item.bytes, 0);
@@ -71,6 +79,8 @@ export function FileStage({
   const [skipped, setSkipped] = useState<string[]>([]),
     [saving, setSaving] = useState<string[]>([]),
     [picked, setDestination] = useState<string>(),
+    [readAll, setReadAll] = useState(false),
+    [tidying, setTidying] = useState(false),
     [error, setError] = useState('');
   const items = found?.items || [];
   const groups = useMemo(() => byWork(items), [items]);
@@ -144,6 +154,18 @@ export function FileStage({
         </ul>
       </div>
     );
+  const left = result?.done.flatMap(d => d.left || []) || [];
+  const tidy = async () => {
+    setTidying(true);
+    setError('');
+    try {
+      await tidyBatch();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setTidying(false);
+    }
+  };
   const unfinished = found?.unfinished || [];
   const cutShort = unfinished.length > 0 && !run && (
     <Notice
@@ -169,7 +191,7 @@ export function FileStage({
           {result?.stopped && <> {t('batchOrganizeStopped')}</>}
         </strong>
         {!!retry?.length && !!target && (
-          <Button size="s" onClick={() => void fileBatch(retry, target, after)}>
+          <Button size="s" onClick={() => void fileBatch(retry, target, after, readAll)}>
             {t('batchRetryFailed')}
           </Button>
         )}
@@ -179,13 +201,30 @@ export function FileStage({
       </header>
       {reasons(t('batchOrganizeFailed', { count: stayed.length }), stayed)}
       {reasons(t('batchOrganizePart', { count: parted.length }), parted)}
+      {left.length > 0 && (
+        <div>
+          <p>
+            {t('batchLeftFolders', { count: left.length })}{' '}
+            <Button size="s" loading={tidying} onClick={() => void tidy()}>
+              {t('batchLeftRemove')}
+            </Button>
+          </p>
+          <ul>
+            {left.map(path => (
+              <li key={path}>
+                <span>{plainPath(path)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!!undone?.failed.length && (
         <div role="alert">
           <p>{t('batchUndoFailed', { count: undone.failed.length })}</p>
           <ul>
             {[...new Set(undone.failed)].map(reason => (
               <li key={reason}>
-                <span>{coreText(t, reason)}</span>
+                <span>{reason === UNDO_ALONE ? t('batchUndoAlone') : coreText(t, reason)}</span>
               </li>
             ))}
           </ul>
@@ -474,10 +513,17 @@ export function FileStage({
               variant="primary"
               size="l"
               disabled={!chosen.length || !target || saving.length > 0}
-              onClick={() => void fileBatch(chosen, target, after)}
+              onClick={() => void fileBatch(chosen, target, after, readAll)}
             >
               {t('batchOrganizeStart', { count: chosen.length })}
             </Button>
+            <div className="file-notes">
+              <span>{t('moveOldPaths')}</span>
+              <label className="check" title={t('fileReadAllHint')}>
+                <input type="checkbox" checked={readAll} onChange={e => setReadAll(e.target.checked)} />
+                {t('fileReadAll')}
+              </label>
+            </div>
           </>
         )}
       </div>

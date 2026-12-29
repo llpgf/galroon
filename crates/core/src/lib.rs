@@ -68,6 +68,7 @@ pub mod matching;
 pub mod membership;
 pub mod metadata;
 pub mod metadata_defaults;
+mod moves;
 pub mod multipart;
 pub mod network;
 pub mod organize_batch;
@@ -584,6 +585,7 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/plans/{id}", get(get_plan))
         .route("/api/plans/{id}/undo", post(undo_plan))
         .route("/api/plans/{id}/approve", post(approve_plan))
+        .route("/api/plans/{id}/tidy", post(tidy_plan))
         .route("/api/plans/{id}/execute", post(execute_plan))
         .route("/api/duplicates", post(find_duplicates))
         .route("/api/duplicate-checks/{id}", get(duplicate_results))
@@ -1276,9 +1278,10 @@ async fn organize_plan(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
     auth(&a, &h)?;
     let rid = text(&v, "resource_id")?;
     let dest = text(&v, "destination")?;
+    let read_all = v["read_all"].as_bool().unwrap_or(false);
     let result = tokio::task::spawn_blocking(move || {
         let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
-        plans::organize(&a.db, &rid, &dest)
+        plans::organize_checked(&a.db, &rid, &dest, read_all)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;
@@ -1309,6 +1312,16 @@ async fn execute_plan(State(a): State<App>, h: HeaderMap, Path(pid): Path<String
     let result = tokio::task::spawn_blocking(move || {
         let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
         plans::execute(&a.db, &pid)
+    })
+    .await
+    .map_err(|e| ApiError(e.to_string()))??;
+    Ok(Json(result))
+}
+async fn tidy_plan(State(a): State<App>, h: HeaderMap, Path(pid): Path<String>) -> Result<Value> {
+    auth(&a, &h)?;
+    let result = tokio::task::spawn_blocking(move || {
+        let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
+        plans::tidy(&a.db, &pid)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;

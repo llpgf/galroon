@@ -2038,6 +2038,16 @@ export const ja: Words = {
   batchOrganizeFailed: '{{count}} 項目は整理できず、元の場所に残っています：',
   batchOrganizePart: '{{count}} 項目は一部だけ移動しました：',
   batchUnfinished_other: '{{count}} 項目の移動が途中で止まりました：{{title}}',
+  moveOldPaths: '移動すると、BT のシードなど元のパスを使うソフトはこれらのファイルを見つけられなくなります。',
+  fileReadAll: '内容をすべて照合する',
+  fileReadAllHint:
+    '移動の前後にファイル全体を読むため、かなり時間がかかります。通常も、同じファイルかどうかは確認しています。',
+  batchLeftFolders_other: 'システムファイルだけが残った古いフォルダーが {{count}} 個あります。',
+  batchLeftRemove: 'これらを削除',
+  undoLoose:
+    '移動のあとでディスクが替わったか、コピーされたファイルです。サイズと日時だけを確認し、内容は照合していません。',
+  batchUndoAlone:
+    'これらのファイルは、サイズと日時しか確認できません。「アクティビティ → 移動プラン」で一つずつ元に戻してください。',
   batchFinish: '残りを移動する',
   batchRetryFailed: 'もう一度試す',
   batchUndoFailed: '{{count}} 項目は元に戻せませんでした：',
@@ -2418,8 +2428,7 @@ export const ja: Words = {
   planKind_quarantine: '重複ファイルを隔離',
   planKind_restore: '隔離から戻す',
   undoPlanTitle: '元に戻す内容を確認',
-  undoPlanHint:
-    '承認するとファイルが元の場所に戻ります。上書きはしません。空のフォルダーは残り、メモや情報も変わりません。',
+  undoPlanHint: '承認するとファイルが元の場所に戻ります。上書きはしません。メモや情報も変わりません。',
   undoMoveHint: 'ファイルを元の場所に戻すプランを作ります。上書きはしません。',
   legacyUndoUnavailable: 'この古いプランには元の場所の記録がないため、自動では元に戻せません。',
   previewUndo: 'この移動を元に戻す',

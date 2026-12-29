@@ -24,7 +24,8 @@ export type BatchCandidates = {
 };
 export type Unfinished = { plan_id: string; title: string; kind: string };
 export type BatchResult = {
-  done: { resource_id: string; plan_id: string }[];
+  /** `left`: old folders that now hold nothing but system files. */
+  done: { resource_id: string; plan_id: string; left?: string[] }[];
   /** `part`: some of its files are in the new place already, and its plan has to be finished. */
   failed: { resource_id: string; title: string; error: string; part?: boolean }[];
   stopped: boolean;
@@ -76,8 +77,11 @@ class MoveFailed extends Error {
 /** Core answers a plan that could not move every file as it answers any other, so the answer says how it went. */
 async function execute(call: Call, id: string) {
   const at = `/plans/${encodeURIComponent(id)}`;
-  const { failed, state } = await call<{ failed?: number; state?: string }>(`${at}/execute`, {});
-  if (!failed) return;
+  const { failed, state, left } = await call<{ failed?: number; state?: string; left?: string[] }>(
+    `${at}/execute`,
+    {},
+  );
+  if (!failed) return left?.length ? { left } : {};
   const plan = await call<Plan>(at);
   throw new MoveFailed(plan.operations.find(o => o.error)?.error || state || '', state === 'partial');
 }
@@ -88,7 +92,7 @@ type Named = Pick<BatchItem, 'resource_id' | 'title'>;
 /** One after another. One failing does not stop the rest; `shouldStop` is checked in between. */
 async function oneByOne<T extends Named>(
   items: T[],
-  move: (item: T) => Promise<string>,
+  move: (item: T) => Promise<{ plan_id: string; left?: string[] }>,
   onProgress: (index: number, item: T) => void,
   shouldStop: () => boolean,
   onDone: (planId: string) => void,
@@ -101,9 +105,9 @@ async function oneByOne<T extends Named>(
     }
     onProgress(index, item);
     try {
-      const plan_id = await move(item);
-      result.done.push({ resource_id: item.resource_id, plan_id });
-      onDone(plan_id);
+      const done = await move(item);
+      result.done.push({ resource_id: item.resource_id, ...done });
+      onDone(done.plan_id);
     } catch (e) {
       // Stopped while waiting its turn: it was never started.
       if (isBusy(e) && shouldStop()) {
@@ -128,14 +132,19 @@ export const runBatch = (
   shouldStop: () => boolean = () => false,
   call: Call = api,
   onDone: (planId: string) => void = () => {},
+  /** Read and compare every byte, also where Core can tell files apart without. */
+  readAll = false,
 ) =>
   oneByOne(
     items,
     async item => {
-      const plan = await call<Plan>('/plans/organize', { resource_id: item.resource_id, destination });
+      const plan = await call<Plan>('/plans/organize', {
+        resource_id: item.resource_id,
+        destination,
+        ...(readAll && { read_all: true }),
+      });
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
-      await execute(call, plan.id);
-      return plan.id;
+      return { plan_id: plan.id, ...(await execute(call, plan.id)) };
     },
     onProgress,
     shouldStop,
@@ -151,15 +160,14 @@ export const finishMoves = (
 ) =>
   oneByOne(
     moves.map(({ plan_id, title }) => ({ resource_id: plan_id, title })),
-    async ({ resource_id: plan_id }) => {
-      await execute(call, plan_id);
-      return plan_id;
-    },
+    async ({ resource_id: plan_id }) => ({ plan_id, ...(await execute(call, plan_id)) }),
     onProgress,
     shouldStop,
     onDone,
   );
 
+/** Only size and time could be compared, which a person has to see before the files move. */
+export const UNDO_ALONE = 'undo_alone';
 /** Undo a finished batch, newest move first. Each undo is its own reviewed plan, approved and executed in turn. */
 export async function undoBatch(
   planIds: string[],
@@ -173,6 +181,7 @@ export async function undoBatch(
     try {
       const prepared = await call<{ id: string }>(`/plans/${encodeURIComponent(id)}/undo`, {});
       const plan = await call<Plan>(`/plans/${encodeURIComponent(prepared.id)}`);
+      if (plan.items?.some(moved => moved.loose)) throw new Error(UNDO_ALONE);
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
       await execute(call, plan.id);
       undone.push(id);

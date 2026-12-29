@@ -288,6 +288,12 @@
   "folder_is_protected": [
     "This folder overlaps Galroon's own data, identity or control folder. Choose a folder outside it."
   ],
+  "folder_not_writable": [
+    "Core may not write to {folder}. Give its account write access, then try again."
+  ],
+  "folder_read_only": [
+    "{folder} is read-only for Core, so files cannot be moved. On a NAS, give the container write access to it."
+  ],
   "grouping_same_work": [
     "Choose a different destination work"
   ],
@@ -658,6 +664,9 @@
   ],
   "select_works": [
     "Select works first"
+  ],
+  "separate_mounts": [
+    "Files cannot be moved from {from} to {to}, because Core reaches them through separate mounts. Put both folders inside one mounted folder."
   ],
   "sign_in_busy": [
     "A sign-in is already being checked. Try again shortly."

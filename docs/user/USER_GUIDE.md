@@ -37,7 +37,7 @@ If a title has two cards, open one and choose **Merge into another work** from i
 
 ## Moving files, and taking it back
 
-Every move first shows where from and where to. Contents are checked before moving, and a file that is already at the destination is never replaced.
+Every move first shows where from and where to. Core checks that no file has changed before it moves, and a file that is already at the destination is never replaced.
 
 - **A file is open in another program**, a disk is offline or the name is taken: that item stays where it is, with the reason. Sort it out and press **Try these again**.
 - **A move was cut short**, for example because the NAS dropped off: **Finish them** appears above the list.

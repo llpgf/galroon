@@ -389,6 +389,7 @@ fn every_change_is_either_allowed_outside_or_kept_at_home() {
         "/api/plans/organize",
         "/api/plans/{id}/approve",
         "/api/plans/{id}/execute",
+        "/api/plans/{id}/tidy",
         "/api/plans/{id}/undo",
         "/api/quarantine",
         "/api/quarantine/{id}/restore",
