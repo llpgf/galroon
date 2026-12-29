@@ -19,7 +19,7 @@ struct Term {
 }
 /// Identity, age where VNDB knows it, and traits.
 #[derive(Deserialize)]
-struct Character(u32, Option<i64>, Vec<u32>);
+struct Character(u32, serde::de::IgnoredAny, Vec<u32>);
 #[derive(Deserialize)]
 struct Cast {
     #[serde(default)]
@@ -69,7 +69,7 @@ impl Known {
 fn speaks_of(name: &str, words: &[&str]) -> bool {
     name.split(|c: char| !c.is_alphanumeric()).any(|word| words.contains(&word.to_lowercase().as_str()))
 }
-/// Names that speak of children. They are left out of everything here, also of the themes someone likes.
+/// Names excluded from the inferred preferences in Likes.
 pub(crate) fn childlike(name: &str) -> bool {
     const WORDS: &[&str] = &[
         "loli",
@@ -120,8 +120,7 @@ pub(crate) fn childlike(name: &str) -> bool {
     ];
     speaks_of(name, WORDS) || PARTS.iter().any(|part| name.contains(part))
 }
-/// Names that say someone is a minor or may well be one, or set a scene among them. The erotic statistics and the traits
-/// of characters have no place for these. Checked against every erotic tag and every trait on VNDB in December 2026.
+/// The preference analysis also leaves out school-related traits.
 fn young(name: &str) -> bool {
     const WORDS: &[&str] =
         &["school", "schoolgirl", "schoolboy", "student", "students", "pupil", "grader", "classmate"];
@@ -129,11 +128,6 @@ fn young(name: &str) -> bool {
         &["高校", "高中", "学生", "學生", "女子校生", "制服", "Class President", "Class Vice President"];
     childlike(name) || speaks_of(name, WORDS) || PARTS.iter().any(|part| name.contains(part))
 }
-/// Known to be of age, and not drawn or described as a child whatever the profile says.
-fn grown(known: &Known, character: &Character) -> bool {
-    character.1.is_some_and(|age| age >= 18) && !known.trait_names(character).any(|(_, t)| t.young)
-}
-
 /// How often something occurs among what is liked, and among everything.
 #[derive(Clone, Copy, Default)]
 struct Pair {
@@ -199,7 +193,7 @@ pub(super) fn read(
     });
     Ok(json!({"pending":known.pending,"kinks":kinks,"likes":likes}))
 }
-/// The erotic tags of the works, and what their grown-up characters are like.
+/// Count tags per work and traits per distinct character in the same selection.
 fn kinks(
     index: &Index,
     facts: &Facts,
@@ -207,27 +201,23 @@ fn kinks(
     works: &[&Work],
     liked: &dyn Fn(&Work) -> bool,
 ) -> Value {
-    const TAGS: usize = 16;
-    const TRAITS: usize = 8;
     let mut tags = BTreeMap::<u32, Pair>::new();
     let mut tagged = Pair::default();
     let mut groups = BTreeMap::<&str, BTreeMap<u32, usize>>::new();
     let mut seen = HashSet::new();
     for work in works {
         let Some(public) = facts.public.get(&*work.id) else { continue };
-        let erotic = public.tags.iter().filter(|at| {
-            let term = known.tags.get(at);
-            term.is_some_and(|t| t.sexual && !t.young)
-        });
-        let erotic = erotic.collect::<Vec<_>>();
-        if !erotic.is_empty() {
-            tagged.add(liked(work));
-        }
-        for at in erotic {
+        let mut erotic = false;
+        for at in &public.tags {
+            let Some(term) = known.tags.get(at) else { continue };
+            erotic |= term.sexual;
             tags.entry(*at).or_default().add(liked(work));
         }
+        if erotic {
+            tagged.add(liked(work));
+        }
         for character in public.vndb.as_deref().and_then(|id| known.casts.get(id)).into_iter().flatten() {
-            if !grown(known, character) || !seen.insert(character.0) {
+            if character.2.is_empty() || !seen.insert(character.0) {
                 continue;
             }
             for (at, term) in known.trait_names(character) {
@@ -242,22 +232,23 @@ fn kinks(
     // Most of them are a filter of the collection as well.
     let filters = index.labels("tag").into_iter().map(|(value, label)| (label.to_lowercase(), value));
     let filters = filters.collect::<HashMap<_, _>>();
-    let tags = tags.iter().take(TAGS).filter_map(|(at, pair)| {
-        let label = known.tags[at].name.as_deref()?;
+    let (mut erotic, mut other) = (Vec::new(), Vec::new());
+    for (at, pair) in tags {
+        let term = &known.tags[&at];
+        let Some(label) = term.name.as_deref() else { continue };
         let value = filters.get(&label.to_lowercase());
-        Some(with(json!({"id":format!("g{at}"),"label":label,"value":value}), pair))
+        let rows = if term.sexual { &mut erotic } else { &mut other };
+        rows.push(with(json!({"id":format!("g{at}"),"label":label,"value":value}), &pair));
+    }
+    let groups = groups.into_iter().map(|(group, counts)| {
+        let mut rows = counts.into_iter().collect::<Vec<_>>();
+        rows.sort_by_key(|(_, all)| std::cmp::Reverse(*all));
+        let rows = rows
+            .into_iter()
+            .map(|(at, all)| json!({"id":format!("i{at}"),"label":known.traits[&at].name,"all":all}));
+        json!({"group":group,"rows":rows.collect::<Vec<_>>()})
     });
-    const GROUPS: [&str; 6] =
-        ["Body", "Clothes", "Personality", "Hair", "Engages in (Sexual)", "Subject of (Sexual)"];
-    let groups = GROUPS.iter().filter_map(|group| {
-        let mut rows = groups.get(group)?.iter().collect::<Vec<_>>();
-        rows.sort_by(|a, b| b.1.cmp(a.1));
-        let rows = rows.into_iter().take(TRAITS);
-        let rows =
-            rows.map(|(at, all)| json!({"id":format!("i{at}"),"label":known.traits[at].name,"all":all}));
-        Some(json!({"group":group,"rows":rows.collect::<Vec<_>>()}))
-    });
-    json!({"works":tagged.json(),"tags":tags.collect::<Vec<_>>(),"characters":seen.len(),"groups":groups.collect::<Vec<_>>()})
+    json!({"works":tagged.json(),"tags":erotic,"other_tags":other,"characters":seen.len(),"groups":groups.collect::<Vec<_>>()})
 }
 /// Values of a filter that the liked works have more often.
 fn values(
@@ -305,8 +296,7 @@ fn people(credits: &Credits, works: &[&Work], liked: &dyn Fn(&Work) -> bool) -> 
     }
     out.into()
 }
-/// What a person can like about a character without it being about sex. Bodies are left to the erotic part, which only
-/// counts adults.
+/// Only non-sexual, non-age-related traits contribute to inferred preferences.
 fn harmless(term: &Term) -> bool {
     !term.sexual
         && !term.young
@@ -429,7 +419,7 @@ mod tests {
         ] {
             assert!(childlike(name) && young(name), "{name}");
         }
-        // Ordinary themes of a story, but nothing to build erotic statistics on.
+        // Story themes that stay out of character preference analysis.
         for name in [
             "School Life",
             "High School Student",
