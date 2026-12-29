@@ -149,6 +149,7 @@ pub(crate) fn url(a: &App, route: &str) -> String {
         );
     }
     match route {
+        "/api/tree" | "/api/tree/summary" => format!("{path}?root_id=root"),
         "/api/discover" | "/api/discover/manual" => format!("{path}?kind=title&value=Game&target=works"),
         "/api/releases/labels" => format!("{path}?ids=%5B%22edition%22%5D"),
         "/api/term-names" => format!("{path}?lang=ja"),

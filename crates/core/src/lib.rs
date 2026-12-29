@@ -46,6 +46,7 @@ pub mod entity_overrides;
 pub mod entity_tags;
 pub mod exploration;
 pub mod file_audit;
+mod file_tree;
 pub mod filing;
 pub mod finder;
 pub mod grouping;
@@ -588,6 +589,8 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/setup/restore", post(setup_restore))
         .route("/api/plans", get(list_plans))
         .route("/api/plans/organize", post(organize_plan))
+        .route("/api/tree", get(file_tree::read))
+        .route("/api/tree/summary", get(file_tree::summary))
         .route("/api/plans/organize/batch", get(organize_batch::read))
         .route("/api/filing", get(filing::read).post(filing::save))
         .route("/api/plans/{id}", get(get_plan))
@@ -1286,7 +1289,8 @@ async fn organize_plan(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
     auth(&a, &h)?;
     let rid = text(&v, "resource_id")?;
     let dest = text(&v, "destination")?;
-    let read_all = v["read_all"].as_bool().unwrap_or(false);
+    let on = |key: &str| v[key].as_bool().unwrap_or(false);
+    let how = plans::How { read_all: on("read_all"), unmatched: on("unmatched") };
     let language = v["language"].as_str().map(filing::Language::parse).transpose()?;
     let result = tokio::task::spawn_blocking(move || {
         let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
@@ -1294,7 +1298,7 @@ async fn organize_plan(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
             let c = a.db.lock().map_err(|e| e.to_string())?;
             filing::begin(&c, language)?;
         }
-        plans::organize_checked(&a.db, &rid, &dest, read_all)
+        plans::organize_checked(&a.db, &rid, &dest, how)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;

@@ -394,7 +394,7 @@ impl Planner {
         Ok(found)
     }
     /// The folders a work gets from its details alone, whether it has some already or not.
-    fn wanted(&mut self, c: &Connection, work: &str) -> R<(String, String, Option<String>)> {
+    fn wanted(&self, c: &Connection, work: &str) -> R<(String, String, Option<String>)> {
         let words = self.layout.language.words();
         let studio = match maker(c, &self.pages, work)? {
             Some(m) => match self.layout.studios.get(&m.key) {
@@ -408,6 +408,28 @@ impl Planner {
             .prepare_cached("SELECT released,CASE WHEN trim(original_title)='' THEN title ELSE original_title END,vndb_id FROM works WHERE id=?1")
             .and_then(|mut s| s.query_row([work], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))))?;
         Ok((studio, work_name(released.trim(), &title, words), vndb))
+    }
+    /// Compare with the current names without reserving a new folder or moving anything.
+    pub fn matches_location(
+        &self,
+        c: &Connection,
+        work: &str,
+        role: Option<&str>,
+        relative: &Path,
+    ) -> R<bool> {
+        let (studio, name, vndb) = self.wanted(c, work)?;
+        let mut parts = relative.iter().map(|p| p.to_string_lossy());
+        let (Some(brand), Some(title), Some(kind)) = (parts.next(), parts.next(), parts.next()) else {
+            return Ok(false);
+        };
+        let suffix = title.rsplit_once(" (").and_then(|(_, n)| n.strip_suffix(')')?.parse::<u32>().ok());
+        let same = fold(&title) == fold(&name)
+            || vndb.is_some_and(|id| fold(&title) == fold(&with_suffix(&name, &format!(" [{id}]"))))
+            || suffix
+                .is_some_and(|n| n >= 2 && fold(&title) == fold(&with_suffix(&name, &format!(" ({n})"))));
+        Ok(same
+            && fold(&brand) == fold(&studio)
+            && fold(&kind) == fold(self.layout.language.words().of_type(role)))
     }
     fn fresh(&mut self, c: &Connection, work: &str) -> R<(String, String)> {
         let (studio, name, vndb) = self.wanted(c, work)?;
@@ -449,6 +471,16 @@ impl Planner {
         self.claim(&folder, &kind);
         let folder = folder.join(kind);
         Ok(self.fit(folder, parts, own))
+    }
+    /// Where files of no work go. One that has a folder in another language keeps being used.
+    pub fn unmatched(&mut self, parts: &Parts, own: Option<&Path>) -> Place {
+        let own_name = self.layout.language.words().unmatched;
+        let there = self.names(Path::new(""));
+        let same = there.get(&fold(own_name));
+        let known = same.or_else(|| there.values().filter(|name| is_unmatched(name)).min()).cloned();
+        let folder = known.unwrap_or_else(|| own_name.to_owned());
+        self.claim(Path::new(""), &folder);
+        self.fit(folder.into(), parts, own)
     }
     /// Keeps the parts' own names. A number is added only when something else has the name already.
     fn fit(&mut self, folder: PathBuf, parts: &Parts, own: Option<&Path>) -> Place {
@@ -520,7 +552,8 @@ pub fn filed(c: &Connection, work: &str) -> R<Option<(String, String)>> {
 /// The studio and work folder a path in the library lies in, unless it is somewhere else, such as under old names.
 pub fn folders(relative: &str) -> Option<(String, String)> {
     let parts: Vec<&str> = Path::new(relative).components().filter_map(|p| p.as_os_str().to_str()).collect();
-    (parts.len() > 2 && looks_like_work(parts[1])).then(|| (parts[0].to_owned(), parts[1].to_owned()))
+    (parts.len() > 2 && looks_like_work(parts[1]) && !is_unmatched(parts[0]))
+        .then(|| (parts[0].to_owned(), parts[1].to_owned()))
 }
 /// Whether files of another work lie in this work folder.
 fn holds_another(c: &Connection, folder: &Path, work: &str) -> R<bool> {
@@ -539,8 +572,8 @@ pub fn settle(c: &Connection, pid: &str) -> R<()> {
         [pid],
         |r| Ok((r.get(0)?, r.get(1)?)),
     ))?;
-    let (Some((studio, name)), Some(work)) = (folders(&relative), work) else { return Ok(()) };
     let Some(mut layout) = current(c, Language::default())? else { return Ok(()) };
+    let (Some((studio, name)), Some(work)) = (folders(&relative), work) else { return store(c, &layout) };
     if holds_another(c, &Path::new(&studio).join(&name), &work)? {
         return Err(say::PLAN_CHANGED.into());
     }

@@ -236,10 +236,16 @@ impl Leaf {
     }
 }
 pub fn organize(db: &Db, rid: &str, destination: &str) -> R<Value> {
-    organize_checked(db, rid, destination, false)
+    organize_checked(db, rid, destination, How::default())
 }
-/// With `read_all` every file is read and compared before and after the move, also where that is not needed.
-pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -> R<Value> {
+#[derive(Clone, Copy, Default)]
+pub struct How {
+    /// Every file is read and compared before and after the move, also where that is not needed.
+    pub read_all: bool,
+    /// Files of no work go into a folder for them. Without this they have to be matched first.
+    pub unmatched: bool,
+}
+pub fn organize_checked(db: &Db, rid: &str, destination: &str, how: How) -> R<Value> {
     let origin = {
         let c = db.lock().map_err(|e| e.to_string())?;
         crate::roots::require_files_idle(&c)?;
@@ -264,7 +270,10 @@ pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -
     }
     let (root, relative, original, workid, external, release, edition_id, role, files) = {
         let c = db.lock().map_err(|e| e.to_string())?;
-        let (root,rel,original,wid,ext,release,edition_id,role):(String,String,String,String,Option<String>,String,Option<String>,Option<String>)=c.query_row("SELECT rt.path,r.relative_path,w.original_title,w.id,w.vndb_id,r.release_label,b.release_id,b.role FROM resources r JOIN roots rt ON rt.id=r.root_id JOIN works w ON w.id=r.work_id LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id WHERE r.id=?1",[rid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(|_|crate::say::MATCH_FIRST)?;
+        let (root,rel,original,wid,ext,release,edition_id,role):(String,String,Option<String>,Option<String>,Option<String>,String,Option<String>,Option<String>)=c.query_row("SELECT rt.path,r.relative_path,w.original_title,w.id,w.vndb_id,r.release_label,b.release_id,b.role FROM resources r JOIN roots rt ON rt.id=r.root_id LEFT JOIN works w ON w.id=r.work_id LEFT JOIN resource_bindings b ON b.resource_id=r.id AND b.work_id=r.work_id WHERE r.id=?1",[rid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(|_|crate::say::MATCH_FIRST)?;
+        if wid.is_none() && !how.unmatched {
+            return Err(crate::say::MATCH_FIRST.into());
+        }
         let mut s=c.prepare("SELECT f.id,f.path FROM resource_files rf JOIN files f ON f.id=rf.file_id WHERE rf.resource_id=?1 AND f.availability='present' ORDER BY f.path").map_err(|e|e.to_string())?;
         let rows = s
             .query_map([rid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
@@ -308,14 +317,21 @@ pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -
                 let parts = crate::filing::parts(&source, &title, &paths, relative.is_empty())?;
                 let volumes = matches!(&parts, crate::filing::Parts::Files(names) if names.len() > 1);
                 let own = crate::filing::position(&c, rid)?;
-                let place = planner.place(&c, &workid, role.as_deref(), &parts, own.as_deref())?;
+                let place = match &workid {
+                    Some(work) => planner.place(&c, work, role.as_deref(), &parts, own.as_deref())?,
+                    None => planner.unmatched(&parts, own.as_deref()),
+                };
                 (place.folder, Leaf { name: place.leaf, volumes })
             }
             None => {
+                // The old names have no place for these.
+                let (Some(original), Some(workid)) = (&original, &workid) else {
+                    return Err(crate::say::FILING_LANGUAGE_FIRST.into());
+                };
                 let (folder, release_folder) = layout(
-                    &original,
+                    original,
                     external.as_deref(),
-                    &workid,
+                    workid,
                     &release,
                     edition_id.as_deref(),
                     role.as_deref(),
@@ -332,7 +348,7 @@ pub fn organize_checked(db: &Db, rid: &str, destination: &str, read_all: bool) -
         Some(parent) if source != scan::canonical(Path::new(&root))? => parent,
         _ => &source,
     };
-    let quick = crate::moves::probe(beside, &dest)? && !read_all;
+    let quick = crate::moves::probe(beside, &dest)? && !how.read_all;
     let mut items = Vec::new();
     for (fid, p) in files {
         let p = scan::canonical(Path::new(&p))?;
@@ -1130,7 +1146,9 @@ mod tests {
         for read_all in [false, true] {
             let (t, db, rid, dest) = folder_to_file();
             let game = t.path().join("source/Game");
-            let p = organize_checked(&db, &rid, dest.to_str().unwrap(), read_all).unwrap();
+            let p =
+                organize_checked(&db, &rid, dest.to_str().unwrap(), How { read_all, ..Default::default() })
+                    .unwrap();
             assert_eq!(p["items"][0].get("mark").is_none(), read_all, "{p}");
             approve(&db, p["id"].as_str().unwrap(), p["digest"].as_str().unwrap()).unwrap();
             fs::write(game.join("b.bin"), b"changed").unwrap();

@@ -454,6 +454,8 @@ async fn outside_edits_the_collection_but_never_files_or_core() {
         ("POST", "/api/plans/p/execute"),
         ("POST", "/api/quarantine"),
         ("POST", "/api/backups"),
+        ("GET", "/api/tree"),
+        ("GET", "/api/tree/summary"),
         ("GET", "/api/backups"),
         ("DELETE", "/api/backups/b"),
         ("POST", "/api/updates/apply"),

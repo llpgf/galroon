@@ -894,6 +894,7 @@ export type CollectionContext = {
     resource_members_paging?: boolean;
     resource_role_filter?: boolean;
     filing_layout?: boolean;
+    file_tree?: boolean;
     resource_grouping_scoped?: boolean;
     edition_membership_edit?: boolean;
     work_scoped_reads?: boolean;

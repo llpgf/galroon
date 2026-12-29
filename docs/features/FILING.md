@@ -23,6 +23,10 @@ Studio, date and original title, type, then the file or folder under the name it
 - **Names that are taken.** Two works of one name in the same studio and on the same date: the second gets its VNDB id. Two files or folders of one name: the second gets `(2)`. Volumes of an archive are never renamed, because they find each other by name; they go into a folder `(2)` instead. Names that differ only in case count as the same, as on Windows and macOS.
 - **Characters.** What Windows does not allow becomes its full-width twin (`:` → `：`). Names Galroon makes are at most 200 bytes long. The list warns when a whole path has more than 240 characters.
 
+## Files without a work
+
+The list has them in a part of its own, and nothing there is picked to begin with. Picked ones go to `_Unidentified/<own name>` (`_未辨識`, `_未识别`, `_未識別`), with `unmatched: true` in `POST /api/plans/organize`; without it Core asks for a match first. They still wait for a match. Once they have one they are in the list again, with their place under the work.
+
 ## What explains the library
 
 Core writes three files into every work folder, and one page for all of it (`crates/core/src/info.rs`):

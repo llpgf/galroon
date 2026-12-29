@@ -8,6 +8,7 @@ import {
   type BatchItem,
   type BatchResult,
   type Unfinished,
+  type UnmatchedItem,
 } from './organizeBatch';
 
 /**
@@ -132,7 +133,7 @@ async function file(
 }
 /** Files the items one by one. What was moved is remembered after each one, so Undo survives a closed app. */
 export async function fileBatch(
-  items: BatchItem[],
+  items: (BatchItem | UnmatchedItem)[],
   destination: string,
   after: () => Promise<void>,
   readAll = false,
