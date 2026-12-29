@@ -359,7 +359,7 @@ Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
 
 ## Statistics
 
-`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and the age rule.
+`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and how tags and traits are counted. `taste.kinks.other_tags` contains the other VNDB categories alongside the existing `tags` for erotic themes.
 
 ## Bangumi two-way sync (schema 49)
 

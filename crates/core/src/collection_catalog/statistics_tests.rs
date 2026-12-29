@@ -168,7 +168,7 @@ fn taste_is_what_the_favourites_have_in_common() {
             ("cast.v2", cast("[[5,19,[2]],[1,20,[1,2,4]]]")),
             ("cast.c90", cast("[[90,null,[1]]]")),
             ("term.g1", term("Outdoor", "ero", true)),
-            ("term.g2", term("Loli Something", "ero", true)),
+            ("term.g2", term("Lolicon", "ero", true)),
             ("term.g3", term("Drama", "cont", false)),
             ("term.i1", term("Kind", "Personality", false)),
             ("term.i2", term("Long", "Hair", false)),
@@ -184,14 +184,25 @@ fn taste_is_what_the_favourites_have_in_common() {
     // c is on VNDB, and nobody has asked for its characters; the favourites from elsewhere are not known either.
     assert_eq!(taste["pending"], 3);
     let kinks = &taste["kinks"];
-    assert_eq!(kinks["tags"], json!([{"id":"g1","label":"Outdoor","value":null,"liked":1,"all":2}]));
-    assert_eq!(kinks["characters"], 2, "only those known to be of age, each once");
+    assert_eq!(
+        kinks["tags"],
+        json!([
+            {"id":"g1","label":"Outdoor","value":null,"liked":1,"all":2},
+            {"id":"g2","label":"Lolicon","value":null,"liked":1,"all":1}
+        ])
+    );
+    assert_eq!(
+        kinks["other_tags"],
+        json!([{"id":"g3","label":"Drama","value":"value:drama","liked":1,"all":2}])
+    );
+    assert_eq!(kinks["characters"], 5, "every character once, including unknown ages");
     assert_eq!(
         kinks["groups"],
         json!([
-            {"group":"Personality","rows":[{"id":"i1","label":"Kind","all":1}]},
-            {"group":"Hair","rows":[{"id":"i2","label":"Long","all":2}]},
-            {"group":"Engages in (Sexual)","rows":[{"id":"i4","label":"Something","all":1}]},
+            {"group":"Body","rows":[{"id":"i3","label":"Kid","all":1}]},
+            {"group":"Engages in (Sexual)","rows":[{"id":"i4","label":"Something","all":4}]},
+            {"group":"Hair","rows":[{"id":"i2","label":"Long","all":4}]},
+            {"group":"Personality","rows":[{"id":"i1","label":"Kind","all":2}]},
         ])
     );
     let likes = &taste["likes"];
@@ -213,4 +224,51 @@ fn taste_is_what_the_favourites_have_in_common() {
     let s = stats(&db, |q| q.filters.studio = "value:leaf".into());
     assert_eq!(s["taste"]["likes"]["characters"]["characters"], json!({"liked":0,"all":0}));
     assert_eq!(s["taste"]["kinks"]["characters"], 0);
+}
+
+#[test]
+fn statistics_keep_every_tag_and_trait_group_beyond_the_preview() {
+    let (_t, db) = collection();
+    let ids: Vec<_> = (1..=45).collect();
+    {
+        let c = db.lock().unwrap();
+        c.execute(
+            "UPDATE settings SET value=?1 WHERE key='vndb.score.v1'",
+            [json!({"tags":ids}).to_string()],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO settings(key,value) VALUES('vndb.cast.v1',?1)",
+            [json!({"characters":[[1,null,ids],[2,25,[]]]}).to_string()],
+        )
+        .unwrap();
+        for i in ids {
+            let group = match i {
+                1 => "Eyes",
+                2 => "Items",
+                3 => "Subject of",
+                4 => "Role",
+                5 => "Engages in",
+                _ => "Hair",
+            };
+            for (kind, name, group) in [("g", format!("Tag {i}"), "ero"), ("i", format!("Trait {i}"), group)]
+            {
+                c.execute(
+                    "INSERT INTO settings(key,value) VALUES(?1,?2)",
+                    [
+                        format!("vndb.term.{kind}{i}"),
+                        json!({"name":name,"group":group,"sexual":kind=="g"}).to_string(),
+                    ],
+                )
+                .unwrap();
+            }
+        }
+    }
+    let s = stats(&db, |_| {});
+    let k = &s["taste"]["kinks"];
+    assert_eq!(k["characters"], 1);
+    assert_eq!(k["tags"].as_array().unwrap().len(), 45);
+    let groups = k["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 6);
+    assert_eq!(groups.iter().find(|g| g["group"] == "Hair").unwrap()["rows"].as_array().unwrap().len(), 40);
 }

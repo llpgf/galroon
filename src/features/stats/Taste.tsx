@@ -1,5 +1,8 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Search } from 'lucide-react';
+import { Segmented } from '../../ui/Segmented';
+import { normalized } from '../library/library';
 import { Button } from '../../ui/Button';
 import { useNames } from '../../ui/display';
 import { originalName, useTerms } from '../../ui/terms';
@@ -228,9 +231,12 @@ export function Kinks({ taste }: { taste: Taste }) {
   const { safe, number, chosen, pick } = useBoard();
   const terms = useTerms();
   const [shown, setShown] = useState(false);
+  const [mode, setMode] = useState<'ero' | 'all'>('ero');
+  const [find, setFind] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const { kinks, pending } = taste;
-  const most = Math.max(1, ...kinks.groups.flatMap(({ rows }) => rows.slice(0, 6).map(row => row.all)));
-  if (!kinks.tags.length && !kinks.groups.length) {
+  const hasOthers = !!kinks.other_tags?.length;
+  if (!kinks.tags.length && !hasOthers && !kinks.groups.length) {
     if (!pending) return null;
     return (
       <Section id="stats-kinks" title={t('statsKinks')}>
@@ -246,22 +252,81 @@ export function Kinks({ taste }: { taste: Taste }) {
         </Button>
       </Section>
     );
+  const all = hasOthers && (mode === 'all' || !kinks.tags.length);
+  const whole = all ? taste.likes.works : kinks.works;
+  const tags = all
+    ? [...kinks.tags, ...kinks.other_tags!].sort((a, b) => b.all - a.all || b.liked - a.liked)
+    : kinks.tags;
+  const wanted = normalized(find);
+  const matches = (...names: string[]) => !wanted || names.some(name => normalized(name).includes(wanted));
+  const found = tags.filter(row => matches(row.label, terms.tag(row.label)));
+  const groups = kinks.groups
+    .map(({ group, rows }) => ({
+      group,
+      rows: matches(group, terms.group(group))
+        ? rows
+        : rows.filter(row => matches(row.label, terms.trait(row.id, row.label))),
+    }))
+    .filter(group => group.rows.length);
+  const most = Math.max(1, ...kinks.groups.map(group => group.rows[0].all));
+  const traitCount = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  const full = expanded || !!wanted;
+  const more = tags.length > 16 || groups.some(group => group.rows.length > 6);
   return (
-    <Section id="stats-kinks" title={t('statsKinks')}>
+    <Section
+      id="stats-kinks"
+      title={t('statsKinks')}
+      tools={
+        <>
+          <label className="find-field">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label={t('termsFind')}
+              placeholder={t('termsFind')}
+              value={find}
+              onChange={e => setFind(e.target.value)}
+            />
+          </label>
+          {more && !wanted && (
+            <Button variant="link" size="s" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? t('showLess') : t('statsExpandBoth')}
+            </Button>
+          )}
+        </>
+      }
+    >
       <p className="stats-note">
-        {t(kinks.tags.length ? 'statsKinksOf' : 'statsKinksOfTraits', {
-          works: number(kinks.works.all),
+        {t(all ? 'statsThemesOf' : tags.length ? 'statsKinksOf' : 'statsKinksOfTraits', {
+          works: number(whole.all),
           characters: number(kinks.characters),
         })}
         {pending > 0 && t('statsTastePending', { count: pending })}
       </p>
-      {kinks.tags.length > 0 && <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />}
       <div className="stats-kinks">
-        {kinks.tags.length > 0 && (
-          <Block title={t('statsKinkTags')}>
+        {tags.length > 0 && (
+          <div>
+            <div className="stats-kink-heading">
+              {hasOthers && kinks.tags.length ? (
+                <Segmented
+                  label={t('statsBoard_tag')}
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: 'ero', label: t('statsKinkTags') },
+                    { value: 'all', label: t('statsAllVndbTags') },
+                  ]}
+                />
+              ) : (
+                <h3>{t(all ? 'statsAllVndbTags' : 'statsKinkTags')}</h3>
+              )}
+              <small className="hint">{t('statsOf', { count: found.length })}</small>
+            </div>
+            <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
+            {!found.length && <p className="hint">{t('facetNone')}</p>}
             <Shares
-              top={largest(kinks.tags, kinks.works)}
-              rows={kinks.tags.map(({ value, ...row }) => {
+              top={largest(tags, whole)}
+              rows={(full ? found : found.slice(0, 16)).map(({ value, ...row }) => {
                 const name = terms.tag(row.label);
                 return {
                   key: row.id,
@@ -272,21 +337,27 @@ export function Kinks({ taste }: { taste: Taste }) {
                   open: value ? () => pick({ facet: 'tag', value, label: name }) : undefined,
                 };
               })}
-              whole={kinks.works}
+              whole={whole}
             />
-          </Block>
+          </div>
         )}
         <div>
-          <h3>{t('statsKinkTraits')}</h3>
+          <div className="stats-kink-heading">
+            <h3>{t('statsKinkTraits')}</h3>
+            <small className="hint">{t('statsOf', { count: traitCount })}</small>
+          </div>
           <p className="hint">
-            {t(kinks.groups.length ? 'statsAdultsHint' : pending ? 'statsOnTheWay' : 'statsNoRows')}
+            {t(kinks.groups.length ? 'statsCharactersHint' : pending ? 'statsOnTheWay' : 'statsNoRows')}
           </p>
+          {!groups.length && kinks.groups.length > 0 && <p className="hint">{t('facetNone')}</p>}
           <div className="stats-groups">
-            {kinks.groups.map(({ group, rows }) => (
+            {groups.map(({ group, rows }) => (
               <div key={group}>
-                <h4>{t('statsTrait_' + group, { defaultValue: terms.group(group) })}</h4>
+                <h4 title={group}>
+                  {terms.group(group)} · {number(rows.length)}
+                </h4>
                 <ol>
-                  {rows.slice(0, 6).map((row, at) => (
+                  {(full ? rows : rows.slice(0, 6)).map((row, at) => (
                     <li key={row.id} style={{ '--at': at } as CSSProperties}>
                       <span className="stats-label" title={row.label}>
                         {terms.trait(row.id, row.label)}

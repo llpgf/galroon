@@ -160,3 +160,57 @@ test('Japanese store labels and a former VNDB name appear translated with their 
     .poll(() => JSON.parse(asked.at(-1)?.searchParams.get('query') || '{}').filters?.tags)
     .toEqual(['value:幼なじみ']);
 });
+
+test('both statistics columns search beyond the preview by source and translated names', async ({
+  browser,
+}) => {
+  await start(browser, 'zh-TW', 390);
+  const rows = Array.from({ length: 18 }, (_, i) => ({
+    id: 'g' + (90000 + i),
+    label: 'Theme ' + i,
+    all: 1,
+    liked: 0,
+  }));
+  await page.route('**/api/statistics?*', async route => {
+    const data = await stage.core.api('/statistics');
+    data.taste.kinks = {
+      works: { all: 5, liked: 0 },
+      characters: 5,
+      tags: [...rows, { id: 'g156', label: 'Lolicon', all: 1, liked: 0 }],
+      other_tags: [{ id: 'g154', label: 'Loli Heroine', all: 1, liked: 0 }],
+      groups: [
+        {
+          group: 'Eyes',
+          rows: [
+            ...rows.slice(0, 9).map((r, i) => ({ ...r, id: 'i' + (90000 + i) })),
+            { id: 'i115', label: 'Red', all: 1 },
+          ],
+        },
+      ],
+    };
+    await route.fulfill({ json: data });
+  });
+  await go('#/stats');
+  const section = page.locator('[aria-labelledby="stats-kinks"]');
+  const tags = section.locator('.stats-shares li'),
+    traits = section.locator('.stats-groups li');
+  await expect(tags).toHaveCount(16);
+  await expect(traits).toHaveCount(6);
+  await section.getByRole('button', { name: '展開全部標籤和特徵' }).click();
+  await expect(tags).toHaveCount(19);
+  await expect(traits).toHaveCount(10);
+  await section.getByRole('button', { name: '收合' }).click();
+  const search = section.getByRole('searchbox');
+  await search.fill('Lolicon');
+  await expect(tags).toHaveCount(1);
+  await expect(tags.first()).toContainText('蘿莉控');
+  await section.getByRole('radio', { name: '全部 VNDB 標籤' }).click();
+  await search.fill('蘿莉');
+  await expect(tags).toHaveCount(2);
+  for (const q of ['Red', '紅瞳']) {
+    await search.fill(q);
+    await expect(traits).toHaveCount(1);
+    await expect(traits.first()).toContainText('紅瞳');
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
