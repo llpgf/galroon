@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { bytes } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { useNames } from '../../ui/display';
+import { useTerms } from '../../ui/terms';
 import { useSettle } from '../../ui/motion';
 import { useBoard } from './board';
 import { Section } from './parts';
@@ -29,6 +30,7 @@ export function Rankings({ data }: { data: Statistics }) {
   const board = useBoard(),
     { view, change, language, pick, onPerson } = board;
   const names = useNames();
+  const terms = useTerms();
   const boards = BOARDS.filter(kind => !isCraft(kind) || data.people);
   const kind = boards.includes(view.board) ? view.board : 'studio';
   const sort = board.countsOnly ? 'count' : view.sort;
@@ -45,7 +47,8 @@ export function Rankings({ data }: { data: Statistics }) {
           open: () => onPerson(person),
         }))
       : { studio: data.studios, tag: data.tags, language: data.languages }[kind].rows.map(row => {
-          const label = kind === 'language' ? language(row.label) : row.label;
+          const label =
+            kind === 'language' ? language(row.label) : kind === 'tag' ? terms.tag(row.label) : row.label;
           return {
             ...row,
             key: row.value,
@@ -55,7 +58,7 @@ export function Rankings({ data }: { data: Statistics }) {
           };
         });
     return sorted(list, sort);
-  }, [data, kind, sort, names, language, onPerson, pick, chosen]);
+  }, [data, kind, sort, names, terms, language, onPerson, pick, chosen]);
   const shown = rows.slice(0, view.all ? 40 : FIRST);
   const body = useSettle<HTMLTableSectionElement>(kind + '|' + shown.map(row => row.key).join('|'));
   const columns = board.countsOnly ? (['count'] as Sort[]) : SORTS;

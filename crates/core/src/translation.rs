@@ -27,6 +27,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod terms;
+
 type R<T> = Result<T, String>;
 const DEFAULT_LANG: &str = "zh-TW";
 const MAX_SOURCE_CHARS: usize = 24_000;
@@ -350,14 +352,17 @@ fn is_loopback_url(url: &str) -> bool {
 pub fn source_hash(text: &str) -> String {
     hex::encode(Sha256::digest(text.trim().as_bytes()))
 }
-fn default_system_prompt(target_lang: &str) -> String {
-    let lang_name = match target_lang {
-        "zh-TW" => "Traditional Chinese (繁體中文)",
+fn language_name(code: &str) -> &str {
+    match code {
+        "zh-TW" => "Traditional Chinese as used in Taiwan (繁體中文)",
         "zh-CN" => "Simplified Chinese (简体中文)",
         "ja" => "Japanese (日本語)",
         "en" => "English",
         other => other,
-    };
+    }
+}
+fn default_system_prompt(target_lang: &str) -> String {
+    let lang_name = language_name(target_lang);
     format!(
   "You are a professional visual novel and galgame translator. Translate the user's description into natural, fluent {lang_name}.\n\
    Rules:\n\
@@ -684,11 +689,19 @@ async fn execute_llm_translation(
     if trimmed.chars().count() > MAX_SOURCE_CHARS {
         return Err(crate::say::TRANSLATION_SOURCE_TOO_LONG.with(&[("limit", &MAX_SOURCE_CHARS)]));
     }
+    ask(device_dir, settings, effective_system_prompt(settings, glossary), trimmed).await
+}
+/// One question to the translation service: its answer, and the model that gave it.
+async fn ask(
+    device_dir: &Path,
+    settings: &StoredSettings,
+    prompt: String,
+    text: &str,
+) -> R<(String, String)> {
     let api_key =
         settings.credential_id.as_deref().and_then(|id| cred_read(device_dir, id).ok()).unwrap_or_default();
     let (client, model_name) = build_genai_client(settings, api_key)?;
-    let prompt = effective_system_prompt(settings, glossary);
-    let req = ChatRequest::from_system(prompt).append_message(ChatMessage::user(trimmed));
+    let req = ChatRequest::from_system(prompt).append_message(ChatMessage::user(text));
     let res = client
         .exec_chat(&model_name, req, None)
         .await

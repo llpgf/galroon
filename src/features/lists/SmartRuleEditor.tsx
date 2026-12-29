@@ -424,14 +424,16 @@ function ValueSearch({
   chosen,
   onToggle,
 }: {
-  options: { id: string; name: string }[];
+  options: Options[string];
   chosen: string[];
   onToggle: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const wanted = query.trim().normalize('NFKC').toLowerCase();
-  const found = options.filter(option => option.name.normalize('NFKC').toLowerCase().includes(wanted));
+  const found = options.filter(option =>
+    [option.name, option.original].some(name => name?.normalize('NFKC').toLowerCase().includes(wanted)),
+  );
   return (
     <div className="value-search">
       <label className="find-field">
@@ -458,7 +460,9 @@ function ValueSearch({
                 <i className="pick-mark" aria-hidden="true">
                   {chosen.includes(option.id) && <Check size={12} strokeWidth={3} />}
                 </i>
-                <span className="pick-text">{option.name}</span>
+                <span className="pick-text" title={option.original}>
+                  {option.name}
+                </span>
               </button>
             </li>
           ))}

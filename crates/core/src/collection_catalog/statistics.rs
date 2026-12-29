@@ -20,6 +20,7 @@ use std::{
 };
 
 mod taste;
+pub(crate) use taste::childlike as speaks_of_children;
 
 type R<T> = Result<T, ApiError>;
 

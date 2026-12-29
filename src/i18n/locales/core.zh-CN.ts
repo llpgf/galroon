@@ -247,6 +247,7 @@ export const core: Record<CoreCode, string> = {
   translation_running: '批量翻译已在进行中。',
   translation_source_empty: '这个项目没有简介可以翻译。',
   translation_test_failed: '连接测试失败：{{reason}}',
+  term_name_invalid: '名称要有 1 到 {{limit}} 个字符。',
   translation_text_too_long: '内容太长，最多 {{limit}} 个字符。',
   translation_url_invalid: 'API 地址必须是有效的 http:// 或 https:// 网址。',
   undo_exists: '这次移动已经有撤销计划，请打开那份计划。',

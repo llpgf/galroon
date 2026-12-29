@@ -113,6 +113,21 @@ fn works_are_ranked_by_likeness_and_say_why_they_are_there() {
     assert_eq!(answer(&a, "zzzzzz", None).map_err(|e| e.0).unwrap()["groups"], json!([]));
 }
 #[test]
+fn a_tag_is_found_by_its_translated_names_and_by_ones_own() {
+    let (_t, a) = collection();
+    a.db.lock().unwrap().execute("UPDATE works SET tags='[\"Drama\"]' WHERE id='sky'", []).unwrap();
+    ready(&a);
+    let built_in = crate::translation::terms::spoken("drama").next().unwrap();
+    assert_eq!(titles(&a, built_in), ["sky"]);
+    a.db.lock()
+        .unwrap()
+        .execute("INSERT INTO term_names VALUES('n:Drama','zh-TW','獨門稱呼',1,1)", [])
+        .unwrap();
+    a.finder.tell();
+    assert_eq!(titles(&a, "獨門稱呼"), ["sky"]);
+    assert_eq!(titles(&a, "drama"), ["sky"]);
+}
+#[test]
 fn changes_are_found_at_once_without_reading_everything_again() {
     let (_t, a) = collection();
     ready(&a);

@@ -643,6 +643,9 @@ messages! {
         "translation_source_empty" {
             TRANSLATION_SOURCE_EMPTY = "Source description is empty",
         }
+        "term_name_invalid" {
+            TERM_NAME_INVALID = "Enter a name of 1 to {limit} characters",
+        }
         "translation_text_too_long" {
             TRANSLATION_SOURCE_TOO_LONG = "Source text is too long (max {limit} characters)",
             TRANSLATION_PROMPT_TOO_LONG = "System prompt exceeds {limit} characters",

@@ -1183,3 +1183,42 @@
   color: var(--muted);
   font-size: 12.5px;
 }
+.term-tools {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: grid;
+  gap: 10px;
+  padding-bottom: 10px;
+  background: inherit;
+}
+.term-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.term-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 54px;
+  padding: 7px 0;
+}
+.term-list li + li {
+  border-top: 1px solid var(--line);
+}
+.term-list .set-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.term-list form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.term-list form input {
+  flex: 1 1 160px;
+  min-width: 0;
+}

@@ -832,6 +832,9 @@
   "tasks_running": [
     "Pause running tasks and wait for file operations to finish first"
   ],
+  "term_name_invalid": [
+    "Enter a name of 1 to {limit} characters"
+  ],
   "title_required": [
     "A title is required",
     "Titles cannot be empty",

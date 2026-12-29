@@ -25,7 +25,9 @@ export function TagFilter({
   const { t } = useTranslation();
   const [find, setFind] = useState('');
   const chosen = filters.tags || [];
-  const found = tags.filter(tag => normalized(tag.label).includes(normalized(find)));
+  const found = tags.filter(tag =>
+    [tag.label, tag.original].some(name => name && normalized(name).includes(normalized(find))),
+  );
   const own = found.filter(tag => tag.value.startsWith('custom:')),
     vndb = found.filter(tag => !tag.value.startsWith('custom:'));
   const rows = (title: string, options: FacetOption[]) =>
@@ -33,7 +35,7 @@ export function TagFilter({
       <section>
         <h3>{title}</h3>
         <ul>
-          {options.map(({ value, label, count }) => {
+          {options.map(({ value, label, original, count }) => {
             const out = !!filters.excludedTags?.includes(value),
               taken = chosen.includes(value) && !out;
             return (
@@ -46,7 +48,7 @@ export function TagFilter({
                   <i aria-hidden="true">
                     {out ? <Minus size={12} strokeWidth={3} /> : taken && <Check size={12} strokeWidth={3} />}
                   </i>
-                  <span>{label}</span>
+                  <span title={original}>{label}</span>
                   <small>{count}</small>
                 </button>
                 <IconButton

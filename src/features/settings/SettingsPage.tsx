@@ -69,6 +69,7 @@ export function SettingsPage() {
     setError,
     updates,
   } = useCatalog();
+  const termNames = !!context?.capabilities.term_names;
   const { route, openSettings } = useNavigation();
   useEffect(() => {
     for (const panel of PANELS) panel.preload();
@@ -156,8 +157,11 @@ export function SettingsPage() {
     },
     canFile && {
       id: 'translation',
-      entries: [{ row: 'translation', keys: ['translationTitle', 'translationHint', 'translationService'] }],
-      content: <TranslationPanel onChanged={refresh} />,
+      entries: [
+        { row: 'translation', keys: ['translationTitle', 'translationHint', 'translationService'] },
+        ...(termNames ? [{ row: 'term-names', keys: ['termsTitle', 'termsOfCollection', 'termsFill'] }] : []),
+      ],
+      content: <TranslationPanel termNames={termNames} onChanged={refresh} />,
     },
     {
       id: 'devices',

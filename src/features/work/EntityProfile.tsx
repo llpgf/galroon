@@ -9,6 +9,7 @@ import { Notice, Skeleton } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { Segmented } from '../../ui/Segmented';
 import { useNames } from '../../ui/display';
+import { originalName, useTerms } from '../../ui/terms';
 import { SiteIcon } from '../../ui/SiteLink';
 import { FavouriteToggle } from '../favourites/FavouriteToggle';
 import { titleFor } from '../library/library';
@@ -82,6 +83,7 @@ export function EntityProfile({
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const { t } = useTranslation();
   const names = useNames();
+  const terms = useTerms();
   const [scope, setScope] = useState<'all' | 'owned'>('all'),
     [traitsExpanded, setTraitsExpanded] = useState(false),
     [editingFields, setEditingFields] = useState(false);
@@ -409,22 +411,23 @@ export function EntityProfile({
               {groupTraits(traits.slice(0, traitsExpanded ? undefined : FIRST_TRAITS)).map(
                 ([group, members]) => (
                   <div key={group}>
-                    <dt>{group}</dt>
+                    <dt>{terms.group(group)}</dt>
                     <dd>
                       <ul className="work-tags">
                         {members.map(trait => (
                           <li key={trait.id} className="trait">
                             <button
                               type="button"
+                              title={originalName(terms.trait(trait.id, trait.name), trait.name)}
                               onClick={() =>
                                 onSearch({
                                   kind: 'trait',
                                   value: trait.id,
-                                  label: `${trait.group_name} · ${trait.name}`,
+                                  label: `${terms.group(trait.group_name)} · ${terms.trait(trait.id, trait.name)}`,
                                 })
                               }
                             >
-                              {trait.name}
+                              {terms.trait(trait.id, trait.name)}
                             </button>
                           </li>
                         ))}
