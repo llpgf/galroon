@@ -24,7 +24,7 @@ should make the next step of that month obvious, and say nothing about how the s
   error appears where it happened, in words that say what to do.
 - Nothing on screen jumps when data refreshes: covers stay, lists keep their place, unsaved text is never replaced.
 - Anything that moves files shows from where to where first, and can be undone.
-- Everything works in light and dark, in Traditional Chinese and English, from a 390 px phone to a wide monitor, by
+- Everything works in light and dark, in all four languages, from a 390 px phone to a wide monitor, by
   keyboard alone, and without motion for those who ask for none. Text has a contrast of at least 4.5.
 
 ## Motion
@@ -59,7 +59,7 @@ the drawn cover.
 | `src/app/` | The shell and shared state: catalog, navigation, preferences, dialogs, toasts |
 | `src/features/<area>/` | One folder per area, with its tests |
 | `src/styles/<area>.css` | One stylesheet per area. A test refuses two areas that style the same class |
-| `src/i18n/` | English and Traditional Chinese, always both |
+| `src/i18n/` | English, Traditional and Simplified Chinese, and Japanese, always all four |
 
 Side panels use `Drawer`, which is a native modal dialog: focus, Escape and the page behind it are taken care of.
 

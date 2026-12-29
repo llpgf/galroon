@@ -1,6 +1,6 @@
 # Using Galroon
 
-[繁體中文](USER_GUIDE.zh-TW.md)
+[繁體中文](USER_GUIDE.zh-TW.md) · [简体中文](USER_GUIDE.zh-CN.md) · [日本語](USER_GUIDE.ja.md)
 
 Galroon looks after the visual novels on your NAS or disk. It works out which title each folder belongs to, keeps the game, bonuses, soundtrack, saves and patches together, and finds them the moment you want to play. It does not launch games.
 
@@ -55,6 +55,18 @@ Cleaning up here changes only Galroon's records. No file on the disk is moved or
 - **Automatic matching:** turn it off on the same page. New files then wait to be matched, and missing covers and descriptions stay empty.
 
 The desktop app has a text size under **Settings → Appearance**. Every key is listed under **Settings → Keyboard shortcuts**.
+
+## Language
+
+**Settings → Appearance → Interface language** has English, Traditional Chinese, Simplified Chinese and Japanese. Until you choose, Galroon follows the device.
+
+## Translation
+
+With a translation service of your own under **Settings → Translation**, Galroon translates the descriptions of works and the profiles of characters.
+
+- **Translate into** is the language of new translations. Changing it translates nothing, and what is translated already stays.
+- The page of a work or a character can use another language. Those with a ✓ are translated already and show as soon as you choose them.
+- **Translate the collection** says the language and the model before you start it. Your own account at the service pays for it.
 
 ## Backups
 

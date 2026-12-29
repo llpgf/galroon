@@ -389,7 +389,7 @@ export function FirstRun({
                         })
                       }
                     >
-                      {t('chooseFolder')}
+                      {t('pickFolder')}
                     </Button>
                   )}
                   <Button type="submit" loading={busy} disabled={!manualPath.trim()}>

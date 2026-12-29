@@ -89,7 +89,7 @@ export const core: Record<CoreCode, string> = {
   edition_needs_work: 'エディションには作品が 1 つ以上必要です。',
   edition_not_of_work: 'このエディションはこの作品のものではありません。',
   edition_notes_too_long: 'エディションのメモが長すぎます。',
-  edition_platforms_invalid: 'プラットフォームは 20 個まで、それぞれ 1～50 バイトで入力してください。',
+  edition_platforms_invalid: '対応機種は 20 個まで、それぞれ 1～50 バイトで入力してください。',
   edition_vndb_id_invalid: 'VNDB のリリース ID は r のあとに数字が続く形式です。',
   entity_name_length: '名前は 1～300 文字で入力してください。',
   files_missing:
