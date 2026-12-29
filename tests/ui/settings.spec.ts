@@ -281,3 +281,22 @@ test('the interval of update checks is kept, and hidden while checks are off or 
   await expect(automatic).toBeChecked();
   await expect(every).toHaveCount(0);
 });
+
+test('About leads to the project, its license and feedback, and shows the data folder', async () => {
+  await go('#/settings/about');
+  const leads = (text: string) => row(text).getByRole('link').getAttribute('href');
+  expect(await leads('Project page')).toBe('https://github.com/llpgf/galroon');
+  expect(await leads('License')).toBe('https://github.com/llpgf/galroon/blob/master/LICENSE');
+  expect(await leads('Third-party components')).toContain('/third-party/README.md');
+  expect(await leads('Feedback')).toMatch(/\/issues\/new\?body=.*Core%20/);
+  await page.evaluate(() => {
+    const shell = (window as any).__TAURI_INTERNALS__;
+    const before = shell.invoke;
+    shell.invoke = async (command: string, args: { path: string }) => {
+      if (command !== 'reveal_in_folder') return before(command, args);
+      (window as any).revealed = args.path;
+    };
+  });
+  await row('Data folder').getByRole('button', { name: 'Open folder' }).click();
+  expect(await page.evaluate(() => (window as any).revealed)).toBe(join(ROOT, 'settings', 'state'));
+});

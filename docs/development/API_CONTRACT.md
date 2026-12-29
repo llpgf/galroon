@@ -108,7 +108,7 @@ This is the contract used by the bundled Desktop/Web clients. It is not a public
 
 The Core binds loopback at a selected port. Windows Desktop obtains the local endpoint through its identity-checked control channel; do not hardcode a previous port or read/copy a token from local state. The loopback listener accepts loopback hosts only; an enabled LAN listener accepts configured hosts over HTTPS. Desktop also pins the selected collection/Core identity and retains paired credentials in Windows credential storage.
 
-`GET /api/health` returns JSON with `name` and the compiled product `version`. It proves that an endpoint answers, not that it is the selected collection. `GET /api/context` supplies collection/device context after authentication.
+`GET /api/health` returns JSON with `name` and the compiled product `version`. It proves that an endpoint answers, not that it is the selected collection. `GET /api/context` supplies collection/device context after authentication. Only the local `owner` also gets `core.data_folder`, the folder where this Core keeps its data.
 
 Authenticated responses carry `x-galroon-library` and `x-galroon-device`. Requests can pin those values using the same headers. A mismatch receives HTTP 409 with `code: collection_changed`; the client must stop using the old selection, preserve unsaved work for review and reconnect deliberately.
 

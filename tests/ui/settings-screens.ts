@@ -506,6 +506,7 @@ export const SETTINGS_ROUTES: [string, Go, boolean?][] = [
       await answer(page, '/updates', UPDATE);
       await section('about')(page, undefined as never);
     },
+    true,
   ],
   [
     'update-banner',

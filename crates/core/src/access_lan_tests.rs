@@ -80,6 +80,8 @@ async fn role_transport_endpoint_matrix() {
                         if transport == Transport::Lan { "lan" } else { "loopback" }
                     );
                     assert_eq!(value["core"]["location"], "local");
+                    let folder = (role == "owner").then(|| json!(app.device_dir)).unwrap_or_default();
+                    assert_eq!(value["core"]["data_folder"], folder, "{role}");
                     assert_eq!(value["capabilities"]["lan_access"], true);
                 }
             }

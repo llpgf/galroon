@@ -7,6 +7,7 @@ import { isDesktop, signOut } from '../../core/api';
 import { Button } from '../../ui/Button';
 import { PageBar } from '../../ui/PageBar';
 import { AboutPanel } from './AboutPanel';
+import { FeedbackRow, ProjectPanel } from './ProjectPanel';
 import { AppearancePanel } from './AppearancePanel';
 import { BANGUMI_SYNC, type BangumiRow } from './bangumi';
 import { AutoMatchRow } from './AutoMatchRow';
@@ -74,6 +75,7 @@ export function SettingsPage() {
     for (const panel of PANELS) panel.preload();
   }, []);
   const owner = identity?.can_manage_access === true;
+  const dataFolder = isDesktop && context?.core.data_folder;
   const sections: (SettingsSection | false | null | undefined)[] = [
     {
       id: 'appearance',
@@ -234,16 +236,21 @@ export function SettingsPage() {
         ...(updates.state?.enabled && updates.state.interval_days !== undefined
           ? [{ row: 'update-interval', keys: ['updateInterval'] }]
           : []),
-        { row: 'diagnostics', keys: ['diagnostics', 'diagnosticsHint'] },
+        { row: 'feedback', keys: ['feedback', 'feedbackHint'] },
+        ...(!isDesktop || owner ? [{ row: 'diagnostics', keys: ['diagnostics', 'diagnosticsHint'] }] : []),
+        { row: 'homepage', keys: ['projectHome'] },
+        { row: 'license', keys: ['projectLicense'] },
+        { row: 'components', keys: ['projectComponents'] },
+        ...(dataFolder ? [{ row: 'data-folder', keys: ['dataFolder'] }] : []),
       ],
       content: (
         <>
           <AboutPanel updates={updates} core={context?.core} canWrite={canFile} />
-          {(!isDesktop || owner) && (
-            <SettingsGroup title={t('settingsHelp')}>
-              <DiagnosticsPanel core={isDesktop} />
-            </SettingsGroup>
-          )}
+          <SettingsGroup title={t('settingsHelp')}>
+            <FeedbackRow core={context?.core} />
+            {(!isDesktop || owner) && <DiagnosticsPanel core={isDesktop} />}
+          </SettingsGroup>
+          <ProjectPanel folder={dataFolder || undefined} />
         </>
       ),
     },
