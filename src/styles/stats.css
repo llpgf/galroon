@@ -1279,3 +1279,22 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
     display: none;
   }
 }
+
+.stats-tag-matches {
+  margin-block: 12px;
+}
+.stats-tag-matches ul {
+  list-style: none;
+  max-height: 15rem;
+  overflow: auto;
+  padding: 0;
+}
+.stats-tag-matches button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.stats-tabs + .find-field {
+  width: min(100%, 320px);
+  margin-bottom: 12px;
+}

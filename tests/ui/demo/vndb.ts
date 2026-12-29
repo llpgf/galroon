@@ -116,7 +116,11 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
     image: image(coverUrl(work.id)),
     ...publicScore(n),
     developers: [developer(work.studio)],
-    tags: (crowded ? crowdedTags : work.tags).map(name => ({
+    tags: [
+      ...(crowded ? crowdedTags : work.tags),
+      ...erotic.filter((_, i) => (n * 5 + (900 + i) * 3) % 7 < 3),
+    ].map(name => ({
+      category: erotic.includes(name) ? 'ero' : 'cont',
       id: tagId(name),
       name,
       spoiler: 0,
@@ -265,7 +269,7 @@ function answer(endpoint: string, body: any): unknown[] {
         }),
       )
       .map(w =>
-        String(body.fields).includes('tags.rating')
+        String(body.fields).includes('tags.id') && !String(body.fields).includes('tags.name')
           ? { ...vn(w), tags: tagsById(w, works.indexOf(w)) }
           : vn(w),
       );

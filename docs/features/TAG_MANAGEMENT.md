@@ -2,7 +2,7 @@
 
 Plan: `docs/plans/2026-12-26-tags-stages-2-3.md`. Capabilities `tag_match_all` and `tag_pages`; no schema step.
 
-**Filter.** The tag button beside the heart lists your own tags, then the 40 most common VNDB tags; the rest are found by typing. A name takes a tag in, the minus leaves it out, and a chip's name turns it round. With two or more taken in, the chips offer *any* (the start) or *all*. A tag left out always hides a work. `allTags` is one more field of the collection filter. An older Core refuses fields it does not know, so `filtersToSend` names it only when Core has `tag_match_all` and two tags are taken in.
+**Filter.** The tag button beside the heart lists your own tags, then all source tags. Search accepts original and translated names. A name takes a tag in, the minus leaves it out, and a chip's name turns it round. With two or more taken in, the chips offer *any* (the start) or *all*. A tag left out always hides a work. `allTags` is one more field of the collection filter. An older Core refuses fields it does not know, so `filtersToSend` names it only when Core has `tag_match_all` and two tags are taken in.
 
 **Saved as a smart list.** `filterRules` turns the page into rules: own tags (any, all, none), play status, favourites and a year. Everything else (VNDB tags, studio, language, files, search, an unknown year, hidden bonus-only works) is named in the sheet before saving. With nothing to carry the button is off.
 

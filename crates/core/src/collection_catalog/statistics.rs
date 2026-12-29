@@ -20,14 +20,8 @@ use std::{
 };
 
 mod taste;
-pub(crate) use taste::childlike as speaks_of_children;
 
 type R<T> = Result<T, ApiError>;
-
-/// How many rows a ranking keeps for each order it can be shown in.
-const RANKED: usize = 40;
-/// One score says little about a studio, so an average needs at least two.
-const ENOUGH_RATINGS: usize = 2;
 
 /// What is known about a group of works.
 #[derive(Clone, Default)]
@@ -183,34 +177,18 @@ impl Facts {
     }
 }
 
-/// The best rows in every order the page offers, by how many works they have.
+/// Send every row so sorting and searching use the same population.
 fn ranking<K>(rows: impl IntoIterator<Item = (K, Tally)>, row: impl Fn(K, &Tally) -> Value) -> Value {
     let mut rows = rows.into_iter().filter(|(_, t)| t.count > 0).collect::<Vec<_>>();
     rows.sort_by_key(|(_, t)| Reverse(t.count));
-    let mut kept = HashSet::new();
-    let mut keep = |key: &dyn Fn(&Tally) -> Option<i64>| {
-        let mut order = (0..rows.len()).filter(|at| key(&rows[*at].1).is_some()).collect::<Vec<_>>();
-        order.sort_by_key(|at| Reverse(key(&rows[*at].1)));
-        kept.extend(order.into_iter().take(RANKED));
-    };
-    keep(&|t| Some(t.count as i64));
-    keep(&|t| (t.bytes > 0).then_some(t.bytes));
-    keep(&|t| (t.completed > 0).then_some(t.completed as i64));
-    keep(&|t| (t.minutes > 0).then_some(t.minutes));
-    keep(&|t| (t.rated >= ENOUGH_RATINGS).then(|| (t.points as f64 / t.rated as f64 * 1000.0) as i64));
-    for site in [VNDB, BANGUMI] {
-        let mean = move |t: &Tally| t.sites[site].mean().filter(|_| t.sites[site].count >= ENOUGH_RATINGS);
-        keep(&move |t| mean(t).map(|mean| (mean * 10_000.0) as i64));
-    }
-    let total = rows.len();
-    let rows = rows.into_iter().enumerate().filter(|(at, _)| kept.contains(at));
-    json!({"total":total,"rows":rows.map(|(_, (key, tally))| row(key, &tally)).collect::<Vec<_>>()})
+    json!({"total":rows.len(),"rows":rows.into_iter().map(|(key,tally)| row(key, &tally)).collect::<Vec<_>>()})
 }
 /// A ranking of filter values, each with the label the filter menu gives it.
 fn values(
     index: &Index,
     terms: &Terms,
     facts: &Facts,
+    custom: &HashMap<String, String>,
     facet: &str,
     works: &[&Work],
     keys: impl Fn(&Work) -> &[u32],
@@ -227,7 +205,7 @@ fn values(
     let labels = index.labels(facet);
     let named = tallies.into_iter().filter_map(|(key, tally)| {
         let value = terms.name(key);
-        Some(((value, *labels.get(value)?), tally))
+        Some(((value, labels.get(value).copied().or_else(|| custom.get(value).map(String::as_str))?), tally))
     });
     let mut named = named.collect::<Vec<_>>();
     named.sort_by(|a, b| a.0.cmp(&b.0));
@@ -402,7 +380,12 @@ fn read(
 ) -> R<Value> {
     q.validate().map_err(ApiError)?;
     let index = super::index(c, roots, reuse, cancelled)?;
-    let facts = Facts::read(c, &index, cancelled)?;
+    let mut facts = Facts::read(c, &index, cancelled)?;
+    for work in facts.public.values_mut() {
+        if let Some(tags) = work.vndb.as_ref().and_then(|id| credits.pages.tags.get(id)) {
+            work.tags.clone_from(tags);
+        }
+    }
     super::check(cancelled)?;
     let found = index.matching(q);
     // The works a chart counts: as if its own filter were not set.
@@ -452,8 +435,12 @@ fn read(
     let pairs = |tallies: BTreeMap<&str, Tally>| {
         tallies.into_iter().map(|(key, t)| (key.to_owned(), t.pair())).collect::<Map<_, _>>()
     };
+    let custom = c
+        .prepare_cached("SELECT 'custom:'||id,name FROM custom_tags WHERE deleted=0")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
     let ranked = |facet, works: &[&Work], keys: fn(&Work) -> &[u32]| {
-        values(&index, &terms, &facts, facet, works, keys)
+        values(&index, &terms, &facts, &custom, facet, works, keys)
     };
     Ok(json!({
         "library_id":crate::context::library(c)?.id,
@@ -470,7 +457,7 @@ fn read(
         "languages":ranked("language", &any_language, |w| &w.keys.languages),
         "people":people(&facts, credits, &found),
         "sites":sites(c, &facts, &found)?,
-        "taste":taste::read(c, &index, &terms, &facts, credits, &found)?,
+        "taste":taste::read(c, &index, &terms, &facts, credits, &found, &custom)?,
         "records":records(c, &facts, &found)?,
     }))
 }

@@ -230,13 +230,13 @@ impl Client {
         Ok(found.data.unwrap_or_default())
     }
     /// What a person's search finds among `subjects` (games only), `characters` or `persons`, as Bangumi sends it.
-    pub async fn find(&self, what: &str, words: &str, most: usize) -> Result<Value> {
+    pub async fn find(&self, what: &str, words: &str, most: usize, offset: usize) -> Result<Value> {
         let mut body = json!({"keyword":words});
         if what == "subjects" {
             body["sort"] = json!("match");
             body["filter"] = json!({"type":[4]});
         }
-        let path = format!("/v0/search/{what}?limit={most}");
+        let path = format!("/v0/search/{what}?limit={most}&offset={offset}");
         let sent = self.send(reqwest::Method::POST, &path, Some(body)).await;
         let sent = sent.map_err(|error| match error {
             // The others speak of a sync that is retried by itself.

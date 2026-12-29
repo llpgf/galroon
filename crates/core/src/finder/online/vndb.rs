@@ -58,24 +58,24 @@ impl Vndb {
         endpoint: &str,
         fields: &str,
         words: &str,
+        page: u32,
     ) -> Result<Arc<Value>, String> {
-        let body =
-            json!({"filters":["search","=",words],"fields":fields,"sort":"searchrank","results":ASKED});
+        let body = json!({"filters":["search","=",words],"fields":fields,"sort":"searchrank","results":ASKED,"page":page});
         self.ask(cache, endpoint, body).await
     }
 }
 
-pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, words: &str) -> R<Value> {
+pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, words: &str, page: u32) -> R<Value> {
     if Wanted::new(words).is_none() {
         return Ok(answer(a, "vndb", Vec::new(), None));
     }
     let cache = &a.finder.online;
     // Joined, not spawned: a task of its own would no longer count as something a person waits for.
     let (works, people, characters, companies) = tokio::join!(
-        vndb.named(cache, "vn", WORK, words),
-        vndb.named(cache, "staff", PERSON, words),
-        vndb.named(cache, "character", CHARACTER, words),
-        vndb.named(cache, "producer", COMPANY, words),
+        vndb.named(cache, "vn", WORK, words, page),
+        vndb.named(cache, "staff", PERSON, words, page),
+        vndb.named(cache, "character", CHARACTER, words, page),
+        vndb.named(cache, "producer", COMPANY, words, page),
     );
     let mut found = Vec::new();
     let mut failed = None;
@@ -111,7 +111,12 @@ pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, words: &str) -> R<Va
                 groups.push(Group { kind, more: part["more"] == true, items });
             }
         }
-        Ok(answer(&a, "vndb", groups, failed))
+        let more = groups.iter().any(|g| g.more);
+        let mut result = answer(&a, "vndb", groups, failed);
+        if more {
+            result["next"] = json!(page + 1);
+        }
+        Ok(result)
     })
     .await
 }

@@ -9,7 +9,7 @@ export type Release = {
   title: string;
   original_title: string;
   producers: string[];
-  image: { url: string } | null;
+  image: { url: string; sexual?: number; violence?: number } | null;
   work_id?: string;
   status?: string;
 };
@@ -29,7 +29,7 @@ export function releaseReference(release: Release): DiscoveryWork {
     title,
     alttitle: release.original_title && release.original_title !== title ? release.original_title : undefined,
     released: release.released,
-    image: release.image ? { url: release.image.url } : undefined,
+    image: release.image ?? undefined,
   };
 }
 

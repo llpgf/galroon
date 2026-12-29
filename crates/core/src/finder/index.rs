@@ -172,6 +172,7 @@ struct Moment {
 }
 #[derive(Default)]
 pub struct Finder {
+    pages: Mutex<Option<(Moment, Arc<crate::collection_profiles::PageTerms>)>>,
     works: Mutex<Works>,
     people: Mutex<People>,
     /// The latest finished list, for searches while a newer one is made.
@@ -200,6 +201,20 @@ const WORKS: &str = "SELECT w.id,w.vndb_id,w.title,w.original_title,w.developer,
 const PAGES: &str = "SELECT DISTINCT w.vndb_id,coalesce(s.rowid,0),coalesce(length(s.value),0),coalesce(c.revision,0),coalesce(o.revision,0) FROM works w LEFT JOIN settings s ON s.key='exploration.v4.work.'||w.vndb_id||'.1' LEFT JOIN relation_corrections c ON c.vndb_id=w.vndb_id LEFT JOIN relation_overrides o ON o.vndb_id=w.vndb_id WHERE w.merged_into IS NULL AND w.vndb_id<>''";
 
 impl Finder {
+    pub(crate) fn page_terms(&self, a: &App) -> R<Arc<crate::collection_profiles::PageTerms>> {
+        let mut pages = self.pages.lock_or_recover();
+        let c = a.db.read();
+        let now = self.now(&c)?;
+        if let Some((at, labels)) = pages.as_ref() {
+            if *at == now {
+                return Ok(labels.clone());
+            }
+        }
+        let labels = Arc::new(crate::collection_profiles::PageTerms::read(a, &c)?);
+        *pages = Some((now, labels.clone()));
+        Ok(labels)
+    }
+
     /// Something the catalog revision does not cover has changed.
     pub(crate) fn tell(&self) {
         self.told.fetch_add(1, Ordering::SeqCst);

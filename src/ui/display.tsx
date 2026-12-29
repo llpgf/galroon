@@ -2,10 +2,20 @@ import { createContext, useContext, useMemo } from 'react';
 /** How provider names are shown. VNDB `name`/`title` are romanized; `original`/`alttitle` hold the native script. */
 export type NameMode = 'romanized' | 'original';
 export type TitleMode = 'display' | 'original';
-export const DisplayContext = createContext<{ names: NameMode; titles: TitleMode; safe?: boolean }>({
+export const DisplayContext = createContext<{
+  names: NameMode;
+  titles: TitleMode;
+  safe?: boolean;
+  hideRated?: boolean;
+  hideText?: boolean;
+}>({
   names: 'romanized',
   titles: 'display',
 });
+export function useVisibility() {
+  const { hideRated = true, hideText, safe } = useContext(DisplayContext);
+  return { hideRated, hideText: hideText ?? safe };
+}
 type Named = { name: string; original?: string | null };
 type Titled = { title: string; alttitle?: string | null };
 export function useNames() {

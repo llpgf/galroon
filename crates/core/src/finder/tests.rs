@@ -315,7 +315,7 @@ impl Drop for Provider {
     }
 }
 async fn online(a: &App, provider: &Provider, query: &str) -> Result<Value, String> {
-    online::vndb(a, &provider.vndb, query.trim()).await.map_err(|e| e.0)
+    online::vndb(a, &provider.vndb, query.trim(), 1).await.map_err(|e| e.0)
 }
 fn items<'a>(found: &'a Value, kind: &str) -> &'a [Value] {
     let groups = found["groups"].as_array().unwrap();
@@ -428,7 +428,7 @@ async fn bangumi_results_open_the_same_work_as_everywhere_else() {
     .await;
     let mut bangumi =
         online::Bangumi { client: crate::bangumi::Client::at(String::new(), base).unwrap(), account: None };
-    let found = online::bangumi(&a, &provider.vndb, &bangumi, "夏空").await.map_err(|e| e.0).unwrap();
+    let found = online::bangumi(&a, &provider.vndb, &bangumi, "夏空", 1).await.map_err(|e| e.0).unwrap();
     assert_eq!((&found["limited"], &found["failed"]), (&json!(true), &Value::Null));
     let works = items(&found, "work");
     assert_eq!(works.iter().map(|w| &w["bangumi_id"]).collect::<Vec<_>>(), [1, 2, 3, 5]);
@@ -455,19 +455,20 @@ async fn bangumi_results_open_the_same_work_as_everywhere_else() {
     assert_eq!(items(&found, "company")[0]["bangumi_id"], 81);
     // One request to VNDB for all of them.
     assert_eq!(provider.asked(), 1);
-    let chinese = online::bangumi(&a, &provider.vndb, &bangumi, "夏空的星座").await.map_err(|e| e.0).unwrap();
+    let chinese =
+        online::bangumi(&a, &provider.vndb, &bangumi, "夏空的星座", 1).await.map_err(|e| e.0).unwrap();
     assert_eq!(items(&chinese, "work")[0]["matched"], "夏空的星座");
     // An account is shown more, so its answers are its own; without VNDB they still open on Bangumi.
     bangumi.account = Some("someone".into());
     a.finder.online_forget();
     *provider.down.lock().unwrap() = vec![("vn", 500)];
-    let found = online::bangumi(&a, &provider.vndb, &bangumi, "夏空").await.map_err(|e| e.0).unwrap();
+    let found = online::bangumi(&a, &provider.vndb, &bangumi, "夏空", 1).await.map_err(|e| e.0).unwrap();
     assert_eq!((&found["limited"], &found["failed"]["code"]), (&json!(false), &json!("vndb_refused")));
     assert_eq!(items(&found, "work")[1]["page"], "https://bgm.tv/subject/2");
     server.abort();
     let (base, server) = site(|_| None).await;
     bangumi.client = crate::bangumi::Client::at(String::new(), base).unwrap();
-    let error = online::bangumi(&a, &provider.vndb, &bangumi, "雪").await.unwrap_err().0;
+    let error = online::bangumi(&a, &provider.vndb, &bangumi, "雪", 1).await.unwrap_err().0;
     assert_eq!(error, crate::say::BANGUMI_SEARCH_FAILED.text);
     server.abort();
 }
@@ -553,4 +554,16 @@ fn a_work_is_found_by_its_folder_its_archive_or_a_product_code() {
         .execute("UPDATE resources SET relative_path='Filed/Natsuzora/Main' WHERE id='game'", [])
         .unwrap();
     assert_eq!(why("RJ01234567"), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn online_pages_have_independent_results_and_cache_keys() {
+    let (_t, a) = collection();
+    let provider = Provider::start().await;
+    for page in [1, 2, 2] {
+        online::vndb(&a, &provider.vndb, "summer", page).await.map_err(|e| e.0).unwrap();
+    }
+    let calls = provider.asked.lock().unwrap();
+    assert_eq!(calls.len(), 8);
+    assert_eq!(calls.iter().filter(|(_, body)| body["page"] == 2).count(), 4);
 }

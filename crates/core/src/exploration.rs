@@ -19,7 +19,7 @@ pub(crate) async fn turn() -> tokio::sync::MutexGuard<'static, ()> {
         [tokio::sync::Mutex::const_new(()), tokio::sync::Mutex::const_new(())];
     LINES[usize::from(crate::vndb_rate::asked_for())].lock().await
 }
-const WORK_FIELDS: &str = "title,alttitle,aliases,description,released,image.url,image.sexual,image.violence,developers.id,developers.name,developers.original,tags.id,tags.name,tags.spoiler,tags.lie,staff.id,staff.aid,staff.name,staff.original,staff.role,staff.eid,staff.note,va.staff.id,va.staff.aid,va.staff.name,va.staff.original,va.character.id,va.note,relations.id,relations.title,relations.relation,relations.image.url,relations.image.sexual,relations.image.violence";
+const WORK_FIELDS: &str = "title,alttitle,aliases,description,released,image.url,image.sexual,image.violence,developers.id,developers.name,developers.original,tags.id,tags.name,tags.category,tags.spoiler,tags.lie,staff.id,staff.aid,staff.name,staff.original,staff.role,staff.eid,staff.note,va.staff.id,va.staff.aid,va.staff.name,va.staff.original,va.character.id,va.note,relations.id,relations.title,relations.relation,relations.image.url,relations.image.sexual,relations.image.violence";
 const CHARACTER_DETAIL_FIELDS: &str = "name,original,description,aliases,image.url,image.sexual,image.violence,birthday,age,height,blood_type,traits.id,traits.name,traits.group_name,traits.spoiler,traits.lie,traits.sexual,vns.id,vns.role,vns.spoiler";
 const PROFILE_WORK_FIELDS: &str = "title,alttitle,released,image.url,image.sexual,image.violence,staff.id,staff.aid,staff.name,staff.original,staff.role,staff.note,staff.eid,va.staff.id,va.staff.aid,va.staff.name,va.staff.original,va.note,va.character.id,va.character.name,va.character.original,va.character.image.url,va.character.image.sexual,va.character.image.violence,va.character.vns.id,va.character.vns.spoiler";
 const CHARACTER_FIELDS: &str =
@@ -63,6 +63,7 @@ pub(crate) fn save(a: &App, key: &str, value: &Value) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
     }
+    a.finder.tell();
     Ok(())
 }
 // A background collection download fetches only explicitly requested biographies.
@@ -289,7 +290,7 @@ pub(crate) async fn load(a: &App, kind: &str, id: &str, page: u32, refresh: bool
             let vn=query("vn",json!({"filters":["id","=",id],"fields":WORK_FIELDS,"results":1})).await?;
             let vn=vn["results"].as_array().and_then(|v|v.first()).ok_or(crate::say::VNDB_WORK_NOT_FOUND)?.clone();
             let mut characters=Vec::new();let mut more=false;let mut warning=None;
-            for p in 1..=10 {
+            for p in 1u32.. {
                 let response=match query("character",json!({"filters":["vn","=",["id","=",id]],"fields":CHARACTER_FIELDS,"results":100,"page":p})).await {Ok(value)=>value,Err(error)=>{warning=Some(error);break;}};
                 characters.extend(response["results"].as_array().ok_or("Invalid VNDB character response")?.iter().cloned());
                 more=response["more"].as_bool().unwrap_or(false);if !more {break;}

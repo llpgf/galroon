@@ -19,7 +19,7 @@ import { coreMessage } from '../core/coreText';
 import { titleFor } from '../features/library/library';
 import { fileName, parentPath } from '../features/organize/resourceText';
 import { useSearchHistory } from '../features/library/useSearchHistory';
-import { imageAllowed } from '../features/work/exploration';
+
 import { Avatar } from '../features/work/ProfileVisuals';
 import { useOpenFiles } from '../features/work/useOpenFiles';
 import { Button, IconButton } from '../ui/Button';
@@ -239,7 +239,8 @@ function OnlineWorkRow({ found }: { found: Shared<OnlineWork> }) {
       <Cover
         id={owned?.id || found.vndb_id || found.page || found.title}
         title={owned?.original_title || found.alttitle || title}
-        source={owned ? owned.cover : imageAllowed(image, safe) ? image?.url : undefined}
+        source={owned?.cover}
+        artwork={image}
         hidden={safe}
       />
       <span className="palette-text">
@@ -350,6 +351,9 @@ function OnlineRow({ words, sites, online }: { words: string; sites: Site[]; onl
       <Globe size={18} aria-hidden="true" />
       <span className="palette-text">{onlineText(t, words, sites, online)}</span>
       {!online && <kbd>Shift Enter</kbd>}
+      {online && !online.asking.length && !unanswered(online) && online.answers.some(a => a.next) && (
+        <span className="palette-source">{t('nextPage')}</span>
+      )}
       {online && !online.asking.length && unanswered(online) && (
         <span className="palette-source">{t('retry')}</span>
       )}

@@ -21,7 +21,6 @@ export type TermName = {
   built_in: string | null;
   source: 'built_in' | 'service' | 'own' | null;
   /** Stays in English, so it is not missing. */
-  kept: boolean;
 };
 type TermList = { lang: string; missing: number; items: TermName[] };
 
@@ -180,7 +179,7 @@ function TermDrawer({
   const wanted = find.trim().normalize('NFKC').toLowerCase();
   const found = list.items.filter(
     item =>
-      (view === 'all' || (view === 'own' ? item.source === 'own' : !item.text && !item.kept)) &&
+      (view === 'all' || (view === 'own' ? item.source === 'own' : !item.text)) &&
       (!wanted ||
         [item.name, item.text].some(name => name?.normalize('NFKC').toLowerCase().includes(wanted))),
   );

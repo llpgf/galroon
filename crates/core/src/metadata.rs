@@ -215,14 +215,27 @@ pub(crate) fn validate(field: &str, v: &Value) -> R<()> {
     Ok(())
 }
 /// `default` is what the collection prefers for the field.
-pub(crate) fn resolve_field<'a>(
+pub(crate) fn resolve_field(
     field: &str,
     pref: &str,
     default: Option<&str>,
-    providers: &'a Value,
-    baseline: &'a Value,
-    overrides: &'a Value,
-) -> Option<&'a Value> {
+    providers: &Value,
+    baseline: &Value,
+    overrides: &Value,
+) -> Option<Value> {
+    if field == "tags" && pref == "auto" && default.is_none() && overrides.get(field).is_none() {
+        let mut all = Vec::new();
+        for provider in PROVIDERS {
+            for tag in providers[provider][field].as_array().into_iter().flatten() {
+                if !all.contains(tag) {
+                    all.push(tag.clone());
+                }
+            }
+        }
+        if !all.is_empty() {
+            return Some(all.into());
+        }
+    }
     let auto_pick = || {
         for p in default.into_iter().chain(PROVIDERS) {
             if let Some(v) = providers.get(p).and_then(|o| o.get(field)).filter(|v| non_empty(v)) {
@@ -238,6 +251,7 @@ pub(crate) fn resolve_field<'a>(
         }
         _ => overrides.get(field).or_else(auto_pick),
     }
+    .cloned()
 }
 pub fn apply(
     db: &Db,
@@ -281,7 +295,7 @@ pub fn apply_with_preferences(
         let mut vndb_prov = serde_json::Map::new();
         for f in FIELDS {
             if let Some(v) = source.get(f) {
-                validate(f, v)?;
+                validate(f, &v)?;
                 baseline[f] = v.clone();
                 vndb_prov.insert(f.into(), v.clone());
             }
@@ -301,7 +315,7 @@ pub fn apply_with_preferences(
         }
         for f in FIELDS {
             if let Some(v) = pdata.get(f) {
-                validate(f, v)?;
+                validate(f, &v)?;
             }
         }
         baseline["_providers"][pname] = pdata.clone();
@@ -380,7 +394,7 @@ pub fn apply_with_preferences(
         if let Some(v) =
             resolve_field(f, pref, defaults.get(f).map(String::as_str), &providers, &baseline, &overrides)
         {
-            validate(f, v)?;
+            validate(f, &v)?;
             let value = if v.is_array() { v.to_string() } else { v.as_str().unwrap().into() };
             tx.execute(&format!("UPDATE works SET {f}=?2 WHERE id=?1"), params![id, value])
                 .map_err(|e| e.to_string())?;
@@ -614,6 +628,17 @@ mod tests {
         assert_eq!(title(), "Updated source");
         assert!(apply(&db, "w", 4, &json!({"title":""}), &[], None).is_err());
         assert_eq!(snapshot(&db, "w").unwrap()["revision"], 4);
+    }
+    #[test]
+    fn automatic_tags_combine_sources_but_manual_choices_win() {
+        let sources = json!({"vndb":{"tags":["Shared","A"]},"dlsite":{"tags":["Shared","B"]}});
+        let resolve = |pref, default, overrides: &Value| {
+            resolve_field("tags", pref, default, &sources, &Value::Null, overrides).unwrap()
+        };
+        assert_eq!(resolve("auto", None, &Value::Null), json!(["Shared", "A", "B"]));
+        assert_eq!(resolve("dlsite", None, &Value::Null), json!(["Shared", "B"]));
+        assert_eq!(resolve("auto", Some("vndb"), &Value::Null), json!(["Shared", "A"]));
+        assert_eq!(resolve("auto", None, &json!({"tags":[]})), json!([]));
     }
     #[test]
     fn roon_style_provider_preferences_and_fallback_resolve_cover_and_fields() {
