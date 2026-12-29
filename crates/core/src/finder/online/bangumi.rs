@@ -19,12 +19,14 @@ impl Bangumi {
         let (client, account) = client_for_search(a)?;
         Ok(Self { client, account })
     }
-    async fn ask(&self, cache: &Cache, what: &str, words: &str) -> Result<Arc<Value>, String> {
-        let key = format!("bangumi/{}/{what}:{words}", self.account.as_deref().unwrap_or(""));
+    async fn ask(&self, cache: &Cache, what: &str, words: &str, page: u32) -> Result<Arc<Value>, String> {
+        let key = format!("bangumi/{}/{what}/{page}:{words}", self.account.as_deref().unwrap_or(""));
         if let Some(answer) = cache.get(&key) {
             return Ok(answer);
         }
-        let found = tokio::time::timeout(PATIENCE, self.client.find(what, words, ASKED)).await;
+        let found =
+            tokio::time::timeout(PATIENCE, self.client.find(what, words, ASKED, (page - 1) as usize * ASKED))
+                .await;
         let found = found.map_err(|_| String::from(say::BANGUMI_SEARCH_FAILED))?.map_err(|error| error.0)?;
         Ok(cache.put(key, found))
     }
@@ -48,7 +50,13 @@ fn chinese(entry: &Value) -> Option<String> {
     name.filter(|name| names.contains(name) && entry["name"] != **name).map(str::to_owned)
 }
 
-pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, bangumi: &Bangumi, words: &str) -> R<Value> {
+pub(in crate::finder) async fn search(
+    a: &App,
+    vndb: &Vndb,
+    bangumi: &Bangumi,
+    words: &str,
+    page: u32,
+) -> R<Value> {
     let limited = bangumi.account.is_none();
     let done = |mut answer: Value| {
         answer["limited"] = json!(limited);
@@ -57,31 +65,34 @@ pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, bangumi: &Bangumi, w
     let Some(wanted) = Wanted::new(words) else { return Ok(done(answer(a, "bangumi", Vec::new(), None))) };
     let cache = &a.finder.online;
     let (subjects, characters, persons) = tokio::join!(
-        bangumi.ask(cache, "subjects", words),
-        bangumi.ask(cache, "characters", words),
-        bangumi.ask(cache, "persons", words),
+        bangumi.ask(cache, "subjects", words, page),
+        bangumi.ask(cache, "characters", words, page),
+        bangumi.ask(cache, "persons", words, page),
     );
     let mut failed =
         [&subjects, &characters, &persons].into_iter().find_map(|part| part.as_ref().err().cloned());
     if let (Some(error), Err(_), Err(_), Err(_)) = (&failed, &subjects, &characters, &persons) {
         return Err(ApiError(error.clone()));
     }
+    let more = [&subjects, &characters, &persons]
+        .iter()
+        .any(|answer| answer.as_ref().is_ok_and(|a| rows(a).count() == ASKED));
     // Only what has one of the words' names; its search readily returns others.
-    let fitting = |part: &Result<Arc<Value>, String>, most: usize| {
+    let fitting = |part: &Result<Arc<Value>, String>| {
         let mut scratch = Scratch::default();
         let mut fits = |entry: &&Value| {
             let names = entry["name"].as_str().into_iter().chain(further(entry));
             names.map(|name| wanted.score(&Key::new(name), &mut scratch)).max().unwrap_or(0) > 0
         };
         let part = part.as_deref().unwrap_or(&Value::Null);
-        rows(part).filter(&mut fits).take(most + 1).cloned().collect::<Vec<_>>()
+        rows(part).filter(&mut fits).cloned().collect::<Vec<_>>()
     };
-    let games = fitting(&subjects, MAX_WORKS)
+    let games = fitting(&subjects)
         .into_iter()
         .filter_map(|entry| Some((serde_json::from_value::<Subject>(entry.clone()).ok()?, entry)))
         .collect::<Vec<_>>();
-    let characters = fitting(&characters, MAX_ENTITIES);
-    let persons = fitting(&persons, 2 * MAX_ENTITIES);
+    let characters = fitting(&characters);
+    let persons = fitting(&persons);
 
     let known = {
         let c = a.db.read();
@@ -139,7 +150,11 @@ pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, bangumi: &Bangumi, w
         groups.push(Group { kind: Some(Kind::Character), more: false, items: figures });
         Ok(answer(&a, "bangumi", groups, failed))
     });
-    Ok(done(answer.await?))
+    let mut result = done(answer.await?);
+    if more {
+        result["next"] = json!(page + 1);
+    }
+    Ok(result)
 }
 
 enum Page {

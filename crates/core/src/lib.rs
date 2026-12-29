@@ -409,6 +409,9 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/translation/test", post(translation::test_connection))
         .route("/api/translations/batch", get(translation::batch_status).post(translation::start_batch))
         .route("/api/translations/batch/cancel", post(translation::cancel_batch))
+        .route("/api/term-names", get(translation::terms::get).post(translation::terms::save))
+        .route("/api/term-names/list", get(translation::terms::list))
+        .route("/api/term-names/fill", post(translation::terms::fill))
         .route(
             "/api/translations/work/{id}",
             get(translation::get_work_translation)

@@ -135,7 +135,7 @@ pub fn snapshot(a: &App, role: &str) -> R<Value> {
     let name = read_device(&a.device_dir.join("device.json")).map_or(a.device.name.clone(), |d| d.name);
     let device = Device { name, ..a.device.clone() };
     Ok(
-        json!({"trial":crate::trial::describe(&a.device_dir),"library":library,"core":{"device":device,"instance_id":a.instance_id,"version":env!("CARGO_PKG_VERSION"),"location":"local","transport":"loopback"},"api":{"min":1,"max":1},"capabilities":{"lan_access":true,"collection_paging":true,"tag_batches":true,"tag_match_all":true,"tag_pages":true,"search_files":true,"browse_by_files":true,"progress_batches":true,"remove_works":true,"work_scoped_reads":true,"edition_membership_edit":true,"resource_grouping_scoped":true,"resource_members_paging":true,"resource_preview_paging":true,"resource_role_filter":true,"filing_layout":true,"file_tree":role!="web","read_catalog":true,"edit_catalog":role!="web","manage_access":role=="owner","file_operations":role!="web","acquire_on_core":role!="web","remote_acquisition":false,"job_lifetime":"core_process","source_availability":"per_source","provider_status":"per_request"}}),
+        json!({"trial":crate::trial::describe(&a.device_dir),"library":library,"core":{"device":device,"instance_id":a.instance_id,"version":env!("CARGO_PKG_VERSION"),"location":"local","transport":"loopback"},"api":{"min":1,"max":1},"capabilities":{"lan_access":true,"collection_paging":true,"tag_batches":true,"tag_match_all":true,"tag_pages":true,"search_files":true,"browse_by_files":true,"progress_batches":true,"remove_works":true,"term_names":true,"work_scoped_reads":true,"edition_membership_edit":true,"resource_grouping_scoped":true,"resource_members_paging":true,"resource_preview_paging":true,"resource_role_filter":true,"filing_layout":true,"file_tree":role!="web","read_catalog":true,"edit_catalog":role!="web","manage_access":role=="owner","file_operations":role!="web","acquire_on_core":role!="web","remote_acquisition":false,"job_lifetime":"core_process","source_availability":"per_source","provider_status":"per_request"}}),
     )
 }
 pub async fn get(
@@ -150,6 +150,10 @@ pub async fn get(
         crate::Transport::Lan => "lan",
         crate::Transport::Remote => "remote",
     });
+    // The owner is whoever sits at this computer; nobody else learns where its files are.
+    if who.role == "owner" && !crate::trial::on() {
+        value["core"]["data_folder"] = json!(a.device_dir);
+    }
     if transport == crate::Transport::Remote {
         for capability in ["file_operations", "file_tree", "acquire_on_core"] {
             value["capabilities"][capability] = json!(false);

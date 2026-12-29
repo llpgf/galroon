@@ -79,8 +79,10 @@ test('finds people, characters and studios by any name, and opens them over the 
   await go('#/library');
   await page.locator('.collection-search input').fill('佐藤诗乃');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.page-bar')).not.toContainText('39');
+  // Background credits can add more matches. The header always includes the collection total.
+  await expect(page.locator('.page-bar')).toContainText(' of 39 works');
   await expect(cards().first()).toBeVisible();
+  expect(await cards().count()).toBeLessThan(39);
 });
 
 test('says that a search did not arrive instead of finding nothing', async () => {
@@ -652,4 +654,47 @@ test('the statuses take a row of their own before one of them is cut off', async
   expect(menu.x + menu.width).toBeLessThanOrEqual(1100);
   await page.keyboard.press('Escape');
   await page.setViewportSize(before);
+});
+
+test('online search keeps earlier matches and asks only the site with a next page', async () => {
+  await go('#/stats');
+  const calls: string[] = [];
+  await page.route('**/api/search/online?**', async route => {
+    const q = new URL(route.request().url()).searchParams;
+    const source = q.get('source'),
+      number = Number(q.get('page') || 1);
+    calls.push(source + '-' + number);
+    const more = source === 'vndb' && number === 1;
+    const items = [
+      {
+        vndb_id: 'v80' + number,
+        title: 'Page result ' + number,
+        alttitle: null,
+        released: null,
+        image: null,
+        developers: null,
+        matched: null,
+        owned: null,
+      },
+    ];
+    await route.fulfill({
+      json: {
+        source,
+        groups: source === 'vndb' ? [{ kind: 'work', more, items }] : [],
+        next: more ? 2 : undefined,
+        failed: null,
+      },
+    });
+  });
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('zzqqxx');
+  await expect(page.locator('.palette-empty')).toBeVisible();
+  await page.keyboard.press('Enter');
+  const action = page.getByRole('option').first();
+  await expect(action).toContainText('Next');
+  await action.click();
+  await expect(page.getByRole('option', { name: 'Page result 2' })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Page result 1' })).toBeVisible();
+  await expect(action).not.toContainText('Next');
+  expect(calls.sort()).toEqual(['bangumi-1', 'steam-1', 'vndb-1', 'vndb-2']);
 });

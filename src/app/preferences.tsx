@@ -14,6 +14,10 @@ type Preferences = {
   /** Hides all artwork. On by default only in a phone-sized browser. */
   safe: boolean;
   setSafe: (safe: boolean) => void;
+  hideText: boolean;
+  setHideText: (hide: boolean) => void;
+  hideRated: boolean;
+  setHideRated: (hide: boolean) => void;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
 };
@@ -38,6 +42,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         ? 'true'
         : 'false',
   );
+  const [hideText, setHideText] = useStored<'true' | 'false'>('galroon.hideText', s =>
+    s === 'true' || s === 'false' ? s : safe,
+  );
+  const [hideRated, setHideRated] = useStored<'true' | 'false'>('galroon.hideRated', s =>
+    s === 'false' ? 'false' : 'true',
+  );
   const [sidebar, setSidebar] = useStored<'open' | 'rail'>('galroon.sidebar', s =>
     s === 'rail' ? 'rail' : 'open',
   );
@@ -52,13 +62,27 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     nameMode,
     setNameMode,
     safe: safe === 'true',
-    setSafe: next => setSafe(next ? 'true' : 'false'),
+    setSafe: next => {
+      // Remember the old combined setting before changing image visibility for the first time.
+      setHideText(hideText);
+      setSafe(next ? 'true' : 'false');
+    },
+    hideText: hideText === 'true',
+    setHideText: next => setHideText(next ? 'true' : 'false'),
+    hideRated: hideRated === 'true',
+    setHideRated: next => setHideRated(next ? 'true' : 'false'),
     sidebarOpen: sidebar === 'open',
     setSidebarOpen: next => setSidebar(next ? 'open' : 'rail'),
   };
   const display = useMemo(
-    () => ({ names: nameMode, titles: titleMode, safe: safe === 'true' }),
-    [nameMode, titleMode, safe],
+    () => ({
+      names: nameMode,
+      titles: titleMode,
+      safe: safe === 'true',
+      hideText: hideText === 'true',
+      hideRated: hideRated === 'true',
+    }),
+    [nameMode, titleMode, safe, hideText, hideRated],
   );
   return (
     <PreferencesContext.Provider value={value}>

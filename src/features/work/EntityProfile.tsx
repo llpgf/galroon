@@ -8,7 +8,8 @@ import { Ambient, Cover, titleLang } from '../../ui/Cover';
 import { Notice, Skeleton } from '../../ui/Feedback';
 import { MenuItem, Popover } from '../../ui/Menu';
 import { Segmented } from '../../ui/Segmented';
-import { useNames } from '../../ui/display';
+import { useNames, useVisibility } from '../../ui/display';
+import { originalName, useTerms } from '../../ui/terms';
 import { SiteIcon } from '../../ui/SiteLink';
 import { FavouriteToggle } from '../favourites/FavouriteToggle';
 import { titleFor } from '../library/library';
@@ -82,6 +83,7 @@ export function EntityProfile({
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const { t } = useTranslation();
   const names = useNames();
+  const terms = useTerms();
   const [scope, setScope] = useState<'all' | 'owned'>('all'),
     [traitsExpanded, setTraitsExpanded] = useState(false),
     [editingFields, setEditingFields] = useState(false);
@@ -145,7 +147,11 @@ export function EntityProfile({
     ),
   ];
   const links = ('extlinks' in entity ? entity.extlinks || [] : []).filter(link => safeExternalUrl(link.url));
-  const traits = kind === 'character' ? visibleTraits(character, spoilers, safe) : [];
+  const { hideRated, hideText } = useVisibility();
+  const [revealed, setRevealed] = useState('');
+  const allTraits = kind === 'character' ? visibleTraits(character, spoilers, false) : [];
+  const traits = hideText && revealed !== entity.id ? allTraits.filter(trait => !trait.sexual) : allTraits;
+  const hiddenTraits = allTraits.length - traits.length;
   const facts = useFacts(kind, entity);
   const biography = plainDescription(entity.description || '', spoilers);
 
@@ -194,7 +200,8 @@ export function EntityProfile({
               : []),
           ];
   const voices = kind === 'character' ? voicesOf(eligible, character, spoilers) : [];
-  const light = kind !== 'character' && eligible.find(work => imageAllowed(work.image, safe))?.image?.url;
+  const light =
+    kind !== 'character' && eligible.find(work => imageAllowed(work.image, safe, hideRated))?.image?.url;
   const openWork = (work: Related, owned: Work | undefined, title: string) =>
     owned
       ? onWork(owned)
@@ -403,28 +410,40 @@ export function EntityProfile({
             onClose={() => setEditingFields(false)}
           />
         )}
-        {traits.length > 0 && (
+        {allTraits.length > 0 && (
           <WorkSection title={t('profileTraits')}>
+            {hiddenTraits > 0 && (
+              <Button
+                variant="link"
+                onClick={() => {
+                  setRevealed(entity.id);
+                  setTraitsExpanded(true);
+                }}
+              >
+                {t('revealTraits', { count: hiddenTraits })}
+              </Button>
+            )}
             <dl className="traits">
               {groupTraits(traits.slice(0, traitsExpanded ? undefined : FIRST_TRAITS)).map(
                 ([group, members]) => (
                   <div key={group}>
-                    <dt>{group}</dt>
+                    <dt>{terms.group(group)}</dt>
                     <dd>
                       <ul className="work-tags">
                         {members.map(trait => (
                           <li key={trait.id} className="trait">
                             <button
                               type="button"
+                              title={originalName(terms.trait(trait.id, trait.name), trait.name)}
                               onClick={() =>
                                 onSearch({
                                   kind: 'trait',
                                   value: trait.id,
-                                  label: `${trait.group_name} · ${trait.name}`,
+                                  label: `${terms.group(trait.group_name)} · ${terms.trait(trait.id, trait.name)}`,
                                 })
                               }
                             >
-                              {trait.name}
+                              {terms.trait(trait.id, trait.name)}
                             </button>
                           </li>
                         ))}
@@ -473,9 +492,8 @@ export function EntityProfile({
                         <Cover
                           id={owned?.id || work.id}
                           title={owned?.original_title || title}
-                          source={
-                            owned ? owned.cover : imageAllowed(work.image, safe) ? work.image?.url : undefined
-                          }
+                          source={owned?.cover}
+                          artwork={work.image}
                           hidden={safe}
                         />
                       </span>

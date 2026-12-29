@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, ListPlus, MoreHorizontal, PencilLine, RefreshCw, Search } from 'lucide-react';
+import { useVisibility } from '../../ui/display';
 import { useTranslation } from 'react-i18next';
 import type { Work } from '../../core/api';
 import { Button } from '../../ui/Button';
@@ -63,6 +64,7 @@ export function ReferenceWork({
   onCollectionWork: (w: Work) => void;
 }) {
   const { t } = useTranslation();
+  const { hideRated } = useVisibility();
   const names = useNames();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
@@ -89,7 +91,9 @@ export function ReferenceWork({
   const description = plainDescription(vn?.description || '', spoilers);
   return (
     <article className="reference-work">
-      {imageAllowed(image, safe) && image && <Ambient source={image.url} className="work-ambient" />}
+      {imageAllowed(image, safe, hideRated) && image && (
+        <Ambient source={image.url} className="work-ambient" />
+      )}
       <Detail
         stays
         head={
@@ -98,7 +102,7 @@ export function ReferenceWork({
             title={title}
             other={other}
             coverTitle={titled.alttitle || titled.title}
-            cover={imageAllowed(image, safe) ? image?.url : undefined}
+            artwork={image}
             hidden={safe}
             developers={developers}
             released={released}

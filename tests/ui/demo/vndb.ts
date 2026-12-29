@@ -1,4 +1,5 @@
 // A tiny offline stand-in for api.vndb.org/kana that knows only the demo collection.
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import {
   calendarTitles,
@@ -43,36 +44,48 @@ const erotic = [
   'Femdom',
   'Handjob',
 ];
+/** As on VNDB, from Core's own table, so that the demo has translations. Made up where VNDB has no such tag. */
+const known = new Map(
+  readFileSync(new URL('../../../crates/core/src/translation/terms.tsv', import.meta.url), 'utf8')
+    .split('\n')
+    .map(line => line.split('\t'))
+    .filter(([id]) => id.startsWith('g'))
+    .map(([id, name]) => [name, id]),
+);
+const all = [...tagNames, ...erotic];
+const tagId = (name: string) => known.get(name) || `g${90000 + all.indexOf(name)}`;
 /** What the statistics ask for: tags by their identity only, spoiler marks and ratings with them. */
 const tagsById = (work: DemoWork, n: number) =>
-  [
-    ...work.tags.map(name => 100 + tagNames.indexOf(name)),
-    ...erotic.map((_, i) => 900 + i).filter(i => (n * 5 + i * 3) % 7 < 3),
-  ].map(id => ({ id: `g${id}`, rating: 2, spoiler: 0, lie: false }));
+  [...work.tags, ...erotic.filter((_, i) => (n * 5 + (900 + i) * 3) % 7 < 3)].map(name => ({
+    id: tagId(name),
+    rating: 2,
+    spoiler: 0,
+    lie: false,
+  }));
 const tagTerms = [
-  ...tagNames.map((name, i) => ({ id: `g${100 + i}`, name, category: 'cont' })),
-  ...erotic.map((name, i) => ({ id: `g${900 + i}`, name, category: 'ero' })),
+  ...tagNames.map(name => ({ id: tagId(name), name, category: 'cont' })),
+  ...erotic.map(name => ({ id: tagId(name), name, category: 'ero' })),
 ];
 const moreTraits = [
-  ['Hair', 'Short'],
-  ['Hair', 'Ponytail'],
-  ['Hair', 'Silver'],
-  ['Eyes', 'Red'],
-  ['Personality', 'Tsundere'],
-  ['Personality', 'Mysterious'],
-  ['Personality', 'Energetic'],
-  ['Clothes', 'Glasses'],
-  ['Clothes', 'Kimono'],
-  ['Clothes', 'Maid Uniform'],
-  ['Role', 'Singer'],
-  ['Role', 'Librarian'],
-  ['Body', 'Tall'],
-  ['Body', 'Slim'],
-  ['Body', 'Muscular'],
-  ['Engages in (Sexual)', 'Outdoor Sex'],
-  ['Engages in (Sexual)', 'Kissing'],
-].map(([group_name, name], i) => ({
-  id: `i${50 + i}`,
+  ['i29', 'Hair', 'Short'],
+  ['i18', 'Hair', 'Ponytail'],
+  ['i90003', 'Hair', 'Silver'],
+  ['i115', 'Eyes', 'Red'],
+  ['i217', 'Personality', 'Tsundere'],
+  ['i1034', 'Personality', 'Mysterious'],
+  ['i724', 'Personality', 'Energetic'],
+  ['i146', 'Clothes', 'Glasses'],
+  ['i141', 'Clothes', 'Kimono'],
+  ['i90009', 'Clothes', 'Maid Uniform'],
+  ['i1037', 'Role', 'Singer'],
+  ['i360', 'Role', 'Librarian'],
+  ['i3347', 'Body', 'Tall'],
+  ['i55', 'Body', 'Slim'],
+  ['i122', 'Body', 'Muscular'],
+  ['i1104', 'Engages in (Sexual)', 'Outdoor Sex'],
+  ['i90016', 'Engages in (Sexual)', 'Kissing'],
+].map(([id, group_name, name]) => ({
+  id,
   group_name,
   name,
   sexual: group_name.includes('Sexual'),
@@ -103,8 +116,12 @@ function vn(work: DemoWork, n = works.indexOf(work)) {
     image: image(coverUrl(work.id)),
     ...publicScore(n),
     developers: [developer(work.studio)],
-    tags: (crowded ? crowdedTags : work.tags).map((name, i) => ({
-      id: `g${100 + i}`,
+    tags: [
+      ...(crowded ? crowdedTags : work.tags),
+      ...erotic.filter((_, i) => (n * 5 + (900 + i) * 3) % 7 < 3),
+    ].map(name => ({
+      category: erotic.includes(name) ? 'ero' : 'cont',
+      id: tagId(name),
       name,
       spoiler: 0,
       lie: false,
@@ -252,7 +269,7 @@ function answer(endpoint: string, body: any): unknown[] {
         }),
       )
       .map(w =>
-        String(body.fields).includes('tags.rating')
+        String(body.fields).includes('tags.id') && !String(body.fields).includes('tags.name')
           ? { ...vn(w), tags: tagsById(w, works.indexOf(w)) }
           : vn(w),
       );

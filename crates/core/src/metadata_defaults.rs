@@ -88,7 +88,7 @@ fn changes(c: &Connection, work: &Row, old: &Defaults, new: &Defaults) -> Vec<Ch
             // The old preference put this value here, so without it the usual order decides again.
             (None, Some(value)) if shows(before, &value) => {
                 match resolve_field(field, "auto", None, &providers, &work.baseline, &work.overrides) {
-                    Some(value) => value.clone(),
+                    Some(value) => value,
                     None => continue,
                 }
             }

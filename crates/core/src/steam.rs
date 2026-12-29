@@ -102,7 +102,7 @@ pub async fn search_in(base: &str, term: &str, language: &str, country: &str) ->
 }
 fn parse_hits(v: &Value) -> Vec<Hit> {
     let mut out: Vec<Hit> = Vec::new();
-    for item in v["items"].as_array().into_iter().flatten().take(50) {
+    for item in v["items"].as_array().into_iter().flatten() {
         if item["type"].as_str().is_some_and(|t| t != "app") {
             continue;
         }
@@ -139,7 +139,7 @@ fn parse_app(v: &Value, id: u64) -> Option<App> {
     let name = text(&data["name"], 512)?;
     let developers = data["developers"]
         .as_array()
-        .map(|a| a.iter().filter_map(|d| text(d, 256)).take(8).collect())
+        .map(|a| a.iter().filter_map(|d| text(d, 256)).collect())
         .unwrap_or_default();
     let released = if data["release_date"]["coming_soon"] == true {
         None
@@ -149,7 +149,7 @@ fn parse_app(v: &Value, id: u64) -> Option<App> {
     let description = text(&data["short_description"], 8000).map(|s| s.chars().take(4000).collect());
     let tags = data["genres"]
         .as_array()
-        .map(|a| a.iter().filter_map(|g| text(&g["description"], 64)).take(20).collect())
+        .map(|a| a.iter().filter_map(|g| text(&g["description"], 64)).collect())
         .unwrap_or_default();
     let header = data["header_image"]
         .as_str()

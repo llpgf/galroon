@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../core/api';
+import { originalName, useTerms } from '../../ui/terms';
 import type { Options } from './smartLists';
 
 const LANGUAGES = ['ja', 'en', 'zh', 'zh-Hans', 'zh-Hant', 'ko', 'fr', 'de', 'es', 'ru'];
 /** The values each rule field can take. A part that can't be read (a viewer may not) just has no names. */
 export function useRuleOptions(generation: number, active = true) {
   const { t, i18n } = useTranslation();
+  const terms = useTerms();
   const [remote, setRemote] = useState<Options | null>(null);
   useEffect(() => {
     if (!active) return;
@@ -33,6 +35,10 @@ export function useRuleOptions(generation: number, active = true) {
     ids.map(id => ({ id, name: t(prefix + id, { defaultValue: id }) }));
   const options: Options = {
     ...remote,
+    source_tags: (remote?.source_tags || []).map(tag => {
+      const name = terms.tag(tag.name);
+      return { ...tag, name, original: originalName(name, tag.name) };
+    }),
     status: named('', ['none', 'backlog', 'playing', 'completed', 'on_hold', 'dropped']),
     favorite: named('smartFavorite_', ['true', 'false']),
     organizing_state: named('smartOrganization_', ['organized', 'unorganized', 'pending', 'partial']),

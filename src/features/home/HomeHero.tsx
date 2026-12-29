@@ -6,6 +6,7 @@ import { Button, IconButton } from '../../ui/Button';
 import { Ambient, Cover, titleLang } from '../../ui/Cover';
 import { pass } from '../../ui/motion';
 import { StatusLabel } from '../../ui/Status';
+import { useTerms } from '../../ui/terms';
 import { tagNames, titleFor } from '../library/library';
 import { plainDescription } from '../work/exploration';
 
@@ -44,6 +45,7 @@ export function HomeHero({
   onFiles?: (work: Work) => void;
 }) {
   const { t } = useTranslation();
+  const terms = useTerms();
   const [batch, setBatch] = useState<string[] | null>(null),
     [chosen, setChosen] = useState<string | null>(null);
   const drawn = batch?.map(id => works.find(work => work.id === id)).filter((work): work is Work => !!work);
@@ -51,7 +53,9 @@ export function HomeHero({
   const work = shown.find(item => item.id === chosen) || shown[0];
   const title = titleFor(work, titleMode),
     other = titleMode === 'original' ? work.title : work.original_title;
-  const facts = [work.developer, work.released, ...tagNames(work.tags).slice(0, 3)].filter(Boolean);
+  const facts = [work.developer, work.released, ...tagNames(work.tags).slice(0, 3).map(terms.tag)].filter(
+    Boolean,
+  );
   const description = plainDescription(work.description || '');
   const shuffle = () => {
     const next = randomBatch(

@@ -152,6 +152,7 @@ pub(crate) fn url(a: &App, route: &str) -> String {
         "/api/tree" | "/api/tree/summary" => format!("{path}?root_id=root"),
         "/api/discover" | "/api/discover/manual" => format!("{path}?kind=title&value=Game&target=works"),
         "/api/releases/labels" => format!("{path}?ids=%5B%22edition%22%5D"),
+        "/api/term-names" => format!("{path}?lang=ja"),
         "/api/works/lookup" => format!("{path}?ids=%5B%22work%22%5D&local=true"),
         "/api/artwork" => format!("{path}?url=https://t.vndb.org/cv/01/123.jpg"),
         "/api/release-calendar" => {
