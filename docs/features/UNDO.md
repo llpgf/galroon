@@ -2,18 +2,30 @@
 
 In **Activity → File plans**, open a completed **Organize files** record and choose **Preview undo**. Review the reverse paths, approve that new plan, then execute it. Approval alone does not move files. Each original move links to its completed undo record, and the undo links back to the original move.
 
-An undo returns the original selected files to their saved paths. It restores the resource's source root and relative path while keeping its ID, file IDs, work/edition references, metadata and notes. It does not revert subsequent title or metadata edits. Empty directories are left in place; no recursive cleanup is performed.
+An undo returns the original selected files to their saved paths and makes their old folders again. It restores the resource's source root and relative path while keeping its ID, file IDs, work/edition references, metadata and notes. It does not revert subsequent title or metadata edits.
+
+## Empty folders
+
+A resource that has a folder to itself is renamed as one, together with its empty folders, links and system files. When something else is in that folder, its files move one by one. Afterwards the folders this emptied are removed, never the source itself. A folder that still holds system files such as `@eaDir` or `.DS_Store` is listed and only removed when asked (`POST /api/plans/{id}/tidy`).
 
 ## Preconditions and recovery
 
 - The original organization plan must be completed. Finish or resolve a partial original plan before preparing its undo.
 - The resource must still be at that move's destination with the same file membership. For sequential moves, undo the latest location first.
 - The original source root must be available and its saved mapping unchanged. Another resource or catalog file occupying the original location blocks undo.
-- The moved files must match the original size and full SHA-256. Changed content or an occupied original file path is rejected. Links and cross-volume writes retain the existing Windows mutation restrictions.
-- Execution checks catalog identity again and rechecks file hashes immediately before each no-replace move. A conflict after approval leaves that item untouched and produces a visible partial plan. After resolving the conflict, execute that same plan to continue.
+- The moved files must be the same as before the move (see below). Changed content or an occupied original file path is rejected. Links and cross-volume writes retain the existing Windows mutation restrictions.
+- Execution checks catalog identity again and rechecks every file immediately before each no-replace move. A conflict after approval leaves that item untouched and produces a visible partial plan. After resolving the conflict, execute that same plan to continue.
 - The existing prepared-operation journal handles a crash after filesystem rename but before the catalog update. Completed targets are reverified on retry. Competing approved reverse previews cannot successfully undo the same move twice.
 
 These checks establish safe file relocation, not that game executables are runnable or unchanged by unrelated applications after completion.
+
+## How files are checked
+
+A rename on one disk does not touch the content, so on a local disk Core compares the file number (inode, or file index on Windows), size and modification time before and after a move instead of reading every byte. It reads the whole file and compares SHA-256 when the folder is on a network drive, when file numbers there do not survive a rename, when the plan was made by an older version, when **Compare the full content** is ticked, and always for quarantine.
+
+If the files have other numbers when a move is undone, for example because the collection was copied to a new disk, only size and time can be compared. The preview says so.
+
+Before a preview and again before the first move, Core moves a small file of its own (`.galroon-probe-…`) from the source to the destination and removes it. A read-only folder, missing permission or two separate mounts are reported then.
 
 ## Persistence and API
 

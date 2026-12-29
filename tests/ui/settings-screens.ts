@@ -224,6 +224,7 @@ const UPDATE = {
   install_kind: 'desktop',
   can_self_update: true,
   enabled: true,
+  interval_days: 7,
   checking: false,
   last_checked: now() - 6 * HOUR,
   last_error: null,
@@ -505,6 +506,7 @@ export const SETTINGS_ROUTES: [string, Go, boolean?][] = [
       await answer(page, '/updates', UPDATE);
       await section('about')(page, undefined as never);
     },
+    true,
   ],
   [
     'update-banner',

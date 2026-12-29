@@ -24,6 +24,14 @@ impl Drop for Checking<'_> {
     }
 }
 const DAY: i64 = 24 * 60 * 60;
+/// How many days automatic checks may be apart.
+const INTERVALS: [u32; 3] = [1, 7, 30];
+fn daily() -> u32 {
+    1
+}
+fn is_daily(days: &u32) -> bool {
+    *days == daily()
+}
 const RELEASES: &str = "https://github.com/llpgf/galroon/releases";
 const DOWNLOAD_BASE: &str = "https://github.com/llpgf/galroon/releases/download";
 pub const UPDATE_PUBKEY: &str = "RWRBhE8CXpD1tWkT7vhtdZQWZ2yG9pOvoL3Wc38zqN03CAuHSnu+4MRu";
@@ -47,6 +55,9 @@ pub struct Release {
 struct Stored {
     version: u32,
     enabled: bool,
+    /// Left out while daily: Cores before this setting refuse unknown fields and would forget `enabled` as well.
+    #[serde(default = "daily", skip_serializing_if = "is_daily")]
+    interval_days: u32,
     last_checked: Option<i64>,
     last_error: Option<String>,
     etag: Option<String>,
@@ -54,7 +65,21 @@ struct Stored {
 }
 impl Default for Stored {
     fn default() -> Self {
-        Self { version: 1, enabled: true, last_checked: None, last_error: None, etag: None, latest: None }
+        Self {
+            version: 1,
+            enabled: true,
+            interval_days: daily(),
+            last_checked: None,
+            last_error: None,
+            etag: None,
+            latest: None,
+        }
+    }
+}
+impl Stored {
+    /// Seconds between automatic checks.
+    fn interval(&self) -> i64 {
+        i64::from(self.interval_days) * DAY
     }
 }
 #[derive(Clone, Debug, Serialize)]
@@ -109,6 +134,9 @@ fn load(path: &Path) -> R<Stored> {
     let mut value: Stored = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if value.version != 1 {
         return Err("Unsupported update-check.json version".into());
+    }
+    if !INTERVALS.contains(&value.interval_days) {
+        value.interval_days = daily();
     }
     if let Some(latest) = &mut value.latest {
         latest.url = trusted_url(&latest.url);
@@ -519,12 +547,13 @@ impl Updates {
         let state = self.stored.lock_or_recover();
         let apply = self.apply.lock_or_recover().clone();
         let latest = state.latest.as_ref().filter(|r| newer(r));
-        json!({"current":env!("CARGO_PKG_VERSION"),"install_kind":install_kind(),"can_self_update":can_self_update(),"enabled":state.enabled,"checking":self.checking.load(Ordering::Acquire),"last_checked":state.last_checked,"last_error":state.last_error,"update_available":latest.is_some(),"latest":latest,"apply":apply})
+        json!({"current":env!("CARGO_PKG_VERSION"),"install_kind":install_kind(),"can_self_update":can_self_update(),"enabled":state.enabled,"interval_days":state.interval_days,"checking":self.checking.load(Ordering::Acquire),"last_checked":state.last_checked,"last_error":state.last_error,"update_available":latest.is_some(),"latest":latest,"apply":apply})
     }
-    fn settings(&self, enabled: bool) -> R<()> {
+    fn settings(&self, enabled: bool, interval_days: Option<u32>) -> R<()> {
         let mut state = self.stored.lock_or_recover();
         let mut next = state.clone();
         next.enabled = enabled;
+        next.interval_days = interval_days.unwrap_or(state.interval_days);
         save(&self.path, &next)?;
         *state = next;
         self.wake.notify_one();
@@ -543,7 +572,7 @@ impl Updates {
             } else if state.last_error.is_some() {
                 3600
             } else {
-                DAY
+                state.interval()
             };
             if automatic && !state.enabled
                 || state.last_checked.is_some_and(|t| crate::db::now().saturating_sub(t) < interval)
@@ -821,10 +850,12 @@ impl Updates {
     }
     fn startup_delay(&self, startup: Duration) -> Duration {
         let state = self.stored.lock_or_recover();
+        // A failed check waits a day at most, however far apart the checks are.
+        let interval = if state.last_error.is_some() { DAY } else { state.interval() };
         startup.max(Duration::from_secs(
             state
                 .last_checked
-                .map(|t| t.saturating_add(DAY).saturating_sub(crate::db::now()).max(0) as u64)
+                .map(|t| t.saturating_add(interval).saturating_sub(crate::db::now()).max(0) as u64)
                 .unwrap_or(0),
         ))
     }
@@ -833,7 +864,7 @@ impl Updates {
         if !state.enabled {
             return None;
         }
-        let interval = if state.last_error.is_some() { 3600 } else { DAY };
+        let interval = if state.last_error.is_some() { 3600 } else { state.interval() };
         Some(Duration::from_secs(
             state
                 .last_checked
@@ -954,13 +985,24 @@ pub async fn check(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     enabled: bool,
+    /// Left as it is when not sent.
+    #[serde(default, deserialize_with = "known_interval")]
+    interval_days: Option<u32>,
+}
+fn known_interval<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+    let days = u32::deserialize(d)?;
+    if INTERVALS.contains(&days) {
+        Ok(Some(days))
+    } else {
+        Err(serde::de::Error::custom("interval_days must be 1, 7 or 30"))
+    }
 }
 pub async fn settings(State(a): State<App>, h: HeaderMap, Json(v): Json<Settings>) -> crate::Result<Value> {
     let who = crate::access::authenticate(&a, &h)?;
     if who.role == "web" {
         return Err(ApiError(crate::say::DESKTOP_ONLY.into()));
     }
-    a.updates.settings(v.enabled)?;
+    a.updates.settings(v.enabled, v.interval_days)?;
     Ok(Json(a.updates.snapshot()))
 }
 #[derive(Deserialize, Default)]
@@ -1250,7 +1292,7 @@ mod tests {
         let device = t.path().join("device");
         let catalog = t.path().join("catalog");
         let app = crate::initialize_with_device(catalog.clone(), &device).unwrap();
-        app.updates.settings(false).unwrap();
+        app.updates.settings(false, None).unwrap();
         let worker = start_with(app.updates.clone(), fixture.api.clone(), Duration::ZERO);
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert_eq!(fixture.count(), 0);
@@ -1274,14 +1316,14 @@ mod tests {
         let fixture = Fixture::new().await;
         let t = tempfile::tempdir().unwrap();
         let updates = Updates::load(t.path());
-        updates.settings(false).unwrap();
+        updates.settings(false, None).unwrap();
         let worker = start_with(updates.clone(), fixture.api.clone(), Duration::ZERO);
         tokio::time::sleep(Duration::from_millis(10)).await;
-        updates.settings(true).unwrap();
+        updates.settings(true, None).unwrap();
         checked(&updates).await;
         assert_eq!(fixture.count(), 1);
-        updates.settings(false).unwrap();
-        updates.settings(true).unwrap();
+        updates.settings(false, None).unwrap();
+        updates.settings(true, None).unwrap();
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert_eq!(fixture.count(), 1);
         assert!(updates.delay().unwrap() > Duration::from_secs(DAY as u64 - 10));
@@ -1315,7 +1357,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(updates.snapshot()["checking"], true);
-        updates.settings(false).unwrap();
+        updates.settings(false, None).unwrap();
         checked(&updates).await;
         assert_eq!(updates.snapshot()["enabled"], false);
         worker.request_stop();
@@ -1360,7 +1402,9 @@ mod tests {
             ("desktop", "POST", "/api/updates/settings", 200, json!({"enabled":true})),
             ("desktop", "POST", "/api/updates/check", 200, json!({})),
             ("owner", "POST", "/api/updates/check", 200, json!({})),
+            ("owner", "POST", "/api/updates/settings", 200, json!({"enabled":true,"interval_days":7})),
             ("owner", "POST", "/api/updates/settings", 422, json!({"enabled":false,"extra":1})),
+            ("owner", "POST", "/api/updates/settings", 422, json!({"enabled":true,"interval_days":2})),
             ("owner", "POST", "/api/updates/apply", 422, json!({"extra":1})),
         ] {
             let mut request = Request::builder()
@@ -1413,8 +1457,70 @@ mod tests {
         assert!(updates.startup_delay(startup) > Duration::from_secs(DAY as u64 - 130));
         let retry = updates.delay().unwrap();
         assert!(retry > Duration::from_secs(3400) && retry <= Duration::from_secs(3480));
-        updates.settings(false).unwrap();
+        updates.settings(false, None).unwrap();
         assert_eq!(updates.delay(), None);
+    }
+    #[test]
+    fn updates_interval_sets_the_schedule_and_survives_a_restart() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("update-check.json");
+        // A file from before the setting: checks stay off, and daily.
+        fs::write(
+            &path,
+            r#"{"version":1,"enabled":false,"last_checked":null,"last_error":null,"etag":null,"latest":null}"#,
+        )
+        .unwrap();
+        let updates = Updates::load(t.path());
+        assert_eq!(updates.snapshot()["enabled"], false);
+        assert_eq!(updates.snapshot()["interval_days"], 1);
+        updates.settings(true, None).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("interval_days"));
+        updates.stored.lock().unwrap().last_checked = Some(crate::db::now() - 2 * DAY);
+        assert_eq!(updates.delay(), Some(Duration::ZERO));
+        for days in [7, 30] {
+            updates.settings(true, Some(days)).unwrap();
+            let left = u64::from(days - 2) * DAY as u64;
+            for wait in [updates.delay().unwrap(), updates.startup_delay(Duration::ZERO)] {
+                assert!(wait > Duration::from_secs(left - 10) && wait <= Duration::from_secs(left));
+            }
+        }
+        // Turning checks off and on keeps the interval, also after a restart.
+        updates.settings(false, None).unwrap();
+        updates.settings(true, None).unwrap();
+        assert_eq!(Updates::load(t.path()).snapshot()["interval_days"], 30);
+        // A failed check does not wait for the interval, also after a restart.
+        updates.stored.lock().unwrap().last_error = Some("Offline".into());
+        assert_eq!(updates.delay(), Some(Duration::ZERO));
+        assert_eq!(updates.startup_delay(Duration::ZERO), Duration::ZERO);
+        // An interval this Core does not know falls back to daily and keeps the rest.
+        let text = fs::read_to_string(&path).unwrap();
+        let unknown = text.replace("\"interval_days\": 30", "\"interval_days\": 3");
+        assert_ne!(unknown, text);
+        fs::write(&path, unknown.replace("\"enabled\": true", "\"enabled\": false")).unwrap();
+        let updates = Updates::load(t.path());
+        assert_eq!(updates.snapshot()["interval_days"], 1);
+        assert_eq!(updates.snapshot()["enabled"], false);
+    }
+    #[tokio::test]
+    async fn updates_weekly_worker_waits_and_a_shorter_interval_checks_at_once() {
+        let fixture = Fixture::new().await;
+        let t = tempfile::tempdir().unwrap();
+        let updates = Updates::load(t.path());
+        updates.settings(true, Some(7)).unwrap();
+        updates.stored.lock().unwrap().last_checked = Some(crate::db::now() - 2 * DAY);
+        let worker = start_with(updates.clone(), fixture.api.clone(), Duration::ZERO);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        updates.check(&fixture.api, true, Duration::from_secs(1)).await;
+        assert_eq!(fixture.count(), 0);
+        updates.settings(true, Some(1)).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while fixture.count() == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        worker.request_stop();
     }
     #[cfg(unix)]
     #[test]
@@ -1427,7 +1533,7 @@ mod tests {
         let path = device.join("update-check.json");
         std::os::unix::fs::symlink(&outside, &path).unwrap();
         let updates = Updates::load(&device);
-        assert!(updates.settings(false).is_err());
+        assert!(updates.settings(false, None).is_err());
         assert_eq!(fs::read(&outside).unwrap(), b"unchanged");
         fs::remove_file(&path).unwrap();
         for bytes in [r#"{"version":2,"enabled":true}"#, r#"{"version":1,"enabled":"yes"}"#] {

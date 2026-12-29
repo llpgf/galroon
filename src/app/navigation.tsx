@@ -20,7 +20,7 @@ const HOME: Route = { view: 'home', work: null };
 const readHash = () => window.location.hash;
 
 /** Organize from left to right: find the work, file it, everything there is. */
-export type OrganizeStage = 'unmatched' | 'to_file' | 'all';
+export type OrganizeStage = 'unmatched' | 'to_file' | 'all' | 'tree';
 export type LibraryView = { status: string; query: string; seed: { filters: Filters; at: number } | null };
 type Entity = { id: string; name: string; original?: string; image?: Artwork };
 /** A person, a character or a studio, as far as the place that names them knows. */

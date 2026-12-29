@@ -2,7 +2,7 @@
 
 Core checks for new full Galroon releases. Every authenticated client can read its cached result; clients never contact GitHub for background checks. Drafts, prereleases, invalid version tags and versions equal to or older than Core are not offered.
 
-Automatic checks are enabled by default. Core waits 30 seconds after startup, skips a recent check, and then checks every 24 hours. Failed checks retain the previous release and show the last error; retries wait at least one hour. Concurrent manual checks share one request, and manual requests are limited to once per 60 seconds (once per hour after a failure). A 404 means there is no full release yet, not an error. GitHub ETags avoid downloading unchanged release details.
+Automatic checks are enabled by default. Core waits 30 seconds after startup, skips a recent check, and then checks every day, 7 days or 30 days as chosen in **Settings → About** (daily by default). Failed checks retain the previous release and show the last error; retries wait at least one hour. Concurrent manual checks share one request, and manual requests are limited to once per 60 seconds (once per hour after a failure). A 404 means there is no full release yet, not an error. GitHub ETags avoid downloading unchanged release details.
 
 ## Built-in coordinated updates (Roon-style)
 
@@ -29,7 +29,7 @@ Releases up to 0.4.0 signed the NAS bundle under its plain name. Cores at those 
 
 ## Privacy and storage
 
-While automatic checks are enabled, Core contacts `api.github.com` once a day (`User-Agent: Galroon/<version>`, `Accept: application/vnd.github+json`, optional `If-None-Match`). Core sends no collection data, file paths, device IDs, passwords or access tokens. Disable **Automatically check for updates** to stop automatic requests.
+While automatic checks are enabled, Core contacts `api.github.com` once per chosen interval (`User-Agent: Galroon/<version>`, `Accept: application/vnd.github+json`, optional `If-None-Match`). Core sends no collection data, file paths, device IDs, passwords or access tokens. Disable **Automatically check for updates** to stop automatic requests.
 
 Core stores preferences, the ETag, release details and check results in device-local `update-check.json`, separately from catalog data. Catalog backups do not contain this file. The per-client skipped version is kept in localStorage as `galroon.updates.skipped` when storage is available.
 

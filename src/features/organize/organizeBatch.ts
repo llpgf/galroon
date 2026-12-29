@@ -1,5 +1,6 @@
 import { api, type Binding, type Plan } from '../../core/api';
 import { errorCode } from '../../core/coreText';
+import type { Language } from '../../i18n/languages';
 
 export type BatchItem = {
   resource_id: string;
@@ -14,17 +15,31 @@ export type BatchItem = {
   files: number;
   bytes: number;
   target: string;
+  /** Characters of the longest path inside the library. Older Cores leave it out. */
+  length?: number;
 };
+/** Files of no work. They are filed only when a person picks them, into a folder for such files. */
+export type UnmatchedItem = Omit<BatchItem, 'work_id' | 'work_title' | 'role'> & { work_id?: undefined };
+/** Windows and some programs cannot open longer paths; the drive or share a folder is opened through takes some. */
+const LONG_PATH = 240;
+export const isLong = (item: Pick<BatchItem, 'length'>, library: string) =>
+  !!item.length && library.length + 1 + item.length > LONG_PATH;
 export type BatchCandidates = {
   managed_root: string | null;
+  /** How folders are named. Null for a library that was filed under the old names, missing from older Cores. */
+  layout?: { version: number; language: Language; chosen: boolean } | null;
   items: BatchItem[];
   more: boolean;
+  /** Older Cores leave it out. */
+  unmatched?: UnmatchedItem[];
+  more_unmatched?: boolean;
   /** Moves that were cut short after some of their files. Older Cores leave it out. */
   unfinished?: Unfinished[];
 };
 export type Unfinished = { plan_id: string; title: string; kind: string };
 export type BatchResult = {
-  done: { resource_id: string; plan_id: string }[];
+  /** `left`: old folders that now hold nothing but system files. */
+  done: { resource_id: string; plan_id: string; left?: string[] }[];
   /** `part`: some of its files are in the new place already, and its plan has to be finished. */
   failed: { resource_id: string; title: string; error: string; part?: boolean }[];
   stopped: boolean;
@@ -76,19 +91,26 @@ class MoveFailed extends Error {
 /** Core answers a plan that could not move every file as it answers any other, so the answer says how it went. */
 async function execute(call: Call, id: string) {
   const at = `/plans/${encodeURIComponent(id)}`;
-  const { failed, state } = await call<{ failed?: number; state?: string }>(`${at}/execute`, {});
-  if (!failed) return;
+  const { failed, state, left } = await call<{ failed?: number; state?: string; left?: string[] }>(
+    `${at}/execute`,
+    {},
+  );
+  if (!failed) return left?.length ? { left } : {};
   const plan = await call<Plan>(at);
   throw new MoveFailed(plan.operations.find(o => o.error)?.error || state || '', state === 'partial');
 }
 
-export const loadBatch = (call: Call = api) => call<BatchCandidates>('/plans/organize/batch');
+/** `language` names the folders until one is chosen for the collection. */
+export const loadBatch = (language?: string, call: Call = api) =>
+  call<BatchCandidates>(
+    '/plans/organize/batch' + (language ? '?language=' + encodeURIComponent(language) : ''),
+  );
 
 type Named = Pick<BatchItem, 'resource_id' | 'title'>;
 /** One after another. One failing does not stop the rest; `shouldStop` is checked in between. */
 async function oneByOne<T extends Named>(
   items: T[],
-  move: (item: T) => Promise<string>,
+  move: (item: T) => Promise<{ plan_id: string; left?: string[] }>,
   onProgress: (index: number, item: T) => void,
   shouldStop: () => boolean,
   onDone: (planId: string) => void,
@@ -101,9 +123,9 @@ async function oneByOne<T extends Named>(
     }
     onProgress(index, item);
     try {
-      const plan_id = await move(item);
-      result.done.push({ resource_id: item.resource_id, plan_id });
-      onDone(plan_id);
+      const done = await move(item);
+      result.done.push({ resource_id: item.resource_id, ...done });
+      onDone(done.plan_id);
     } catch (e) {
       // Stopped while waiting its turn: it was never started.
       if (isBusy(e) && shouldStop()) {
@@ -122,20 +144,29 @@ async function oneByOne<T extends Named>(
 }
 /** Organize each resource with its own plan: preview, approve the exact digest, execute. */
 export const runBatch = (
-  items: BatchItem[],
+  items: (BatchItem | UnmatchedItem)[],
   destination: string,
   onProgress: (index: number, item: Named) => void,
   shouldStop: () => boolean = () => false,
   call: Call = api,
   onDone: (planId: string) => void = () => {},
+  /** Read and compare every byte, also where Core can tell files apart without. */
+  readAll = false,
+  /** The language of the folders. Core keeps the first one it is given. */
+  language?: string,
 ) =>
   oneByOne(
     items,
     async item => {
-      const plan = await call<Plan>('/plans/organize', { resource_id: item.resource_id, destination });
+      const plan = await call<Plan>('/plans/organize', {
+        resource_id: item.resource_id,
+        destination,
+        ...(readAll && { read_all: true }),
+        ...(language && { language }),
+        ...(!item.work_id && { unmatched: true }),
+      });
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
-      await execute(call, plan.id);
-      return plan.id;
+      return { plan_id: plan.id, ...(await execute(call, plan.id)) };
     },
     onProgress,
     shouldStop,
@@ -151,15 +182,14 @@ export const finishMoves = (
 ) =>
   oneByOne(
     moves.map(({ plan_id, title }) => ({ resource_id: plan_id, title })),
-    async ({ resource_id: plan_id }) => {
-      await execute(call, plan_id);
-      return plan_id;
-    },
+    async ({ resource_id: plan_id }) => ({ plan_id, ...(await execute(call, plan_id)) }),
     onProgress,
     shouldStop,
     onDone,
   );
 
+/** Only size and time could be compared, which a person has to see before the files move. */
+export const UNDO_ALONE = 'undo_alone';
 /** Undo a finished batch, newest move first. Each undo is its own reviewed plan, approved and executed in turn. */
 export async function undoBatch(
   planIds: string[],
@@ -173,6 +203,7 @@ export async function undoBatch(
     try {
       const prepared = await call<{ id: string }>(`/plans/${encodeURIComponent(id)}/undo`, {});
       const plan = await call<Plan>(`/plans/${encodeURIComponent(prepared.id)}`);
+      if (plan.items?.some(moved => moved.loose)) throw new Error(UNDO_ALONE);
       await call(`/plans/${encodeURIComponent(plan.id)}/approve`, { digest: plan.digest });
       await execute(call, plan.id);
       undone.push(id);
@@ -196,9 +227,10 @@ export function byWork(items: BatchItem[]): { work_id: string; work_title: strin
 
 /**
  * Where a part will go, as folder names a person reads: the work's folder, the folder for its type, its own name.
- * The short ids that keep folder names unique on disk are left out; the full path is `item.target`.
+ * The short ids that the old folder names have are left out; the full path is `item.target`.
  */
-export function filingPath(item: Pick<BatchItem, 'target' | 'resource_id'>): string[] {
+export function filingPath(item: Pick<BatchItem, 'target' | 'resource_id'>, plain = false): string[] {
+  if (plain) return item.target.split('/');
   const parts = item.target.split('/').filter(part => part !== item.resource_id);
   return parts.map(part => part.replace(/ \[[^[\]]+\]$/, ''));
 }

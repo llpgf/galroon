@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   folder,
   isLocalDesktop,
@@ -68,6 +69,7 @@ export function useDialogs() {
 /** One task sheet at a time, opened from anywhere. */
 export function DialogProvider({ children }: { children: ReactNode }) {
   const { act, refresh, touch } = useCatalog();
+  const { i18n } = useTranslation();
   const [dialog, setDialog] = useState<Dialog | null>(null),
     [lastPlan, setLastPlan] = useState<Plan | null>(null);
   const open = useCallback((next: Dialog) => {
@@ -82,7 +84,11 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       if (destination)
         open({
           kind: 'plan',
-          plan: await whenIdle<Plan>('/plans/organize', { resource_id: resource.id, destination }),
+          plan: await whenIdle<Plan>('/plans/organize', {
+            resource_id: resource.id,
+            destination,
+            language: i18n.language,
+          }),
         });
     });
   };

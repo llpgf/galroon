@@ -110,6 +110,19 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
         membership(&c, &o, &old)?;
         (o, old)
     };
+    // The first file tells whether marks can be trusted for all of them.
+    let quick = match old.iter().find(|i| i.mark.is_some()) {
+        Some(item) => {
+            let (source, target) = (Path::new(&item.target), Path::new(&item.source));
+            crate::trial::files([source, target])?;
+            plans::validate_chain(source)?;
+            crate::moves::probe(
+                source.parent().ok_or("Missing source parent")?,
+                &plans::existing_parent(target)?,
+            )?
+        }
+        None => false,
+    };
     let mut items = Vec::new();
     for item in old {
         let source = Path::new(&item.target);
@@ -119,10 +132,24 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
         if target.exists() {
             return Err(crate::say::UNDO_OCCUPIED_AT.with(&[("path", &target.display())]));
         }
-        let (size, hash) = plans::hash(source)?;
-        if size != item.size || hash != item.sha256 {
-            return Err(crate::say::UNDO_CONTENT_CHANGED.into());
-        }
+        let (sha256, mark, loose) = if let Some(then) = &item.mark {
+            let (size, now) = crate::moves::mark(source)?;
+            if size != item.size || now.mtime != then.mtime {
+                return Err(crate::say::UNDO_CONTENT_CHANGED.into());
+            }
+            let loose = now.file != then.file;
+            if quick {
+                (String::new(), Some(now), loose)
+            } else {
+                (plans::hash(source)?.1, None, loose)
+            }
+        } else {
+            let (size, hash) = plans::hash(source)?;
+            if size != item.size || hash != item.sha256 {
+                return Err(crate::say::UNDO_CONTENT_CHANGED.into());
+            }
+            (hash, None, false)
+        };
         if !target.starts_with(scan::canonical(Path::new(&o.root_path))?) {
             return Err("Original target is outside its recorded source root".into());
         }
@@ -131,9 +158,11 @@ pub fn prepare(db: &Db, parent: &str) -> R<Value> {
             file_id: item.file_id,
             source: item.target,
             target: item.source,
-            sha256: item.sha256,
+            sha256,
             size: item.size,
             retained: None,
+            mark,
+            loose,
         });
     }
     let mut c = db.lock().map_err(|e| e.to_string())?;
@@ -298,7 +327,11 @@ mod tests {
             let item = &p["items"][0];
             match reason {
                 "changed" => fs::write(item["target"].as_str().unwrap(), b"New external bytes").unwrap(),
-                "occupied" => fs::write(item["source"].as_str().unwrap(), b"Other file").unwrap(),
+                "occupied" => {
+                    let old = Path::new(item["source"].as_str().unwrap());
+                    fs::create_dir_all(old.parent().unwrap()).unwrap();
+                    fs::write(old, b"Other file").unwrap();
+                }
                 _ => {
                     db.lock()
                         .unwrap()
@@ -318,12 +351,31 @@ mod tests {
         }
     }
     #[test]
+    fn undo_says_when_only_size_and_time_were_compared() {
+        let (_t, db, rid, source, _managed, p) = fixture();
+        // The collection was copied to another disk: the same files under other numbers.
+        for item in p["items"].as_array().unwrap() {
+            let path = Path::new(item["target"].as_str().unwrap());
+            let time = fs::metadata(path).unwrap().modified().unwrap();
+            let copy = path.with_extension("copy");
+            fs::copy(path, &copy).unwrap();
+            fs::File::options().write(true).open(&copy).unwrap().set_modified(time).unwrap();
+            fs::rename(&copy, path).unwrap();
+        }
+        let reverse = prepare(&db, p["id"].as_str().unwrap()).unwrap();
+        assert_eq!(reverse["items"][0]["loose"], true);
+        approve(&db, &reverse);
+        assert_eq!(plans::execute(&db, reverse["id"].as_str().unwrap()).unwrap()["failed"], 0);
+        assert_restored(&db, &rid, &source, &p);
+    }
+    #[test]
     fn undo_conflict_after_approval_is_recoverable_without_overwrite() {
         let (_t, db, rid, source, _managed, p) = fixture();
         let reverse = prepare(&db, p["id"].as_str().unwrap()).unwrap();
         approve(&db, &reverse);
         let target = PathBuf::from(reverse["items"][0]["target"].as_str().unwrap());
         assert!(target.starts_with(source.canonicalize().unwrap()));
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, b"Unrelated new file").unwrap();
         let id = reverse["id"].as_str().unwrap();
         assert_eq!(plans::execute(&db, id).unwrap()["failed"], 1);
@@ -349,7 +401,10 @@ mod tests {
     #[test]
     fn sequential_moves_must_be_undone_from_the_latest_location() {
         let (_t, db, rid, source, next, p) = fixture();
-        db.lock().unwrap().execute("UPDATE works SET original_title='Second title'", []).unwrap();
+        db.lock()
+            .unwrap()
+            .execute("INSERT INTO resource_bindings(resource_id,work_id,role) SELECT id,'w','patch' FROM resources", [])
+            .unwrap();
         let second = plans::organize(&db, &rid, next.to_str().unwrap()).unwrap();
         approve(&db, &second);
         assert_eq!(plans::execute(&db, second["id"].as_str().unwrap()).unwrap()["failed"], 0);

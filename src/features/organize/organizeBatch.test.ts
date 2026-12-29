@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../core/api', () => ({ api: vi.fn() }));
-import { byWork, filingPath, patiently, runBatch, undoBatch, type BatchItem } from './organizeBatch';
+import { byWork, filingPath, isLong, patiently, runBatch, undoBatch, type BatchItem } from './organizeBatch';
 const item = (id: string, work = 'w'): BatchItem => ({
   resource_id: id,
   title: id,
@@ -64,6 +64,14 @@ describe('monthly batch organizing', () => {
     expect(result.done.map(d => d.resource_id)).toEqual(['a']);
     expect(result.stopped).toBe(true);
   });
+  it('leaves files that only size and date vouch for to an undo of their own', async () => {
+    const call = vi.fn(async (path: string) =>
+      path.endsWith('/undo') ? { id: 'u' } : { id: 'u', digest: 'd', items: [{ loose: true }] },
+    );
+    const result = await undoBatch(['p'], () => undefined, call as never);
+    expect(result).toEqual({ undone: [], failed: [{ plan_id: 'p', error: 'undo_alone' }] });
+    expect(call.mock.calls.some(([path]) => path.endsWith('/approve'))).toBe(false);
+  });
   it('undoes newest first through reviewed undo plans', async () => {
     const calls: string[] = [];
     const call = vi.fn(async (path: string) => {
@@ -103,6 +111,15 @@ describe('filingPath', () => {
       'Soundtrack',
       'OST [FLAC]',
     ]);
+  });
+  it('shows every folder of the new layout as it is', () => {
+    const target = 'ブランド/[2020-01-01] ゲーム [v17]/遊戲本體/Game [FLAC]';
+    expect(filingPath({ resource_id: 'a', target }, true)).toEqual(target.split('/'));
+  });
+  it('warns when the whole path is long, wherever the library is', () => {
+    expect(isLong({ ...item('a', 'w'), length: 230 }, '/data')).toBe(false);
+    expect(isLong({ ...item('a', 'w'), length: 230 }, '/volume1/library')).toBe(true);
+    expect(isLong(item('a', 'w'), '/volume1/library')).toBe(false);
   });
 });
 describe('waiting for running tasks', () => {

@@ -707,6 +707,30 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
 .stats-kinks > :only-child {
   grid-column: 1 / -1;
 }
+.stats-kink-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 36px;
+  margin-bottom: 8px;
+}
+.stats-kink-heading h3 {
+  margin: 0;
+}
+.stats-head .find-field {
+  width: min(100%, 260px);
+}
+.stats-kinks .stats-shares,
+.stats-groups ol {
+  max-height: min(56vh, 540px);
+  overflow-y: auto;
+  padding-inline: 8px;
+  margin-inline: -8px;
+}
+.stats-groups ol {
+  max-height: min(40vh, 336px);
+}
 .stats-shares h4:first-child {
   margin-top: 0;
 }
@@ -830,7 +854,7 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
 }
 .stats-groups li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 2.4em;
+  grid-template-columns: minmax(0, 1fr) 64px 3.5em;
   align-items: center;
   gap: 10px;
   min-height: 28px;
@@ -1254,4 +1278,23 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   .stats-table [data-column]:not([data-sorted], [data-column="count"]) {
     display: none;
   }
+}
+
+.stats-tag-matches {
+  margin-block: 12px;
+}
+.stats-tag-matches ul {
+  list-style: none;
+  max-height: 15rem;
+  overflow: auto;
+  padding: 0;
+}
+.stats-tag-matches button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.stats-tabs + .find-field {
+  width: min(100%, 320px);
+  margin-bottom: 12px;
 }

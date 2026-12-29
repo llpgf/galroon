@@ -1598,6 +1598,7 @@ mod tests {
             "/plans/p/undo",
             "/plans/p/approve",
             "/plans/p/execute",
+            "/plans/p/tidy",
             "/duplicates",
             "/quarantine",
             "/quarantine/q/restore",

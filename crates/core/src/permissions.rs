@@ -343,6 +343,8 @@ mod tests {
         for route in [
             "/api/plans/{id}/approve",
             "/api/plans/{id}/execute",
+            "/api/plans/{id}/tidy",
+            "/api/filing",
             "/api/quarantine",
             "/api/scans",
             "/api/works/{id}/merge",

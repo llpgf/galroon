@@ -195,6 +195,7 @@ export function useUpdates(core: string | null, coreVersion?: string) {
     needsForceConfirm,
     check: () => run(checkUpdates),
     setEnabled: (enabled: boolean) => run(() => setUpdateSettings(enabled)),
+    setIntervalDays: (days: number) => run(() => setUpdateSettings(true, days)),
     apply,
   };
 }

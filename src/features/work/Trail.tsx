@@ -8,6 +8,7 @@ import { PageBar } from '../../ui/PageBar';
 import type { DiscoveryQuery, DiscoveryWork } from './discovery';
 import { DiscoverySearch } from './DiscoverySearch';
 import { EntityProfile } from './EntityProfile';
+import { useVisibility } from '../../ui/display';
 import { imageAllowed, type Artwork, type Character, type Company, type Person } from './exploration';
 import { ReferenceWork } from './ReferenceWork';
 
@@ -195,10 +196,13 @@ function TrailPage({
   onBack: () => void;
   children: ReactNode;
 }) {
+  const { hideRated } = useVisibility();
   const image: Artwork | undefined = view.kind === 'character' ? view.character.image : undefined;
   return (
     <div className="exploration-frame" hidden={!top}>
-      {imageAllowed(image, safe) && <Ambient source={image!.url} className="work-ambient trail-ambient" />}
+      {imageAllowed(image, safe, hideRated) && (
+        <Ambient source={image!.url} className="work-ambient trail-ambient" />
+      )}
       <PageBar overlay crumb title={from} onBack={onBack} />
       <div className="page">{children}</div>
     </div>

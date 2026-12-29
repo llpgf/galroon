@@ -301,3 +301,105 @@ mod tests {
         assert!(library.profile("exploration.v3.person.s1.1").unwrap().is_none());
     }
 }
+
+/// The same public work and character records that the detail views use.
+/// Keep only ids and labels for repeated statistics queries.
+#[derive(Default)]
+pub(crate) struct PageTerms {
+    pub tags: std::collections::HashMap<String, Vec<u32>>,
+    pub cast: std::collections::HashMap<String, Vec<u32>>,
+    pub traits: std::collections::HashMap<u32, Vec<u32>>,
+    pub labels: std::collections::BTreeMap<String, Label>,
+}
+pub(crate) struct Label {
+    pub at: u32,
+    pub name: String,
+    pub group: Option<String>,
+    pub sexual: Option<bool>,
+}
+impl PageTerms {
+    fn terms(&mut self, rows: &[Value], prefix: char) -> Vec<u32> {
+        let mut visible = BTreeSet::new();
+        for row in rows {
+            let (Some(id), Some(name)) = (row["id"].as_str(), row["name"].as_str()) else { continue };
+            let Some(at) = id.strip_prefix(prefix).and_then(|s| s.parse().ok()) else { continue };
+            self.labels.entry(id.to_owned()).or_insert_with(|| Label {
+                at,
+                name: name.to_owned(),
+                group: row["group_name"].as_str().map(str::to_owned),
+                sexual: row["sexual"].as_bool().or_else(|| row["category"].as_str().map(|s| s == "ero")),
+            });
+            if row["lie"] != true && row["spoiler"] == 0 {
+                visible.insert(at);
+            }
+        }
+        visible.into_iter().collect()
+    }
+    pub fn read(a: &App, c: &Connection) -> Result<Self, crate::ApiError> {
+        let mut out = Self::default();
+        let library = if a.state_dir.join(crate::artwork_library::FILE).exists() {
+            Some(Library::open(&a.state_dir)?)
+        } else {
+            None
+        };
+        let mut setting = c.prepare_cached("SELECT value FROM settings WHERE key=?1")?;
+        for id in owned(c)? {
+            let key = format!("exploration.v4.work.{id}.1");
+            let permanent = library.as_ref().map(|l| l.profile(&key)).transpose()?.flatten();
+            let raw = match permanent {
+                Some(page) => page,
+                None => {
+                    let Some(text) = setting.query_row([&key], |r| r.get::<_, String>(0)).optional()? else {
+                        continue;
+                    };
+                    let Ok(page) = serde_json::from_str::<Value>(&text) else { continue };
+                    page
+                }
+            };
+            if raw["vn"]["id"] != id {
+                continue;
+            }
+            if let Some(tags) = raw["vn"]["tags"].as_array() {
+                let tags = out.terms(tags, 'g');
+                out.tags.insert(id.clone(), tags);
+            }
+            if raw["characters"].is_array() && raw["more"] != true && raw["partial"] != true {
+                let page = crate::relation_projection::work_page(c, &raw, &id, false)?;
+                let ids = page["characters"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|row| row["id"].as_str()?.strip_prefix('c')?.parse().ok())
+                    .collect();
+                out.cast.insert(id, ids);
+            }
+        }
+        let mut characters = |db: &Connection, sql: &str| -> rusqlite::Result<()> {
+            let mut query = db.prepare(sql)?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                let Ok(value) = serde_json::from_str::<Value>(row.get_ref(0)?.as_str()?) else { continue };
+                let ch = value.get("character").unwrap_or(&value["profile"]);
+                let Some(id) = ch["id"].as_str().and_then(|s| s.strip_prefix('c')?.parse().ok()) else {
+                    continue;
+                };
+                if out.traits.contains_key(&id) {
+                    continue;
+                }
+                if let Some(traits) = ch["traits"].as_array() {
+                    let ids = out.terms(traits, 'i');
+                    out.traits.insert(id, ids);
+                }
+            }
+            Ok(())
+        };
+        if let Some(library) = library {
+            characters(
+                &library.connection,
+                "SELECT value FROM profiles WHERE key GLOB 'collection.v1.character.*'",
+            )?;
+        }
+        characters(c,"SELECT value FROM settings WHERE key GLOB 'exploration.v3.character.*.1' OR key GLOB 'exploration.v3.profile.character.*' ORDER BY key")?;
+        Ok(out)
+    }
+}

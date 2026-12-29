@@ -368,7 +368,8 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
     let preview =
         server.ok("preview_organize", json!({"resource_id": game["id"], "destination": managed})).await;
     assert_eq!(preview["plan"]["file_count"], 1);
-    assert!(preview["plan"]["moves"][0]["target"].as_str().unwrap().contains("Download edition"));
+    let target = preview["plan"]["moves"][0]["target"].as_str().unwrap();
+    assert!(target.contains("Game files"), "{target}");
     assert_eq!(walk(&f.source), files_before, "a preview must not move files");
     assert!(walk(&managed).is_empty());
     // A retry (e.g. after a client-side timeout) reuses the ready plan instead of leaving a duplicate.

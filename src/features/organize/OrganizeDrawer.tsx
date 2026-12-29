@@ -11,7 +11,7 @@ import { whenIdle } from './organizeBatch';
 
 /** Core runs elsewhere, so its folders can't be browsed from here: the destination is typed. */
 export function OrganizeDrawer({ resource, onClose }: { resource: Resource; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { act, busy, error } = useCatalog(),
     { open } = useDialogs();
   const [destination, setDestination] = useState('');
@@ -31,6 +31,7 @@ export function OrganizeDrawer({ resource, onClose }: { resource: Resource; onCl
               const plan = await whenIdle<Plan>('/plans/organize', {
                 resource_id: resource.id,
                 destination: destination.trim(),
+                language: i18n.language,
               });
               open({ kind: 'plan', plan });
             })

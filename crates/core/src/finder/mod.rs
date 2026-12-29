@@ -162,6 +162,7 @@ pub(crate) fn works(a: &App, query: &str) -> Result<BTreeSet<String>, ApiError> 
 
 /// Who had which part in which works of the collection, for the statistics.
 pub(crate) struct Credits {
+    pub pages: std::sync::Arc<crate::collection_profiles::PageTerms>,
     pub crafts: Vec<(&'static str, Vec<Person>)>,
     /// Names are still being read, so there will be more in a moment.
     pub pending: bool,
@@ -196,7 +197,16 @@ pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
         });
         (craft, people.collect())
     });
-    Ok(Credits { crafts: crafts.into(), pending: all.pending })
+    // The first index can finish before the work pages that supply its credits arrive.
+    let pending = all.pending
+        || a.db.read().query_row(
+            "SELECT EXISTS(SELECT 1 FROM collection_downloads d JOIN works w ON w.id=d.work_id
+          WHERE w.vndb_id<>'' AND d.error='' AND d.retry_at<=?1)
+          OR EXISTS(SELECT 1 FROM jobs WHERE kind='artwork' AND state IN ('queued','running'))",
+            [crate::db::now()],
+            |r| r.get::<_, bool>(0),
+        )?;
+    Ok(Credits { crafts: crafts.into(), pending, pages: a.finder.page_terms(a)? })
 }
 
 #[derive(Deserialize)]

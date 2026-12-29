@@ -155,6 +155,17 @@ export const core: Record<CoreCode, string> = {
   match_weak: '名前が短すぎるか、候補を絞る手がかりが足りません。',
   merge_both_linked: '両方の作品が Bangumi と連携しています。先に片方を解除してから統合してください。',
   merge_both_synced: '両方の作品が VNDB のリストと連携しています。先に片方を解除してから統合してください。',
+  filing_folder_invalid:
+    'この名前はフォルダーに使えません。\\ / : * ? " < > | と、先頭の点、末尾の空白や点は使わないでください。',
+  filing_language_first: '先にフォルダー名の言語を選んでください。',
+  filing_layout_newer: 'このライブラリは新しい Galroon で整理されています。先にこちらを更新してください。',
+  filing_language_unknown: 'フォルダー名の言語は en、zh-TW、zh-CN、ja から選べます。',
+  folder_read_only:
+    'Core は {{folder}} を読み取り専用で開いているため、ファイルを移動できません。NAS では、コンテナーに書き込みを許可してください。',
+  folder_not_writable:
+    'Core には {{folder}} に書き込む権限がありません。Core のアカウントに書き込みを許可してから、もう一度試してください。',
+  separate_mounts:
+    '{{from}} と {{to}} は別々にマウントされているため、移動できません。両方を、マウントした一つのフォルダーの中に置いてください。',
   move_failed: '{{from}} を {{to}} に移動できませんでした：{{reason}}',
   no_source_value: '{{field}} には、戻せる元の情報がありません。',
   no_vndb_source: 'この作品は VNDB と対応付けられていないため、更新できません。',
@@ -272,6 +283,7 @@ export const core: Record<CoreCode, string> = {
   translation_running: '一括翻訳を実行中です。',
   translation_source_empty: '翻訳する文章がありません。',
   translation_test_failed: '接続を確認できませんでした：{{reason}}',
+  term_name_invalid: '名前は 1〜{{limit}} 文字で入力してください。',
   translation_text_too_long: '文章が長すぎます。{{limit}} 文字までです。',
   translation_url_invalid: 'API の URL は、http:// か https:// で始まる正しいものを入力してください。',
   undo_exists: 'この移動を元に戻すプランはすでにあります。そちらを開いてください。',

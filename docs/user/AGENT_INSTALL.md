@@ -138,6 +138,10 @@ ENV
 cd "$BASE" && docker compose up -d
 ```
 
+Core can only read `LIBRARY` this way. If the person wants it to file games into folders, ask first, then add
+`GALROON_LIBRARY_MODE=rw` to `.env` and run `docker compose up -d` again. The folder it files into has to be inside
+`LIBRARY` too.
+
 It can be run again after a failure, as long as Core has not started. If this user cannot use Docker, ask before you put
 `sudo` in front of the `docker` commands, and only those. Then wait for Core:
 

@@ -288,6 +288,8 @@ const CHANGES: &[&str] = &[
     "/api/suggestions/batch-confirm",
     "/api/suggestions/{id}/confirm",
     "/api/suggestions/{id}/dismiss",
+    "/api/term-names",
+    "/api/term-names/fill",
     "/api/translations/batch",
     "/api/translations/batch/cancel",
     "/api/translations/character/{id}",
@@ -318,6 +320,8 @@ const CHANGES: &[&str] = &[
 ];
 /// Reads that serve only what is left out above.
 const HIDDEN: &[&str] = &[
+    "/api/tree",
+    "/api/tree/summary",
     "/api/access/assistants",
     "/api/backups",
     "/api/backups/schedule",

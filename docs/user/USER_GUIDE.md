@@ -18,7 +18,9 @@ The home page shows which of these steps has something waiting.
 
 On first launch, start a new collection or restore a backup. Then choose the folder with your games under **Sources → Add a source**. Galroon only reads it: nothing is moved, renamed or deleted without your say.
 
-The first time you file something you choose the folder everything is filed into. It has to be on the same disk or share as the source, because filing moves files instead of copying them.
+The first time you file something you choose the folder everything is filed into. It has to be on the same disk or share as the source, because filing moves files instead of copying them. There, every studio gets a folder, with one folder per work inside. You also choose the language of folders such as Game files and Extras, which can be changed later in Settings.
+
+Every filed work also gets a text file with its details, its cover and a data file, and the library an `index.html` that shows all of it in a browser, without Galroon and without a network. They hold your status, rating and tags, and your notes only if you want that: **Settings → Library care**. Once you change one of these files, Galroon leaves it alone.
 
 ## Finding a title
 
@@ -37,7 +39,7 @@ If a title has two cards, open one and choose **Merge into another work** from i
 
 ## Moving files, and taking it back
 
-Every move first shows where from and where to. Contents are checked before moving, and a file that is already at the destination is never replaced.
+Every move first shows where from and where to. Core checks that no file has changed before it moves, and a file that is already at the destination is never replaced.
 
 - **A file is open in another program**, a disk is offline or the name is taken: that item stays where it is, with the reason. Sort it out and press **Try these again**.
 - **A move was cut short**, for example because the NAS dropped off: **Finish them** appears above the list.

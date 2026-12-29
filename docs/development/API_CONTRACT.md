@@ -26,11 +26,11 @@ A work has `steam_id` and `bangumi_page`, both nullable: its pages on Steam and 
 
 ## Release update notices (2026-10-12)
 
-All three endpoints return `{current, install_kind, enabled, checking, last_checked, last_error, update_available, latest}`. `current` is the Core version; `install_kind` is `docker`, `desktop` (Windows) or `standalone`. `last_checked` is nullable Unix seconds for the last completed attempt, including failures; `last_error` is nullable text. `checking` indicates an in-flight check. `latest` is null unless a newer full release is available; otherwise it is `{version, name, url, notes, published_at}`, with nullable ISO timestamp `published_at`. Notes are plain text, capped at 20,000 characters; the URL is restricted to the project's GitHub releases pages.
+All three endpoints return `{current, install_kind, enabled, interval_days, checking, last_checked, last_error, update_available, latest}`. `current` is the Core version; `install_kind` is `docker`, `desktop` (Windows) or `standalone`. `last_checked` is nullable Unix seconds for the last completed attempt, including failures; `last_error` is nullable text. `checking` indicates an in-flight check. `latest` is null unless a newer full release is available; otherwise it is `{version, name, url, notes, published_at}`, with nullable ISO timestamp `published_at`. Notes are plain text, capped at 20,000 characters; the URL is restricted to the project's GitHub releases pages.
 
 - `GET /api/updates`: any authenticated role, `WebAccess::Unchanged`; reads cached state without contacting GitHub.
 - `POST /api/updates/check`: owner or paired desktop; checks now even when automatic checks are disabled. Concurrent calls share one in-flight request. Calls within 60 seconds return stored state; after a failure, retries wait at least one hour. Check failures are returned in `last_error` while retaining any previously known newer release.
-- `POST /api/updates/settings`: owner or paired desktop; accepts exactly `{enabled: bool}` and rejects unknown fields. Atomically persists device-local preferences, wakes the worker and returns state. Enabling with no recent check triggers an asynchronous check. Settings write failures return an API error.
+- `POST /api/updates/settings`: owner or paired desktop; accepts `{enabled: bool, interval_days?: 1 | 7 | 30}` and rejects unknown fields and other intervals. Without `interval_days` the interval stays as it was; Cores that do not return `interval_days` refuse it. Atomically persists device-local preferences, wakes the worker and returns state. Enabling with no recent check triggers an asynchronous check. Settings write failures return an API error.
 
 Web sessions receive 403 for both POST endpoints. A GitHub 404 is a successful check with no update; a 304 retains the cached release. Device-local state is outside catalog backups and schema migrations. Clients read on load and every six hours; they never check GitHub directly. See [UPDATES.md](../features/UPDATES.md) for scheduling, privacy and deployment overrides.
 
@@ -108,7 +108,7 @@ This is the contract used by the bundled Desktop/Web clients. It is not a public
 
 The Core binds loopback at a selected port. Windows Desktop obtains the local endpoint through its identity-checked control channel; do not hardcode a previous port or read/copy a token from local state. The loopback listener accepts loopback hosts only; an enabled LAN listener accepts configured hosts over HTTPS. Desktop also pins the selected collection/Core identity and retains paired credentials in Windows credential storage.
 
-`GET /api/health` returns JSON with `name` and the compiled product `version`. It proves that an endpoint answers, not that it is the selected collection. `GET /api/context` supplies collection/device context after authentication.
+`GET /api/health` returns JSON with `name` and the compiled product `version`. It proves that an endpoint answers, not that it is the selected collection. `GET /api/context` supplies collection/device context after authentication. Only the local `owner` also gets `core.data_folder`, the folder where this Core keeps its data.
 
 Authenticated responses carry `x-galroon-library` and `x-galroon-device`. Requests can pin those values using the same headers. A mismatch receives HTTP 409 with `code: collection_changed`; the client must stop using the old selection, preserve unsaved work for review and reconnect deliberately.
 
@@ -359,7 +359,7 @@ Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
 
 ## Statistics
 
-`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and the age rule.
+`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and how tags and traits are counted. `taste.kinks.other_tags` contains the other VNDB categories alongside the existing `tags` for erotic themes.
 
 ## Bangumi two-way sync (schema 49)
 

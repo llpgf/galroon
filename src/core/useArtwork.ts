@@ -68,6 +68,7 @@ export function useArtworkState(source: string | undefined, target?: RefObject<E
     failures: 0,
     reloads: 0,
   });
+  const [failed, setFailed] = useState<string>();
   const tries = attempt.source === source ? attempt : { source, failures: 0, reloads: 0 };
   useEffect(() => {
     if (!source) {
@@ -91,7 +92,11 @@ export function useArtworkState(source: string | undefined, target?: RefObject<E
       .catch(() => {
         // Keep the placeholder meanwhile, and ask again a little later while this cover is still on screen.
         const delay = ARTWORK_RETRY_DELAYS[tries.failures];
-        if (!active || delay === undefined) return;
+        if (!active) return;
+        if (delay === undefined) {
+          setFailed(source);
+          return;
+        }
         timer = setTimeout(
           () => setAttempt({ source, failures: tries.failures + 1, reloads: tries.reloads }),
           delay,
@@ -106,13 +111,18 @@ export function useArtworkState(source: string | undefined, target?: RefObject<E
   const url = image && image.source === source && image.generation === generation ? image.url : undefined;
   /** Returns true when the cover will be loaded again, false when the placeholder should stay. */
   const broken = () => {
-    if (!source || !url || tries.reloads >= 1) return false;
+    if (!source || !url) return false;
+    if (tries.reloads >= 1) {
+      setFailed(source);
+      setImage(null);
+      return false;
+    }
     forgetArtwork(source, url);
     setImage(null);
     setAttempt({ source, failures: tries.failures, reloads: tries.reloads + 1 });
     return true;
   };
-  return { url, broken };
+  return { url, broken, failed: !!source && !url && failed === source };
 }
 export function useArtwork(source: string | undefined, target?: RefObject<Element | null>) {
   return useArtworkState(source, target).url;

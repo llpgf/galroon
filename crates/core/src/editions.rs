@@ -565,9 +565,9 @@ mod tests {
             )
             .unwrap();
             let plan = crate::plans::organize(&db, rid, dest.to_str().unwrap()).unwrap();
+            // Folders are for people, so they hold no ids. The catalog keeps what belongs to which edition.
             let target = plan["items"][0]["target"].as_str().unwrap();
-            assert!(target.contains(&eid));
-            assert!(target.contains(rid));
+            assert!(!target.contains(&eid) && !target.contains(rid), "{target}");
             crate::plans::approve(&db, plan["id"].as_str().unwrap(), plan["digest"].as_str().unwrap())
                 .unwrap();
             crate::plans::execute(&db, plan["id"].as_str().unwrap()).unwrap();

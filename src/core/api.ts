@@ -855,7 +855,14 @@ export interface Plan {
   kind: string;
   state: string;
   digest: string;
-  items: { id: string; source: string; target: string; size: number }[];
+  items: {
+    id: string;
+    source: string;
+    target: string;
+    size: number;
+    /** Undo: only size and time could be compared with the moved file. */
+    loose?: boolean;
+  }[];
   operations: { id: string; state: string; error: string }[];
 }
 export interface Isolated {
@@ -878,12 +885,16 @@ export type CollectionContext = {
     version: string;
     location: string;
     transport: string;
+    /** Only told to the app that runs this Core on its own computer. */
+    data_folder?: string;
   };
   api: { min: number; max: number };
   capabilities: {
     resource_preview_paging?: boolean;
     resource_members_paging?: boolean;
     resource_role_filter?: boolean;
+    filing_layout?: boolean;
+    file_tree?: boolean;
     resource_grouping_scoped?: boolean;
     edition_membership_edit?: boolean;
     work_scoped_reads?: boolean;
@@ -902,6 +913,8 @@ export type CollectionContext = {
     progress_batches?: boolean;
     /** Works without files can be taken out of the collection and put back. */
     remove_works?: boolean;
+    /** Tags and character traits have names in the languages of the interface. */
+    term_names?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;

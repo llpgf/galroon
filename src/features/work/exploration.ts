@@ -130,9 +130,9 @@ export function safeExternalUrl(url: string) {
     return null;
   }
 }
-export function visibleTraits(character: Character, spoilers: boolean, safe: boolean) {
+export function visibleTraits(character: Character, spoilers: boolean, hideText: boolean) {
   return (character.traits || []).filter(
-    trait => !trait.lie && (spoilers || trait.spoiler === 0) && (!safe || !trait.sexual),
+    trait => !trait.lie && (spoilers || trait.spoiler === 0) && (!hideText || !trait.sexual),
   );
 }
 export function appendWorks(previous: Related[], incoming: Related[]) {
@@ -140,9 +140,13 @@ export function appendWorks(previous: Related[], incoming: Related[]) {
   for (const work of incoming) unique.set(work.id, work);
   return [...unique.values()];
 }
-/** VNDB rates imagery 0 safe, 1 suggestive, 2 explicit (vote averages). Like covers, safe and suggestive art shows unless covers are hidden; explicit art never does. */
-export function imageAllowed(image: Artwork | undefined, hidden: boolean) {
-  return !hidden && !!image?.url && !(Number(image.sexual) >= 1.5) && !(Number(image.violence) >= 1.5);
+/** Source ratings are vote averages. Hiding all pictures takes precedence. */
+export function imageAllowed(image: Artwork | undefined, hidden: boolean, hideRated = true) {
+  return (
+    !hidden &&
+    !!image?.url &&
+    (!hideRated || (!(Number(image.sexual) >= 1.5) && !(Number(image.violence) >= 1.5)))
+  );
 }
 export function visibleCharacter(c: Character, vndbId: string, spoilers: boolean) {
   return c.vns?.some(v => v.id === vndbId && (spoilers || v.spoiler === 0)) === true;
@@ -200,13 +204,14 @@ export function plainDescription(text: string, spoilers = false) {
     .replace(/\[url\]([\s\S]*?)\[\/url\]/gi, '$1')
     .replace(/\[\/?(?:b|i|u|s|quote|raw|code|center|right|left|list|item|spoiler)(?:=[^\]]*)?\]/gi, '');
 }
-/** Work tags to show: VNDB tags without lies and, unless spoilers are shown, without spoiler tags; local names until VNDB data arrives. */
+/** The local list can also contain store tags. Never restore a hidden source tag through its local spelling. */
 export function visibleWorkTags(
   vndbTags: { name: string; spoiler: number; lie?: boolean }[] | undefined,
   localTags: string[],
   spoilers: boolean,
 ) {
-  return vndbTags
-    ? vndbTags.filter(tag => !tag.lie && (spoilers || tag.spoiler === 0)).map(tag => tag.name)
-    : localTags;
+  if (!vndbTags) return localTags;
+  const source = new Set(vndbTags.map(t => t.name.toLowerCase()));
+  const visible = vndbTags.filter(tag => !tag.lie && (spoilers || tag.spoiler === 0)).map(tag => tag.name);
+  return [...visible, ...localTags.filter(name => !source.has(name.toLowerCase()))];
 }

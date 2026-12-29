@@ -118,7 +118,7 @@ export function ReleaseMonth({
                         <Cover
                           id={release.vn_id}
                           title={release.original_title || release.title}
-                          source={release.image?.url}
+                          artwork={release.image}
                           hidden={safe}
                         />
                         <span lang={titleLang(titleOf(release))}>{titleOf(release)}</span>
@@ -174,7 +174,7 @@ export function ReleaseMonth({
                         id={release.vn_id}
                         title={release.original_title || release.title}
                         studio={release.producers[0]}
-                        source={release.image?.url}
+                        artwork={release.image}
                         hidden={safe}
                       />
                       <span>

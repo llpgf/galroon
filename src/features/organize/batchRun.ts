@@ -8,6 +8,7 @@ import {
   type BatchItem,
   type BatchResult,
   type Unfinished,
+  type UnmatchedItem,
 } from './organizeBatch';
 
 /**
@@ -131,12 +132,19 @@ async function file(
   }
 }
 /** Files the items one by one. What was moved is remembered after each one, so Undo survives a closed app. */
-export async function fileBatch(items: BatchItem[], destination: string, after: () => Promise<void>) {
+export async function fileBatch(
+  items: (BatchItem | UnmatchedItem)[],
+  destination: string,
+  after: () => Promise<void>,
+  readAll = false,
+  language?: string,
+) {
   if (!destination) return;
   await file(
     items.map(item => ({ id: item.resource_id, title: item.title })),
     [],
-    (onProgress, call, onDone) => runBatch(items, destination, onProgress, () => stop, call, onDone),
+    (onProgress, call, onDone) =>
+      runBatch(items, destination, onProgress, () => stop, call, onDone, readAll, language),
     after,
   );
 }
@@ -192,6 +200,22 @@ export async function undoLastBatch(after: () => Promise<void>) {
   } finally {
     set({ run: null });
   }
+}
+/** Removes the old folders that hold nothing but system files. What cannot be removed stays listed. */
+export async function tidyBatch() {
+  const { result } = batchState();
+  if (!result) return;
+  const done = [];
+  for (const item of result.done)
+    done.push(
+      item.left?.length
+        ? {
+            ...item,
+            left: (await api<{ left: string[] }>(`/plans/${encodeURIComponent(item.plan_id)}/tidy`, {})).left,
+          }
+        : item,
+    );
+  set({ result: { ...result, done } });
 }
 export function clearBatchResult() {
   set({ result: null, undone: null, error: '' });

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="{{language}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<style>
+:root { color-scheme: light dark; --bg: #f7f7f9; --card: #fff; --line: #d9dbe3; --text: #17181d; --muted: #5d6170; --accent: #3355c8; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0b0c10; --card: #14151c; --line: #2b2e3a; --text: #eceef4; --muted: #9a9fb2; --accent: #8ba7ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, "Hiragino Sans", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif; }
+header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 20px; background: var(--bg); border-bottom: 1px solid var(--line); }
+h1 { margin: 0 6px 0 0; font-size: 20px; }
+#count { color: var(--muted); margin-right: auto; }
+input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 40px; }
+input { width: min(320px, 100%); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main { padding: 20px 20px 40px; }
+h2 { margin: 0 0 10px; font-size: 16px; }
+h2 small { color: var(--muted); font-weight: normal; }
+section + section { margin-top: 28px; }
+.wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 18px 14px; list-style: none; margin: 0; padding: 0; }
+a { display: block; color: inherit; text-decoration: none; }
+a:hover .name { text-decoration: underline; }
+.cover { display: grid; place-items: center; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--muted); padding: 8px; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
+img.cover { padding: 0; }
+.name { margin-top: 6px; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.more { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.short { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#nothing { padding: 40px 0; text-align: center; color: var(--muted); }
+@media (max-width: 480px) { header, main { padding-left: 12px; padding-right: 12px; } .wall { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 10px; } input { width: 100%; } select { flex: 1; } }
+</style>
+</head>
+<body>
+<header>
+<h1>{{title}}</h1><span id="count" role="status"></span>
+<input id="find" type="search" autocomplete="off">
+<select id="sort"></select>
+</header>
+<main id="list"></main>
+<script>
+'use strict';
+const words = "{{words}}";
+const works = "{{works}}";
+const $ = id => document.getElementById(id);
+const make = (tag, name, text) => {
+  const e = document.createElement(tag);
+  if (name) e.className = name;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const plain = s => s.normalize('NFKC').toLowerCase();
+const order = new Intl.Collator(document.documentElement.lang, { numeric: true }).compare;
+const link = path => './' + path.split('/').map(encodeURIComponent).join('/') + '/';
+for (const w of works) w.find = plain([w.t, w.n || '', w.s, w.d, ...w.g, ...(w.a || [])].join('\n'));
+const year = w => (/^\d{4}/.exec(w.d) || ['—'])[0];
+const groups = { year: w => [year(w)], tag: w => (w.g.length ? w.g : ['—']) };
+for (const [value, text] of [['studio', words.by_studio], ['year', words.by_year], ['tag', words.by_tag]]) {
+  const o = make('option', '', text);
+  o.value = value;
+  $('sort').append(o);
+}
+$('find').placeholder = words.search;
+$('find').setAttribute('aria-label', words.search);
+$('sort').setAttribute('aria-label', words.by_studio + ' / ' + words.by_year + ' / ' + words.by_tag);
+function card(w) {
+  const li = make('li'), a = make('a');
+  a.href = link(w.f);
+  if (w.c) {
+    const img = make('img', 'cover');
+    img.loading = 'lazy';
+    img.alt = '';
+    img.src = link(w.f) + encodeURIComponent(w.c);
+    img.onerror = () => img.replaceWith(make('div', 'cover', w.t));
+    a.append(img);
+  } else a.append(make('div', 'cover', w.t));
+  a.append(make('div', 'name', w.t));
+  if (w.n) a.append(make('div', 'more short', w.n));
+  a.append(make('div', 'more', [w.s, w.d].filter(Boolean).join(' · ')));
+  li.append(a);
+  return li;
+}
+let run = 0;
+function show() {
+  const mine = ++run;
+  const wanted = plain($('find').value).split(/\s+/).filter(Boolean);
+  const found = works.filter(w => wanted.every(x => w.find.includes(x)));
+  $('count').textContent = found.length + ' ' + words.works;
+  const by = $('sort').value, parts = new Map();
+  // Many studios have a single work, so they share one wall. Years and tags get a heading each.
+  for (const w of found)
+    for (const key of by === 'studio' ? [''] : new Set(groups[by](w))) {
+      if (!parts.has(key)) parts.set(key, []);
+      parts.get(key).push(w);
+    }
+  const keys = [...parts.keys()].sort((a, b) => (by === 'year' ? order(b, a) : parts.get(b).length - parts.get(a).length || order(a, b)));
+  $('list').replaceChildren();
+  if (!found.length) {
+    const none = make('p', '', words.nothing);
+    none.id = 'nothing';
+    $('list').append(none);
+  }
+  // A large library is drawn a piece at a time, so typing stays quick.
+  let list = [], wall;
+  const next = () => {
+    if (mine !== run) return;
+    for (let room = 120; room > 0; room--) {
+      if (!list.length) {
+        if (!keys.length) return;
+        const key = keys.shift(), part = make('section');
+        list = parts.get(key).sort((a, b) => (by === 'studio' && order(a.s, b.s)) || order(a.d || '9', b.d || '9') || order(a.t, b.t));
+        if (key) {
+          const title = make('h2', '', key + ' ');
+          title.append(make('small', '', String(list.length)));
+          part.append(title);
+        }
+        wall = make('ul', 'wall');
+        part.append(wall);
+        $('list').append(part);
+      }
+      wall.append(card(list.shift()));
+    }
+    setTimeout(next);
+  };
+  next();
+}
+$('find').addEventListener('input', show);
+$('sort').addEventListener('change', show);
+show();
+</script>
+</body>
+</html>

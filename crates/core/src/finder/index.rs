@@ -172,6 +172,7 @@ struct Moment {
 }
 #[derive(Default)]
 pub struct Finder {
+    pages: Mutex<Option<(Moment, Arc<crate::collection_profiles::PageTerms>)>>,
     works: Mutex<Works>,
     people: Mutex<People>,
     /// The latest finished list, for searches while a newer one is made.
@@ -192,12 +193,28 @@ struct Row {
     translation: Option<String>,
     /// A JSON array of VNDB's titles in other languages.
     translations: Option<String>,
+    /// What the tags are called here, by the person's own word or the translation service's.
+    named: Vec<String>,
 }
 
 const WORKS: &str = "SELECT w.id,w.vndb_id,w.title,w.original_title,w.developer,w.aliases,w.tags,coalesce(CASE WHEN json_valid(r.subject) THEN json_extract(r.subject,'$.name_cn') END,CASE WHEN json_valid(s.value) THEN json_extract(s.value,'$.name_cn') END),CASE WHEN json_valid(t.value) THEN json_extract(t.value,'$.titles') END FROM works w LEFT JOIN bangumi_links l ON l.work_id=w.id LEFT JOIN bangumi_remote r ON r.subject_id=l.subject_id LEFT JOIN settings s ON s.key='bangumi.title.'||w.id LEFT JOIN settings t ON t.key='vndb.titles.'||w.vndb_id WHERE w.merged_into IS NULL AND NOT coalesce(l.hidden,0) AND NOT EXISTS(SELECT 1 FROM vndb_sync_links b WHERE b.work_id=w.id AND b.hidden=1) ORDER BY w.rowid DESC";
 const PAGES: &str = "SELECT DISTINCT w.vndb_id,coalesce(s.rowid,0),coalesce(length(s.value),0),coalesce(c.revision,0),coalesce(o.revision,0) FROM works w LEFT JOIN settings s ON s.key='exploration.v4.work.'||w.vndb_id||'.1' LEFT JOIN relation_corrections c ON c.vndb_id=w.vndb_id LEFT JOIN relation_overrides o ON o.vndb_id=w.vndb_id WHERE w.merged_into IS NULL AND w.vndb_id<>''";
 
 impl Finder {
+    pub(crate) fn page_terms(&self, a: &App) -> R<Arc<crate::collection_profiles::PageTerms>> {
+        let mut pages = self.pages.lock_or_recover();
+        let c = a.db.read();
+        let now = self.now(&c)?;
+        if let Some((at, labels)) = pages.as_ref() {
+            if *at == now {
+                return Ok(labels.clone());
+            }
+        }
+        let labels = Arc::new(crate::collection_profiles::PageTerms::read(a, &c)?);
+        *pages = Some((now, labels.clone()));
+        Ok(labels)
+    }
+
     /// Something the catalog revision does not cover has changed.
     pub(crate) fn tell(&self) {
         self.told.fetch_add(1, Ordering::SeqCst);
@@ -248,17 +265,29 @@ impl Finder {
         let Works { keys, known, .. } = &mut *state;
         let mut next = HashMap::with_capacity(known.len());
         let mut list = Vec::with_capacity(known.len());
+        let named = crate::translation::terms::saved_tags(&c)?;
         let mut statement = c.prepare_cached(WORKS)?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let id: Arc<str> = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?.into();
+            let tags: String = row.get(6)?;
             let raw = Row {
+                named: if named.is_empty() {
+                    Vec::new()
+                } else {
+                    tags_in(&tags)
+                        .iter()
+                        .filter_map(|tag| named.get(&tag.to_lowercase()))
+                        .flatten()
+                        .cloned()
+                        .collect()
+                },
                 vndb: row.get(1)?,
                 title: row.get(2)?,
                 original: row.get(3)?,
                 studio: row.get(4)?,
                 aliases: row.get(5)?,
-                tags: row.get(6)?,
+                tags,
                 translation: row.get(7)?,
                 translations: row.get(8)?,
             };
@@ -319,6 +348,9 @@ pub(crate) fn warm(a: App) {
     });
 }
 
+fn tags_in(tags: &str) -> Vec<String> {
+    serde_json::from_str(tags).map(|v| crate::collection_query::tag_names(&v)).unwrap_or_default()
+}
 fn work(id: Arc<str>, raw: &Row, keys: &mut Keys) -> Work {
     let mut names = Vec::new();
     let mut seen = HashSet::new();
@@ -342,10 +374,14 @@ fn work(id: Arc<str>, raw: &Row, keys: &mut Keys) -> Work {
         add(Origin::Alias, &alias);
     }
     add(Origin::Studio, &raw.studio);
-    for tag in
-        serde_json::from_str(&raw.tags).map(|v| crate::collection_query::tag_names(&v)).unwrap_or_default()
-    {
+    for tag in tags_in(&raw.tags) {
         add(Origin::Tag, &tag);
+        for name in crate::translation::terms::spoken(&tag) {
+            add(Origin::Tag, name);
+        }
+    }
+    for name in &raw.named {
+        add(Origin::Tag, name);
     }
     Work { id, vndb: raw.vndb.as_deref().filter(|v| !v.is_empty()).map(Into::into), names }
 }

@@ -46,9 +46,12 @@ pub mod entity_overrides;
 pub mod entity_tags;
 pub mod exploration;
 pub mod file_audit;
+mod file_tree;
+pub mod filing;
 pub mod finder;
 pub mod grouping;
 pub mod hashing;
+pub mod info;
 pub mod issue_scan;
 pub mod issues;
 pub mod job_history;
@@ -68,6 +71,7 @@ pub mod matching;
 pub mod membership;
 pub mod metadata;
 pub mod metadata_defaults;
+mod moves;
 pub mod multipart;
 pub mod network;
 pub mod organize_batch;
@@ -149,6 +153,7 @@ pub struct App {
     pub vndb_sync_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub bangumi_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
     pub finder: std::sync::Arc<finder::Finder>,
+    pub library_info: std::sync::Arc<info::State>,
     pub updates: std::sync::Arc<updates::Updates>,
     pub backup_schedule: std::sync::Arc<backup_schedule::Schedule>,
     pub translation_batch: std::sync::Arc<translation::BatchRunner>,
@@ -306,6 +311,7 @@ pub fn initialize_with_device(
         vndb_sync_gate: Default::default(),
         bangumi_gate: Default::default(),
         finder: Default::default(),
+        library_info: Default::default(),
         updates: updates::Updates::load(device_dir),
         backup_schedule: backup_schedule::Schedule::load(device_dir),
         translation_batch: Default::default(),
@@ -403,6 +409,9 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/translation/test", post(translation::test_connection))
         .route("/api/translations/batch", get(translation::batch_status).post(translation::start_batch))
         .route("/api/translations/batch/cancel", post(translation::cancel_batch))
+        .route("/api/term-names", get(translation::terms::get).post(translation::terms::save))
+        .route("/api/term-names/list", get(translation::terms::list))
+        .route("/api/term-names/fill", post(translation::terms::fill))
         .route(
             "/api/translations/work/{id}",
             get(translation::get_work_translation)
@@ -580,10 +589,14 @@ pub fn router_for(app: App, transport: Transport) -> Router {
         .route("/api/setup/restore", post(setup_restore))
         .route("/api/plans", get(list_plans))
         .route("/api/plans/organize", post(organize_plan))
+        .route("/api/tree", get(file_tree::read))
+        .route("/api/tree/summary", get(file_tree::summary))
         .route("/api/plans/organize/batch", get(organize_batch::read))
+        .route("/api/filing", get(filing::read).post(filing::save))
         .route("/api/plans/{id}", get(get_plan))
         .route("/api/plans/{id}/undo", post(undo_plan))
         .route("/api/plans/{id}/approve", post(approve_plan))
+        .route("/api/plans/{id}/tidy", post(tidy_plan))
         .route("/api/plans/{id}/execute", post(execute_plan))
         .route("/api/duplicates", post(find_duplicates))
         .route("/api/duplicate-checks/{id}", get(duplicate_results))
@@ -1276,9 +1289,16 @@ async fn organize_plan(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>)
     auth(&a, &h)?;
     let rid = text(&v, "resource_id")?;
     let dest = text(&v, "destination")?;
+    let on = |key: &str| v[key].as_bool().unwrap_or(false);
+    let how = plans::How { read_all: on("read_all"), unmatched: on("unmatched") };
+    let language = v["language"].as_str().map(filing::Language::parse).transpose()?;
     let result = tokio::task::spawn_blocking(move || {
         let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
-        plans::organize(&a.db, &rid, &dest)
+        if let Some(language) = language {
+            let c = a.db.lock().map_err(|e| e.to_string())?;
+            filing::begin(&c, language)?;
+        }
+        plans::organize_checked(&a.db, &rid, &dest, how)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;
@@ -1309,6 +1329,16 @@ async fn execute_plan(State(a): State<App>, h: HeaderMap, Path(pid): Path<String
     let result = tokio::task::spawn_blocking(move || {
         let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
         plans::execute(&a.db, &pid)
+    })
+    .await
+    .map_err(|e| ApiError(e.to_string()))??;
+    Ok(Json(result))
+}
+async fn tidy_plan(State(a): State<App>, h: HeaderMap, Path(pid): Path<String>) -> Result<Value> {
+    auth(&a, &h)?;
+    let result = tokio::task::spawn_blocking(move || {
+        let _lock = a.mutation_lock.lock().map_err(|e| e.to_string())?;
+        plans::tidy(&a.db, &pid)
     })
     .await
     .map_err(|e| ApiError(e.to_string()))??;

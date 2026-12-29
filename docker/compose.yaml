@@ -25,8 +25,9 @@ services:
       - "${GALROON_DATA:-/volume1/docker/galroon/data}:/data"
       # Core scheduled/manual backup destination, separate from data and legacy script backups/.
       - "${GALROON_BACKUPS:-/volume1/docker/galroon/core-backups}:/backups"
-      # Identical NAS/container path; library remains read-only throughout N1.
-      - "${GALROON_LIBRARY:-/volume1/Backup/Galgame}:${GALROON_LIBRARY:-/volume1/Backup/Galgame}:ro"
+      # Identical NAS/container path. Read-only unless GALROON_LIBRARY_MODE=rw, which filing needs. Everything files
+      # move between has to be inside this one mount: Linux refuses to rename across mounts, even of one disk.
+      - "${GALROON_LIBRARY:-/volume1/Backup/Galgame}:${GALROON_LIBRARY:-/volume1/Backup/Galgame}:${GALROON_LIBRARY_MODE:-ro}"
     environment:
       # N1c testing switches; empty means ordinary watcher behavior.
       GALROON_WATCH_FORCE_POLLING: "${GALROON_WATCH_FORCE_POLLING:-}"

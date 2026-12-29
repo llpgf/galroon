@@ -34,7 +34,7 @@ Folders are scanned and matched to VNDB, with covers, descriptions, characters a
 
 ![Matching a folder, filing it, and undoing that](docs/images/en/organize.gif)
 
-Before anything is filed, each item shows where it will go. Contents are checked on the way, nothing is ever replaced, and a whole batch can go back where it was.
+Before anything is filed, each item shows where it will go. Every file is checked on the way, nothing is ever replaced, and a whole batch can go back where it was.
 
 ![To file: each title's files and where they go](docs/images/en/file.jpg)
 
