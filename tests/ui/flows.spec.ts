@@ -79,8 +79,8 @@ test('finds people, characters and studios by any name, and opens them over the 
   await go('#/library');
   await page.locator('.collection-search input').fill('佐藤诗乃');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.page-bar')).not.toContainText('39');
-  await expect(cards().first()).toBeVisible();
+  await expect(page.locator('.page-bar')).toContainText('1 of 39 works');
+  await expect(cards()).toHaveCount(1);
 });
 
 test('says that a search did not arrive instead of finding nothing', async () => {
