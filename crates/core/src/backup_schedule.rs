@@ -363,7 +363,13 @@ impl Schedule {
     }
     pub(crate) fn export(&self, a: &App, path: &Path, mode: Mode) -> R<PathBuf> {
         let _gate = self.gate.try_lock().map_err(|_| crate::say::BACKUP_RUNNING)?;
-        let _mutation = a.mutation_lock.try_lock().map_err(|_| crate::say::ANOTHER_CHANGE_RUNNING)?;
+        // Files that explain the library are written in short turns; those are waited for.
+        let _mutation = (0..10)
+            .find_map(|n| {
+                std::thread::sleep(std::time::Duration::from_millis(if n == 0 { 0 } else { 50 }));
+                a.mutation_lock.try_lock().ok()
+            })
+            .ok_or(crate::say::ANOTHER_CHANGE_RUNNING)?;
         preflight(a, path, &*self.space)?;
         backup::export_with(&a.db, path, Some(&a.device_dir), backup::Options { mode, ..Default::default() })
     }

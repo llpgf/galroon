@@ -408,6 +408,10 @@ impl Walk<'_> {
         };
         let name = filename.to_str().ok_or("Invalid UTF-8 file name")?;
         let relative = utf8_path(path.strip_prefix(&self.root).map_err(|e| e.to_string())?)?.to_string();
+        // What Galroon wrote about a work is not a part of it.
+        if self.studios.is_some() && crate::info::own_path(Path::new(&relative)) {
+            return Ok(true);
+        }
         let left_out = if crate::backup::protected_path(&path) {
             Some("backup")
         } else if system_entry(name) {

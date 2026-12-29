@@ -13,6 +13,7 @@ pub struct Services {
     smart: smart_updates::Worker,
     matching: automatch::Worker,
     auto_fill: crate::auto_fill::Worker,
+    info: crate::info::Worker,
     watching: watching::Service,
     translation_batch: std::sync::Arc<crate::translation::BatchRunner>,
 }
@@ -28,6 +29,7 @@ impl Services {
         let titles = crate::finder::start(app.clone());
         let scores = crate::vndb_scores::start(app.clone());
         let steam = crate::steam_links::start(app.clone());
+        let info = crate::info::start(app.clone());
         let updates = crate::updates::start(app.updates.clone());
         let backups = crate::backup_schedule::start(app.clone());
         let translation_batch = app.translation_batch.clone();
@@ -43,6 +45,7 @@ impl Services {
             watching,
             matching,
             auto_fill,
+            info,
             smart,
             updates,
             translation_batch,
@@ -61,6 +64,7 @@ impl Services {
         self.watching.request_stop();
         self.matching.request_stop();
         self.auto_fill.request_stop();
+        self.info.request_stop();
         self.smart.request_stop();
     }
     pub(crate) fn stop_smart_updates(&self) {

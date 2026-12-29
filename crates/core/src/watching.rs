@@ -34,6 +34,8 @@ struct Config {
     enabled: bool,
     exclude: Vec<String>,
     revision: i64,
+    /// Galroon files into it and writes files of its own there.
+    library: bool,
 }
 pub fn migrate(c: &Connection) -> R<()> {
     sql(c.execute_batch("CREATE TABLE IF NOT EXISTS source_watch(root_id TEXT PRIMARY KEY REFERENCES roots(id),path TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,exclude TEXT NOT NULL DEFAULT '[]',revision INTEGER NOT NULL DEFAULT 1,status TEXT NOT NULL DEFAULT 'starting',message TEXT NOT NULL DEFAULT '',needs_scan INTEGER NOT NULL DEFAULT 1,gap_after INTEGER NOT NULL DEFAULT 0,pending TEXT NOT NULL DEFAULT '[]',last_event INTEGER NOT NULL DEFAULT 0,job_id TEXT);"))
@@ -122,7 +124,7 @@ fn ignored(rel: &Path, exclude: &[String]) -> bool {
         || rel.components().any(|c| crate::scan::system_entry(&c.as_os_str().to_string_lossy()))
         || exclude.iter().any(|ex| inside(rel, Path::new(ex)))
 }
-fn hints(root: &Path, paths: &[PathBuf], exclude: &[String], state_dir: &Path) -> Vec<Change> {
+fn hints(root: &Path, paths: &[PathBuf], cfg: &Config, state_dir: &Path) -> Vec<Change> {
     let mut changes = Vec::new();
     for path in paths {
         if inside(path, state_dir) {
@@ -131,7 +133,10 @@ fn hints(root: &Path, paths: &[PathBuf], exclude: &[String], state_dir: &Path) -
         let Ok(rel) = path.strip_prefix(root) else {
             continue;
         };
-        if !valid_scope(&rel.to_string_lossy()) || ignored(rel, exclude) {
+        if !valid_scope(&rel.to_string_lossy()) || ignored(rel, &cfg.exclude) {
+            continue;
+        }
+        if cfg.library && crate::info::own_path(rel) {
             continue;
         }
         // Root events never recursively walk the entire source. A new/moved-in directory
@@ -375,7 +380,7 @@ fn drain_events<W: Watcher>(app: &App, cfg: &Config, a: &mut Attached<W>) -> R<(
                 if e.need_rescan() || e.paths.is_empty() {
                     missed = true;
                 }
-                for hint in hints(root, &e.paths, &cfg.exclude, &app.state_dir) {
+                for hint in hints(root, &e.paths, cfg, &app.state_dir) {
                     merge(&mut changed, hint);
                 }
             }
@@ -509,7 +514,7 @@ fn tick<W: Watcher>(
         ensure(&c)?;
         follow_moves(&c)?;
         let mut s = sql(c.prepare(
-            "SELECT root_id,path,enabled,exclude,revision FROM source_watch ORDER BY last_event,root_id",
+            "SELECT root_id,path,enabled,exclude,revision,EXISTS(SELECT 1 FROM roots WHERE id=root_id AND role='managed') AND EXISTS(SELECT 1 FROM settings WHERE key='organization.layout') FROM source_watch ORDER BY last_event,root_id",
         ))?;
         let rows = sql(sql(s.query_map([], |r| {
             Ok(Config {
@@ -518,6 +523,7 @@ fn tick<W: Watcher>(
                 enabled: r.get(2)?,
                 exclude: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
                 revision: r.get(4)?,
+                library: r.get(5)?,
             })
         }))?
         .collect::<rusqlite::Result<Vec<_>>>())?;
@@ -599,7 +605,7 @@ fn tick<W: Watcher>(
                 if let Some(current) = top_level_snapshot(root) {
                     let diff = top_level_diff(root, &a.top_snapshot, &current);
                     a.top_snapshot = current;
-                    for hint in hints(root, &diff, &cfg.exclude, &app.state_dir) {
+                    for hint in hints(root, &diff, &cfg, &app.state_dir) {
                         merge(&mut changed, hint);
                     }
                 }
@@ -900,6 +906,7 @@ mod tests {
             enabled: true,
             exclude: vec![],
             revision: 1,
+            library: false,
         };
         let j =
             scan::create(&app.db, scan::ScanSpec { root_id: "r".into(), scope: "".into(), exclude: vec![] })
@@ -923,10 +930,15 @@ mod tests {
             root.join("B/outside.bin"),
             root.join(".galroon-copy/files/a.bin"),
         ];
-        let changes = hints(root, &paths, &cfg.exclude, &app.state_dir);
+        let changes = hints(root, &paths, &cfg, &app.state_dir);
         assert!(changes.contains(&Change { scope: "A".into(), recursive: false }));
         assert!(changes.iter().any(|c| Path::new(&c.scope) == Path::new("A/nested") && c.recursive));
         assert_eq!(changes.len(), 2);
+        // What Galroon writes about a work in the library is no news; anywhere else such a name is a file like others.
+        let own = vec![root.join("index.html"), root.join("Studio/[2020-01-01] W/galroon.json")];
+        assert_eq!(hints(root, &own, &cfg, &app.state_dir).len(), 1);
+        cfg.library = true;
+        assert!(hints(root, &own, &cfg, &app.state_dir).is_empty());
         let mut combined = changes;
         merge(&mut combined, Change { scope: "A".into(), recursive: true });
         assert_eq!(combined, vec![Change { scope: "A".into(), recursive: true }]);

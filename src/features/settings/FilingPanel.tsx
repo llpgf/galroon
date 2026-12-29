@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCatalog } from '../../app/catalog';
 import { api } from '../../core/api';
+import { coreText } from '../../core/coreText';
 import { LANGUAGES, type Language } from '../../i18n/languages';
 import { Button } from '../../ui/Button';
 import { Notice } from '../../ui/Feedback';
 import { plainPath } from '../../ui/PathText';
-import { SettingsGroup, SettingsRow, messageOf } from './parts';
+import { SettingsGroup, SettingsRow, Switch, messageOf } from './parts';
 
 type Studio = { key: string; name: string; folder: string; custom: boolean; works: number };
 type Filing = {
@@ -14,6 +15,11 @@ type Filing = {
   /** Filed under the names of older versions, which it keeps until a language is chosen. */
   legacy: boolean;
   language: Language | null;
+  /** What the files that explain each work say about the person. */
+  personal: boolean;
+  notes: boolean;
+  /** Why those files could not be written the last time. */
+  info_error: string | null;
   studios: Studio[];
 };
 const SHOWN = 100;
@@ -87,6 +93,30 @@ export function FilingPanel() {
               ))}
             </select>
           </SettingsRow>
+          {!found.legacy && (
+            <>
+              {(['personal', 'notes'] as const).map(key => (
+                <SettingsRow
+                  key={key}
+                  id={`filing-${key}`}
+                  title={t(key === 'personal' ? 'filingPersonal' : 'filingNotes')}
+                  hint={t(key === 'personal' ? 'filingPersonalHint' : 'filingNotesHint')}
+                >
+                  <Switch
+                    checked={found[key]}
+                    disabled={busy}
+                    aria-label={t(key === 'personal' ? 'filingPersonal' : 'filingNotes')}
+                    onChange={on =>
+                      void save({ ...(!found.language && { language: i18n.language }), [key]: on })
+                    }
+                  />
+                </SettingsRow>
+              ))}
+              {found.info_error && (
+                <Notice tone="warn">{t('filingInfoError', { reason: coreText(t, found.info_error) })}</Notice>
+              )}
+            </>
+          )}
           {!found.legacy && found.studios.length > 0 && (
             <SettingsRow
               id="filing-studios"
