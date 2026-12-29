@@ -898,6 +898,8 @@ export type CollectionContext = {
     search_files?: boolean;
     /** The collection knows the kinds of files a work has and the month it was added. */
     browse_by_files?: boolean;
+    /** Play status and favourite of several works in one step, with one undo. */
+    progress_batches?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;

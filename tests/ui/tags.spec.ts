@@ -47,6 +47,37 @@ const tagged = async () =>
 const make = (name: string, work_ids: string[] = []) => stage.core.api('/custom-tags', { name, work_ids });
 const chosen = () => page.locator('.work-card[data-selected]');
 
+test('gives several works a status and a heart at once, and takes both back', async () => {
+  await go('#/library');
+  const ids = [await idOf(0), await idOf(1), await idOf(2)];
+  const now = async () => {
+    const works = await stage.core.api<{ id: string; status: string; favorite: boolean }[]>('/works');
+    return ids
+      .map(id => works.find(work => work.id === id)!)
+      .map(({ status, favorite }) => [status, favorite]);
+  };
+  const before = await now();
+  await cover(0).click({ button: 'right' });
+  await cover(1).click();
+  await cover(2).click();
+  await page.keyboard.press('s');
+  await expect(bar().getByRole('button', { name: 'On hold' })).toBeVisible();
+  await bar().getByRole('button', { name: 'On hold' }).click();
+  await expect(page.locator('.toast').last()).toContainText('now On hold');
+  expect((await now()).map(([status]) => status)).toEqual(['on_hold', 'on_hold', 'on_hold']);
+  await expect(chosen()).toHaveCount(3);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.toast').last()).toContainText('Back to how they were');
+  expect(await now()).toEqual(before);
+
+  await bar().getByRole('button', { name: 'Status', exact: true }).click();
+  await bar().getByRole('button', { name: 'Add to favourites' }).click();
+  await expect(page.locator('.toast').last()).toContainText('added to favourites');
+  expect((await now()).map(([, favorite]) => favorite)).toEqual([true, true, true]);
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(now).toEqual(before);
+});
+
 test('tags three works with two tags in eight clicks, leaves a mixed tag alone, and takes it all back', async () => {
   await go('#/library');
   const ids = [await idOf(0), await idOf(1), await idOf(2)];

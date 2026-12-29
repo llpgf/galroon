@@ -302,6 +302,8 @@ const CHANGES: &[&str] = &[
     "/api/vns/{id}/relationship-corrections/preview",
     "/api/vns/{id}/relationship-decisions",
     "/api/works",
+    "/api/works/progress",
+    "/api/works/progress/undo",
     "/api/works/{id}",
     "/api/works/{id}/cover",
     "/api/works/{id}/merge",
