@@ -68,7 +68,8 @@ export const newDefinition = (): Definition => ({
   rule: { kind: 'group', join: 'all', children: [newCondition()] },
 });
 
-export type Options = Record<string, { id: string; name: string }[]>;
+/** `original` is VNDB's own name for a translated tag. */
+export type Options = Record<string, { id: string; name: string; original?: string }[]>;
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
 /** Fields a work has exactly one value of read as "is"; the others hold several and read as "has". */

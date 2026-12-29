@@ -27,6 +27,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod terms;
+
 type R<T> = Result<T, String>;
 const DEFAULT_LANG: &str = "zh-TW";
 const MAX_SOURCE_CHARS: usize = 24_000;
@@ -350,14 +352,17 @@ fn is_loopback_url(url: &str) -> bool {
 pub fn source_hash(text: &str) -> String {
     hex::encode(Sha256::digest(text.trim().as_bytes()))
 }
-fn default_system_prompt(target_lang: &str) -> String {
-    let lang_name = match target_lang {
-        "zh-TW" => "Traditional Chinese (繁體中文)",
+fn language_name(code: &str) -> &str {
+    match code {
+        "zh-TW" => "Traditional Chinese as used in Taiwan (繁體中文)",
         "zh-CN" => "Simplified Chinese (简体中文)",
         "ja" => "Japanese (日本語)",
         "en" => "English",
         other => other,
-    };
+    }
+}
+fn default_system_prompt(target_lang: &str) -> String {
+    let lang_name = language_name(target_lang);
     format!(
   "You are a professional visual novel and galgame translator. Translate the user's description into natural, fluent {lang_name}.\n\
    Rules:\n\
@@ -480,42 +485,66 @@ struct CachedCharacter {
     glossary: Vec<(String, String)>,
 }
 
-fn collect_cached_characters(c: &Connection) -> Vec<CachedCharacter> {
+fn collect_cached_characters(c: &Connection, base: &Path) -> Result<Vec<CachedCharacter>, crate::ApiError> {
     let mut work_glossaries: HashMap<String, Vec<(String, String)>> = HashMap::new();
     let mut work_chars: Vec<(String, String, String, String, String)> = Vec::new(); // (cid, name, orig, desc, vid)
     let mut profile_chars: HashMap<String, (String, String, String, Vec<String>)> = HashMap::new();
-    if let Ok(mut stmt)=c.prepare("SELECT key,value FROM settings WHERE key LIKE 'exploration.v4.work.%' OR key LIKE 'exploration.v3.profile.character.%'"){
-  if let Ok(rows)=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))){
-   for row in rows.flatten(){
-    let (key,raw)=row;
-    let Ok(val)=serde_json::from_str::<Value>(&raw) else{continue;};
-    if let Some(rest)=key.strip_prefix("exploration.v4.work."){
-     let vid=rest.split('.').next().unwrap_or("").to_owned();
-     let gloss=extract_work_glossary(&val);
-     if !vid.is_empty(){work_glossaries.insert(vid.clone(),gloss);}
-     if let Some(chars)=val.get("characters").and_then(Value::as_array){
-      for ch in chars{
-       let cid=ch.get("id").and_then(Value::as_str).unwrap_or("").trim();
-       let desc=ch.get("description").and_then(Value::as_str).unwrap_or("").trim();
-       if cid.is_empty()||desc.is_empty(){continue;}
-       let name=ch.get("name").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-       let orig=ch.get("original").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-       work_chars.push((cid.to_owned(),name,orig,desc.to_owned(),vid.clone()));
-      }
-     }
-    }else if key.starts_with("exploration.v3.profile.character."){
-     let profile=val.get("profile").unwrap_or(&val);
-     let cid=profile.get("id").and_then(Value::as_str).unwrap_or("").trim();
-     let desc=profile.get("description").and_then(Value::as_str).unwrap_or("").trim();
-     if cid.is_empty()||desc.is_empty(){continue;}
-     let name=profile.get("name").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-     let orig=profile.get("original").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-     let vids:Vec<String>=profile.get("vns").and_then(Value::as_array).map(|arr|arr.iter().filter_map(|v|v.get("id").and_then(Value::as_str).map(str::to_owned)).take(2).collect()).unwrap_or_default();
-     profile_chars.insert(cid.to_owned(),(name,orig,desc.to_owned(),vids));
+    let mut read = |db: &Connection, sql: &str| -> rusqlite::Result<()> {
+        let mut stmt = db.prepare(sql)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let key = row.get_ref(0)?.as_str()?;
+            let raw = row.get_ref(1)?.as_str()?;
+            let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            if let Some(rest) = key.strip_prefix("exploration.v4.work.") {
+                let vid = rest.split('.').next().unwrap_or("").to_owned();
+                let gloss = extract_work_glossary(&val);
+                if !vid.is_empty() {
+                    work_glossaries.insert(vid.clone(), gloss);
+                }
+                if let Some(chars) = val.get("characters").and_then(Value::as_array) {
+                    for ch in chars {
+                        let cid = ch.get("id").and_then(Value::as_str).unwrap_or("").trim();
+                        let desc = ch.get("description").and_then(Value::as_str).unwrap_or("").trim();
+                        if cid.is_empty() || desc.is_empty() {
+                            continue;
+                        }
+                        let name = ch.get("name").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                        let orig = ch.get("original").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                        work_chars.push((cid.to_owned(), name, orig, desc.to_owned(), vid.clone()));
+                    }
+                }
+            } else {
+                let profile = val.get("character").or_else(|| val.get("profile")).unwrap_or(&val);
+                let cid = profile.get("id").and_then(Value::as_str).unwrap_or("").trim();
+                let desc = profile.get("description").and_then(Value::as_str).unwrap_or("").trim();
+                if cid.is_empty() || desc.is_empty() {
+                    continue;
+                }
+                let name = profile.get("name").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                let orig = profile.get("original").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                let vids: Vec<String> = profile
+                    .get("vns")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.get("id").and_then(Value::as_str).map(str::to_owned))
+                            .take(2)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                profile_chars.insert(cid.to_owned(), (name, orig, desc.to_owned(), vids));
+            }
+        }
+        Ok(())
+    };
+    read(c,"SELECT key,value FROM settings WHERE key GLOB 'exploration.v4.work.*' OR key GLOB 'exploration.v3.profile.character.*' OR key GLOB 'exploration.v3.character.*.1' ORDER BY key DESC")?;
+    if base.join(crate::artwork_library::FILE).exists() {
+        let library = crate::artwork_library::Library::open(base)?;
+        read(&library.connection,"SELECT key,value FROM profiles WHERE key GLOB 'collection.v1.character.*' OR key GLOB 'exploration.v4.work.*.1'")?;
     }
-   }
-  }
- }
     let mut by_id: HashMap<String, CachedCharacter> = HashMap::new();
     for (cid, (name, orig, desc, vids)) in profile_chars {
         let mut gloss = Vec::new();
@@ -560,7 +589,7 @@ fn collect_cached_characters(c: &Connection) -> Vec<CachedCharacter> {
     }
     let mut out: Vec<CachedCharacter> = by_id.into_values().collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
-    out
+    Ok(out)
 }
 
 fn has_api_key(device_dir: &Path, settings: &StoredSettings) -> bool {
@@ -574,36 +603,45 @@ fn is_configured(device_dir: &Path, settings: &StoredSettings) -> bool {
         if settings.base_url.is_empty() { settings.provider.default_endpoint() } else { &settings.base_url };
     !settings.model.trim().is_empty() && (has_api_key(device_dir, settings) || is_loopback_url(effective_url))
 }
+#[derive(Default)]
 struct TranslationCounts {
-    untranslated_works: i64,
-    total_works: i64,
-    untranslated_characters: i64,
-    total_characters: i64,
+    untranslated_works: usize,
+    stale_works: usize,
+    total_works: usize,
+    untranslated_characters: usize,
+    stale_characters: usize,
+    total_characters: usize,
 }
-fn count_translation_targets(c: &Connection, lang: &str) -> TranslationCounts {
-    let total_works: i64 = c
-        .query_row(
-            "SELECT count(*) FROM works WHERE merged_into IS NULL AND trim(description)!=''",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    let untranslated_works:i64=c.query_row("SELECT count(*) FROM works w WHERE w.merged_into IS NULL AND trim(w.description)!='' AND NOT EXISTS(SELECT 1 FROM translations t WHERE t.target_kind='work' AND t.target_id=w.id AND t.target_lang=?1)",[lang],|r|r.get(0)).unwrap_or(0);
-    let cached_chars = collect_cached_characters(c);
-    let total_characters = cached_chars.len() as i64;
-    let mut translated_chars: HashSet<String> = HashSet::new();
-    if let Ok(mut stmt) =
-        c.prepare("SELECT target_id FROM translations WHERE target_kind='character' AND target_lang=?1")
-    {
-        if let Ok(rows) = stmt.query_map([lang], |r| r.get::<_, String>(0)) {
-            for id in rows.flatten() {
-                translated_chars.insert(id);
-            }
+fn count_translation_targets(a: &App, lang: &str) -> Result<TranslationCounts, crate::ApiError> {
+    let c = a.db.read();
+    let mut counts = TranslationCounts::default();
+    let mut works=c.prepare_cached("SELECT w.description,t.source_hash FROM works w LEFT JOIN translations t ON t.target_kind='work' AND t.target_id=w.id AND t.target_lang=?1 WHERE w.merged_into IS NULL AND trim(w.description)!=''")?;
+    let mut rows = works.query([lang])?;
+    while let Some(row) = rows.next()? {
+        counts.total_works += 1;
+        match row.get::<_, Option<String>>(1)? {
+            None => counts.untranslated_works += 1,
+            Some(hash) if hash != source_hash(&row.get::<_, String>(0)?) => counts.stale_works += 1,
+            _ => {}
         }
     }
-    let untranslated_characters =
-        cached_chars.iter().filter(|ch| !translated_chars.contains(&ch.id)).count() as i64;
-    TranslationCounts { untranslated_works, total_works, untranslated_characters, total_characters }
+    let translated = character_hashes(&c, lang)?;
+    for ch in collect_cached_characters(&c, &a.state_dir)? {
+        counts.total_characters += 1;
+        match translated.get(&ch.id) {
+            None => counts.untranslated_characters += 1,
+            Some(hash) if *hash != source_hash(&ch.description) => counts.stale_characters += 1,
+            _ => {}
+        }
+    }
+    Ok(counts)
+}
+fn character_hashes(c: &Connection, lang: &str) -> rusqlite::Result<HashMap<String, String>> {
+    c.prepare_cached(
+        "SELECT target_id,source_hash FROM translations WHERE target_kind='character' AND target_lang=?1",
+    )?
+    .query_map([lang], |r| Ok((r.get(0)?, r.get(1)?)))?
+    .collect()
 }
 fn settings_json(device_dir: &Path, settings: &StoredSettings, counts: &TranslationCounts) -> Value {
     let has_key = has_api_key(device_dir, settings);
@@ -621,6 +659,8 @@ fn settings_json(device_dir: &Path, settings: &StoredSettings, counts: &Translat
      "has_api_key":has_key,
      "configured":is_configured(device_dir,settings),
      "untranslated_works":counts.untranslated_works,
+     "stale_works":counts.stale_works,
+     "stale_characters":counts.stale_characters,
      "total_works":counts.total_works,
      "untranslated_characters":counts.untranslated_characters,
      "total_characters":counts.total_characters,
@@ -684,11 +724,19 @@ async fn execute_llm_translation(
     if trimmed.chars().count() > MAX_SOURCE_CHARS {
         return Err(crate::say::TRANSLATION_SOURCE_TOO_LONG.with(&[("limit", &MAX_SOURCE_CHARS)]));
     }
+    ask(device_dir, settings, effective_system_prompt(settings, glossary), trimmed).await
+}
+/// One question to the translation service: its answer, and the model that gave it.
+async fn ask(
+    device_dir: &Path,
+    settings: &StoredSettings,
+    prompt: String,
+    text: &str,
+) -> R<(String, String)> {
     let api_key =
         settings.credential_id.as_deref().and_then(|id| cred_read(device_dir, id).ok()).unwrap_or_default();
     let (client, model_name) = build_genai_client(settings, api_key)?;
-    let prompt = effective_system_prompt(settings, glossary);
-    let req = ChatRequest::from_system(prompt).append_message(ChatMessage::user(trimmed));
+    let req = ChatRequest::from_system(prompt).append_message(ChatMessage::user(text));
     let res = client
         .exec_chat(&model_name, req, None)
         .await
@@ -725,7 +773,7 @@ fn validate_id(id: &str) -> R<&str> {
 pub async fn get_settings(State(a): State<App>, h: HeaderMap) -> crate::Result<Value> {
     require_writable(&a, &h)?;
     let settings = load_settings(&a.device_dir);
-    let counts = count_translation_targets(&a.db.read(), &settings.target_language);
+    let counts = count_translation_targets(&a, &settings.target_language)?;
     Ok(Json(settings_json(&a.device_dir, &settings, &counts)))
 }
 
@@ -806,7 +854,7 @@ pub async fn save_settings_route(
         }
     }
     save_settings(&a.device_dir, &settings)?;
-    let counts = count_translation_targets(&a.db.lock_or_recover(), &settings.target_language);
+    let counts = count_translation_targets(&a, &settings.target_language)?;
     Ok(Json(settings_json(&a.device_dir, &settings, &counts)))
 }
 
@@ -1168,13 +1216,8 @@ pub async fn start_batch(
             }
         }
         if matches!(scope, "characters" | "all") {
-            let mut existing_hashes: HashMap<String, String> = HashMap::new();
-            if let Ok(mut stmt)=c.prepare("SELECT target_id,source_hash FROM translations WHERE target_kind='character' AND target_lang=?1"){
-    if let Ok(rows)=stmt.query_map([&settings.target_language],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))){
-     for (cid,sh) in rows.flatten(){existing_hashes.insert(cid,sh);}
-    }
-   }
-            for ch in collect_cached_characters(&c) {
+            let existing_hashes = character_hashes(&c, &settings.target_language)?;
+            for ch in collect_cached_characters(&c, &a.state_dir)? {
                 if req.force
                     || existing_hashes.get(&ch.id).map(String::as_str)
                         != Some(source_hash(&ch.description).as_str())

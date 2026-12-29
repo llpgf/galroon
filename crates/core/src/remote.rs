@@ -288,6 +288,8 @@ const CHANGES: &[&str] = &[
     "/api/suggestions/batch-confirm",
     "/api/suggestions/{id}/confirm",
     "/api/suggestions/{id}/dismiss",
+    "/api/term-names",
+    "/api/term-names/fill",
     "/api/translations/batch",
     "/api/translations/batch/cancel",
     "/api/translations/character/{id}",

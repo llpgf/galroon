@@ -402,7 +402,8 @@ mod tests {
                 _=>json!([]),
             })}))
             .route("/home/api/=/product.json",get(||async{Json(json!([]))}))
-            .route("/api/products/maniax/fetchSuggest",get(|Query(q):Query<HashMap<String,String>>|async move{Json(match q.get("term").map(String::as_str){
+            .route("/api/products/home/fetchSuggest",get(||async{Json(json!({"work":[]}))}))
+.route("/api/products/maniax/fetchSuggest",get(|Query(q):Query<HashMap<String,String>>|async move{Json(match q.get("term").map(String::as_str){
                 Some("同名作品")=>json!({"work":[{"workno":"RJ01000001","work_name":"同名作品","maker_name":"Circle A"},{"workno":"RJ01000002","work_name":"同名作品","maker_name":"Circle B"}]}),
                 Some("Grand Order 麻雀 Annex")=>json!({"work":[{"workno":"RJ01088503","work_name":"Grand Order 麻雀 Annex","maker_name":"SPLUSH WAVE"}]}),
                 _=>json!({"work":[]}),

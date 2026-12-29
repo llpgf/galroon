@@ -33,6 +33,7 @@ export type OnlineEntity = Elsewhere &
     alttitle: string | null;
   };
 export type OnlineAnswer = {
+  next?: number;
   source: Site;
   groups: (
     | { kind: 'work'; more: boolean; items: OnlineWork[] }
@@ -97,7 +98,7 @@ export function onlineCounts(sites: readonly Site[], answers: OnlineAnswer[]) {
     const count = found.filter(item => item.pages[site]).length;
     // Nothing from a site that failed is not the same as nothing there.
     if (!answer || (answer.failed && !count)) return [];
-    return { site, count, more: answer.groups.some(group => group.more) };
+    return { site, count, more: !!answer.next || answer.groups.some(group => group.more) };
   });
 }
 
@@ -117,7 +118,16 @@ export function useOnlineSearch(words: string, sites: readonly Site[]) {
   /** Everyone at first, and later whoever has not answered in full. */
   const ask = () => {
     if (!words || current?.asking.length) return;
-    const done = current?.answers.filter(answer => !answer.failed).map(answer => answer.source) || [];
+    const retry = current?.errors.length || current?.answers.some(a => a.failed);
+    const done =
+      current?.answers
+        .filter(
+          answer =>
+            !answer.failed &&
+            !current.errors.some(e => e.source === answer.source) &&
+            (retry || !answer.next),
+        )
+        .map(answer => answer.source) || [];
     const asking = sites.filter(site => !done.includes(site));
     if (!asking.length) return;
     const controller = new AbortController();
@@ -130,16 +140,30 @@ export function useOnlineSearch(words: string, sites: readonly Site[]) {
           now => now && { ...now, asking: now.asking.filter(site => site !== source), ...change(now) },
         );
       };
+      const previous = current?.answers.find(a => a.source === source);
+      const page = previous?.next;
       readApi<OnlineAnswer>(
-        '/search/online?' + new URLSearchParams({ q: words, source }),
+        '/search/online?' +
+          new URLSearchParams({ q: words, source, ...(page ? { page: String(page) } : {}) }),
         controller.signal,
       ).then(
-        answer =>
+        response => {
+          const answer =
+            page && previous
+              ? {
+                  ...response,
+                  next: response.failed ? page : response.next,
+                  groups: [...previous.groups.map(g => ({ ...g, more: false })), ...response.groups],
+                }
+              : response.failed
+                ? { ...response, next: undefined }
+                : response;
           settle(({ answers }) => ({
             answers: answers.some(old => old.source === source)
               ? answers.map(old => (old.source === source ? answer : old))
               : [...answers, answer],
-          })),
+          }));
+        },
         error => settle(({ errors }) => ({ errors: [...errors, { source, error }] })),
       );
     }

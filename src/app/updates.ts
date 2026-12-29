@@ -19,6 +19,8 @@ export type UpdateState = {
   install_kind: 'docker' | 'desktop' | 'standalone';
   can_self_update?: boolean;
   enabled: boolean;
+  /** Days between automatic checks. Missing from Cores that only check daily, which refuse to be told. */
+  interval_days?: number;
   checking: boolean;
   last_checked: number | null;
   last_error: string | null;
@@ -28,7 +30,12 @@ export type UpdateState = {
 };
 export const readUpdates = () => api<UpdateState>('/updates');
 export const checkUpdates = () => api<UpdateState>('/updates/check', {});
-export const setUpdateSettings = (enabled: boolean) => api<UpdateState>('/updates/settings', { enabled });
+export const UPDATE_INTERVALS = ['1', '7', '30'] as const;
+export const setUpdateSettings = (enabled: boolean, intervalDays?: number) =>
+  api<UpdateState>(
+    '/updates/settings',
+    intervalDays === undefined ? { enabled } : { enabled, interval_days: intervalDays },
+  );
 export const applyCoreUpdate = (force = false) =>
   api<UpdateState>('/updates/apply', force ? { force: true } : {});
 const SKIPPED = 'galroon.updates.skipped';

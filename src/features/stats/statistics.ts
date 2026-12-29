@@ -51,14 +51,20 @@ export type ScoreSite = 'vndb' | 'bangumi';
 /** How many of the favourites have something, and how many of all. */
 export type Share = { liked: number; all: number };
 export type Compared = Share & { label: string };
+type Theme = Compared & {
+  matches?: { id: string; title: string; original: string }[];
+  id: string;
+  value?: string | null;
+};
 export type Taste = {
   /** Works and characters that Core still has to ask VNDB about. */
   pending: number;
   kinks: {
     works: Share;
     /** `value` is the filter of the collection, where it has the tag too. */
-    tags: (Compared & { id: string; value?: string | null })[];
-    /** Only characters that VNDB says are of age are counted. */
+    tags: Theme[];
+    other_tags?: Theme[];
+    /** Distinct characters with traits in the selected works. */
     characters: number;
     groups: { group: string; rows: { id: string; label: string; all: number }[] }[];
   };
@@ -68,7 +74,8 @@ export type Taste = {
     studios: (Compared & { value: string })[];
     people: Partial<Record<Craft, (Compared & { id: string; original: string | null })[]>>;
     characters: { characters: Share; marked: number; traits: (Compared & { id: string; group: string })[] };
-    voices: (Person & { characters: number; traits: string[] })[];
+    /** An older Core sends the names of the traits only. */
+    voices: (Person & { characters: number; traits: string[]; trait_ids?: string[] })[];
   };
 };
 export type Statistics = {

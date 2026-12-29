@@ -20,8 +20,8 @@ const FILE: &str = "release-calendar.sqlite";
 const TTL_SECONDS: i64 = 7 * 24 * 3600;
 pub const WINDOW: i64 = 6;
 const PAGE_SIZE: usize = 100;
-const MAX_PAGES: usize = 3;
-const FIELDS:&str="id,title,alttitle,released,producers.name,producers.developer,vns.id,vns.rtype,vns.title,vns.alttitle,vns.image.url";
+
+const FIELDS:&str="id,title,alttitle,released,producers.name,producers.developer,vns.id,vns.rtype,vns.title,vns.alttitle,vns.image.url,vns.image.sexual,vns.image.violence";
 static FETCH: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 /// Months are counted as `year * 12 + month - 1` so the window is plain integer arithmetic.
@@ -104,34 +104,31 @@ pub fn references(dir: &Path, url: &str) -> Result<bool, String> {
 fn condense(results: &[Value]) -> Value {
     let mut by_vn: BTreeMap<String, Value> = BTreeMap::new();
     for release in results {
-        let Some(vn) =
-            release["vns"].as_array().and_then(|vns| vns.iter().find(|vn| vn["rtype"] == "complete"))
-        else {
-            continue;
-        };
-        let Some(id) = vn["id"].as_str() else { continue };
-        let released = release["released"].as_str().unwrap_or_default();
-        if by_vn.get(id).is_some_and(|row| row["released"].as_str().unwrap_or_default() <= released) {
-            continue;
-        }
-        let producers = release["producers"]
-            .as_array()
-            .map(|all| {
-                let developers: Vec<&Value> = all.iter().filter(|p| p["developer"] == true).collect();
-                (if developers.is_empty() { all.iter().collect() } else { developers })
-                    .into_iter()
-                    .filter_map(|p| p["name"].as_str())
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        by_vn.insert(id.to_owned(),json!({
+        for vn in release["vns"].as_array().into_iter().flatten().filter(|vn| vn["rtype"] == "complete") {
+            let Some(id) = vn["id"].as_str() else { continue };
+            let released = release["released"].as_str().unwrap_or_default();
+            if by_vn.get(id).is_some_and(|row| row["released"].as_str().unwrap_or_default() <= released) {
+                continue;
+            }
+            let producers = release["producers"]
+                .as_array()
+                .map(|all| {
+                    let developers: Vec<&Value> = all.iter().filter(|p| p["developer"] == true).collect();
+                    (if developers.is_empty() { all.iter().collect() } else { developers })
+                        .into_iter()
+                        .filter_map(|p| p["name"].as_str())
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            by_vn.insert(id.to_owned(),json!({
    "release_id":release["id"],"vn_id":id,"released":released,
    "title":vn["title"].as_str().or(release["title"].as_str()).unwrap_or_default(),
    "original_title":vn["alttitle"].as_str().or(release["alttitle"].as_str()).unwrap_or_default(),
    "producers":producers,
-   "image":vn["image"]["url"].as_str().filter(|url|crate::artwork::allowed(url)).map(|url|json!({"url":url})).unwrap_or(Value::Null)
+   "image":vn["image"]["url"].as_str().filter(|url|crate::artwork::allowed(url)).map(|url|json!({"url":url,"sexual":vn["image"]["sexual"],"violence":vn["image"]["violence"]})).unwrap_or(Value::Null)
   }));
+        }
     }
     let mut rows: Vec<Value> = by_vn.into_values().collect();
     // Month-only dates ("2026-10") have no day yet; list them after the dated releases.
@@ -156,7 +153,7 @@ async fn fetch(api: &str, month: i64) -> Result<Value, String> {
         ["lang", "=", "ja"],
         ["platform", "=", "win"]
     ]);
-    for page in 1..=MAX_PAGES {
+    for page in 1u32.. {
         crate::vndb_rate::wait(Duration::from_millis(1600)).await;
         let body =
             json!({"filters":filters,"fields":FIELDS,"sort":"released","results":PAGE_SIZE,"page":page});
@@ -272,6 +269,13 @@ mod tests {
         assert_eq!(label(at(1_709_208_000)), "2024-02");
         assert_eq!(label(at(1_709_251_199)), "2024-02");
         assert_eq!(label(at(1_709_251_200)), "2024-03");
+    }
+    #[test]
+    fn every_complete_work_in_a_bundle_is_visible() {
+        let results = condense(&[
+            json!({"id":"r1","vns":[{"id":"v1","rtype":"complete"},{"id":"v2","rtype":"complete"}]}),
+        ]);
+        assert_eq!(results.as_array().unwrap().len(), 2);
     }
     #[test]
     fn condense_keeps_the_earliest_complete_release_per_work() {

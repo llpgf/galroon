@@ -255,6 +255,7 @@ export const core: Record<CoreCode, string> = {
   translation_running: '批次翻譯已在進行中。',
   translation_source_empty: '這個項目沒有簡介可以翻譯。',
   translation_test_failed: '連線測試失敗：{{reason}}',
+  term_name_invalid: '名稱要有 1 到 {{limit}} 個字元。',
   translation_text_too_long: '內容太長，最多 {{limit}} 個字元。',
   translation_url_invalid: 'API 網址必須是有效的 http:// 或 https:// 網址。',
   undo_exists: '這次搬移已經有復原計畫，請開啟那份計畫。',

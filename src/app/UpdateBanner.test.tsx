@@ -46,6 +46,7 @@ const makeUpdates = (
   needsForceConfirm: false,
   check: vi.fn(),
   setEnabled: vi.fn(),
+  setIntervalDays: vi.fn(),
   apply: vi.fn(),
   ...overrides,
 });

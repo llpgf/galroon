@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { Work } from '../../core/api';
 import { Button, IconButton } from '../../ui/Button';
 import { Ambient } from '../../ui/Cover';
-import { useNames } from '../../ui/display';
+import { useNames, useVisibility } from '../../ui/display';
 import { Notice } from '../../ui/Feedback';
 import { useGlide } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
@@ -12,7 +12,7 @@ import { tagNames, titleFor } from '../library/library';
 import { CharactersSection } from './CharactersSection';
 import { Detail } from './Detail';
 import type { DiscoveryQuery } from './discovery';
-import { visibleWorkTags } from './exploration';
+import { visibleWorkTags, imageAllowed } from './exploration';
 import { RelatedSection } from './RelatedSection';
 import { RelatedTags } from './RelatedTags';
 import { useRelationshipRevision } from './relationshipChanges';
@@ -93,6 +93,9 @@ export function WorkExperience({
       block: 'start',
     });
   // Works without a VNDB link have no credits to explore, so one notice replaces three empty sections.
+  const { hideRated } = useVisibility();
+  const art = data?.vn?.image;
+  const coverHidden = safe || !!(art?.url && art.url === work.cover && !imageAllowed(art, false, hideRated));
   const local = !work.vndb_id;
   const anchors = [
     ...(!local
@@ -135,7 +138,7 @@ export function WorkExperience({
   return (
     <div className="work-experience" ref={container}>
       <div className="exploration-frame" hidden={frames.length > 0}>
-        <Ambient source={work.cover} hidden={safe} className="work-ambient" />
+        <Ambient source={work.cover} hidden={coverHidden} className="work-ambient" />
         <PageBar overlay crumb title={crumb || t('works')} onBack={onBack} />
         <div className="page">
           <Detail
@@ -147,6 +150,7 @@ export function WorkExperience({
                 other={other}
                 coverTitle={work.original_title || work.title}
                 cover={work.cover}
+                artwork={art}
                 hidden={safe}
                 developers={data?.vn?.developers}
                 studio={work.developer}

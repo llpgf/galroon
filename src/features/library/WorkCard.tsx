@@ -5,6 +5,7 @@ import { IconButton } from '../../ui/Button';
 import { Cover, titleLang } from '../../ui/Cover';
 import { Popover, MenuItem } from '../../ui/Menu';
 import { ALL_STATUSES, StatusLabel } from '../../ui/Status';
+import { useTerms } from '../../ui/terms';
 import { tagNames, titleFor } from './library';
 import { useChoosing } from './useSelection';
 import { plainDescription } from '../work/exploration';
@@ -52,6 +53,7 @@ export function WorkCard({
   onSelect?: (range: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const terms = useTerms();
   const title = titleFor(work, titleMode);
   const choosing = selected !== undefined;
   const choose = useChoosing(onSelect);
@@ -167,7 +169,7 @@ export function WorkCard({
         {detailed && (
           <>
             <p className="work-card-description">{plainDescription(work.description || '')}</p>
-            <p className="work-card-tags">{tagNames(work.tags).slice(0, 5).join(' · ')}</p>
+            <p className="work-card-tags">{tagNames(work.tags).slice(0, 5).map(terms.tag).join(' · ')}</p>
           </>
         )}
       </div>

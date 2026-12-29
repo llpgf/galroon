@@ -885,6 +885,8 @@ export type CollectionContext = {
     version: string;
     location: string;
     transport: string;
+    /** Only told to the app that runs this Core on its own computer. */
+    data_folder?: string;
   };
   api: { min: number; max: number };
   capabilities: {
@@ -910,6 +912,8 @@ export type CollectionContext = {
     progress_batches?: boolean;
     /** Works without files can be taken out of the collection and put back. */
     remove_works?: boolean;
+    /** Tags and character traits have names in the languages of the interface. */
+    term_names?: boolean;
     read_catalog: boolean;
     edit_catalog: boolean;
     manage_access: boolean;

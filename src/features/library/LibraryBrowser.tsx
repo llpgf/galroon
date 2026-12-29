@@ -31,6 +31,7 @@ import { useGlide, useSettle } from '../../ui/motion';
 import { PageBar } from '../../ui/PageBar';
 import { Segmented } from '../../ui/Segmented';
 import { StatusLabel } from '../../ui/Status';
+import { originalName, useTerms } from '../../ui/terms';
 import { AddToList } from '../lists/AddToList';
 import { isComplete } from '../lists/smartLists';
 import { LIST_LIMIT, useListScope } from '../lists/useListScope';
@@ -243,6 +244,7 @@ export function LibraryBrowser({
     works.length,
   );
 
+  const terms = useTerms();
   const options = metadata?.options || { studio: [], year: [], language: [], tag: [] };
   const tags = useMemo(() => {
     const counts = metadata?.tag_counts || {};
@@ -252,9 +254,14 @@ export function LibraryBrowser({
     });
     return [
       ...(metadata?.custom_tags || []).map(tag => count({ value: 'custom:' + tag.id, label: tag.name })),
-      ...(metadata?.options.tag || []).map(count).sort((a, b) => b.count - a.count),
+      ...(metadata?.options.tag || [])
+        .map(option => {
+          const label = terms.tag(option.label);
+          return { ...count(option), label, original: originalName(label, option.label) };
+        })
+        .sort((a, b) => b.count - a.count),
     ];
-  }, [metadata]);
+  }, [metadata, terms]);
   // A tag from elsewhere is a moment ahead of its name.
   const tagLabel = (tag: string) =>
     tags.find(option => option.value === tag)?.label || (tag.startsWith('custom:') ? '…' : tag);
@@ -789,7 +796,7 @@ export function LibraryBrowser({
         <TagSheet
           workIds={selected}
           title={selected.length === 1 ? titleOf(selected[0]) : undefined}
-          vndbTags={options.tag.map(option => option.label)}
+          vndbTags={options.tag.flatMap(option => [terms.tag(option.label), option.label])}
           onClose={() => setTagging(false)}
         />
       )}

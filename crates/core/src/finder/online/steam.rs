@@ -5,10 +5,7 @@ use crate::steam_links::{app_id, rank};
 
 /// Chinese and western titles, and Japanese ones. Some games are sold in only one of the two.
 const STORES: [(&str, &str); 2] = [("schinese", "US"), ("japanese", "JP")];
-const PAGES: usize = 20;
-/// A bundle of more works than this says little about any of them.
-const BUNDLE: usize = 3;
-
+const BATCH: usize = 20;
 async fn hits(
     a: &App,
     base: &str,
@@ -40,18 +37,28 @@ pub(in crate::finder) async fn search(a: &App, vndb: &Vndb, base: &str, words: &
             found.push(hit.clone());
         }
     }
-    found.truncate(PAGES);
+
     let mut releases = Vec::new();
-    if !found.is_empty() {
+    for batch in found.chunks(BATCH) {
         let mut any = vec![json!("or")];
-        any.extend(found.iter().map(|hit| json!(["extlink", "=", ["steam", hit["id"]]])));
+        any.extend(batch.iter().map(|hit| json!(["extlink", "=", ["steam", hit["id"]]])));
         let filters = if any.len() == 2 { any.remove(1) } else { json!(any) };
         let fields =
             format!("official,patch,released,extlinks{{name,id}},vns.rtype,vns{{id,{}}}", super::vndb::WORK);
-        let body = json!({"filters":filters,"fields":fields,"results":100});
-        match vndb.ask(&a.finder.online, "release", body).await {
-            Ok(answer) => releases.extend(rows(&answer["results"]).cloned()),
-            Err(error) => failed = failed.or(Some(error)),
+        for page in 1u32.. {
+            let body = json!({"filters":filters,"fields":fields,"results":100,"page":page});
+            match vndb.ask(&a.finder.online, "release", body).await {
+                Ok(answer) => {
+                    releases.extend(rows(&answer["results"]).cloned());
+                    if answer["more"] != true {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    failed = failed.or(Some(error));
+                    break;
+                }
+            }
         }
     }
     let (a, words) = (a.clone(), words.to_owned());
@@ -81,7 +88,7 @@ fn works(shelf: &mut Shelf, found: &[Value], releases: &[Value]) -> R<Items> {
             }
             continue;
         }
-        for release in of.into_iter().filter(|r| rows(&r["vns"]).count() <= BUNDLE) {
+        for release in of {
             for row in rows(&release["vns"]) {
                 // A trial leads to the work, but is not its page.
                 let whole = rank(release, row).is_some();

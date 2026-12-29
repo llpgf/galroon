@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useArtworkState } from '../core/useArtwork';
+import { useTranslation } from 'react-i18next';
+import { useVisibility } from './display';
+import { imageAllowed, type Artwork } from '../features/work/exploration';
 import { fitPicture } from './picture';
 
 /** Small, stable hash: a work keeps the same drawn cover everywhere and across sessions. */
@@ -44,6 +47,7 @@ export function Cover({
   title,
   studio,
   source,
+  artwork,
   hidden,
   still,
   className = '',
@@ -52,6 +56,7 @@ export function Cover({
   title: string;
   studio?: string;
   source?: string | null;
+  artwork?: Artwork | null;
   /** Artwork is switched off in the preferences. */
   hidden?: boolean;
   /** A small copy that stands for something else, such as a list: it never travels when a work is opened. */
@@ -59,8 +64,17 @@ export function Cover({
   className?: string;
 }) {
   const frame = useRef<HTMLSpanElement>(null);
-  const wanted = source && !hidden ? source : undefined;
-  const { url, broken } = useArtworkState(wanted, frame);
+  const { t } = useTranslation();
+  const { hideRated } = useVisibility();
+  const rated = artwork && (!source || source === artwork.url) ? artwork : undefined;
+  const wanted = rated
+    ? imageAllowed(rated, !!hidden, hideRated)
+      ? rated.url
+      : undefined
+    : source && !hidden
+      ? source
+      : undefined;
+  const { url, broken, failed } = useArtworkState(wanted, frame);
   // Kept with the picture it was measured on: a cached picture can load before an effect would run.
   const [measured, setMeasured] = useState<{ url: string; shape: 'tall' | 'wide' } | null>(null);
   const shape = measured && measured.url === url ? measured.shape : null;
@@ -77,6 +91,17 @@ export function Cover({
   return (
     <span
       ref={frame}
+      title={
+        hidden
+          ? t('safeMode')
+          : failed
+            ? t('artFailed')
+            : wanted
+              ? undefined
+              : rated?.url
+                ? t('artRated')
+                : t('artAbsent')
+      }
       className={`cover-frame ${className}`}
       data-cover={still ? undefined : id}
       data-shape={shape || undefined}

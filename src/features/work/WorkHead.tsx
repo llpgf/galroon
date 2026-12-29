@@ -2,10 +2,11 @@ import { useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cover, titleLang } from '../../ui/Cover';
 import { useNames } from '../../ui/display';
+import { originalName, useTerms } from '../../ui/terms';
 import { SiteLink } from '../../ui/SiteLink';
 import { SidePanel } from './Detail';
 import { searchableDate, type DiscoveryQuery } from './discovery';
-import type { Company } from './exploration';
+import type { Artwork, Company } from './exploration';
 
 const FIRST_TAGS = 12;
 
@@ -16,6 +17,7 @@ export function WorkHead({
   other,
   coverTitle,
   cover,
+  artwork,
   hidden,
   developers,
   studio,
@@ -36,6 +38,7 @@ export function WorkHead({
   other?: string;
   coverTitle: string;
   cover?: string | null;
+  artwork?: Artwork;
   hidden: boolean;
   developers?: Company[];
   /** Stands in until the companies are known. */
@@ -60,6 +63,7 @@ export function WorkHead({
         title={coverTitle}
         studio={studio || developers?.[0]?.name}
         source={cover}
+        artwork={artwork}
         hidden={hidden}
         className="work-cover"
       />
@@ -113,14 +117,20 @@ export function WorkHead({
 /** The tags of a work: enough to know its kind, all of them on request. */
 export function TagsPanel({ tags }: { tags: string[] }) {
   const { t } = useTranslation();
+  const terms = useTerms();
   const [all, setAll] = useState(false);
   if (!tags.length) return null;
   return (
     <SidePanel title={t('workTags')}>
       <ul className="work-tags">
-        {tags.slice(0, all ? undefined : FIRST_TAGS).map(tag => (
-          <li key={tag}>{tag}</li>
-        ))}
+        {tags.slice(0, all ? undefined : FIRST_TAGS).map(tag => {
+          const name = terms.tag(tag);
+          return (
+            <li key={tag} title={originalName(name, tag)}>
+              {name}
+            </li>
+          );
+        })}
         {tags.length > FIRST_TAGS && (
           <li>
             <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>

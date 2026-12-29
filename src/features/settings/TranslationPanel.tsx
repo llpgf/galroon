@@ -7,6 +7,7 @@ import { Drawer } from '../../ui/Drawer';
 import { Notice, Skeleton, useToast } from '../../ui/Feedback';
 import { LANGUAGES, languageName, resolveLanguage } from '../../i18n/languages';
 import { SettingsGroup, SettingsRow, Switch, messageOf } from './parts';
+import { TermNames } from './TermNames';
 
 export type LlmProvider = 'openai' | 'gemini' | 'claude';
 export type TranslationSettings = {
@@ -24,6 +25,8 @@ export type TranslationSettings = {
   configured: boolean;
   untranslated_works: number;
   total_works: number;
+  stale_works?: number;
+  stale_characters?: number;
   untranslated_characters: number;
   total_characters: number;
 };
@@ -47,7 +50,14 @@ export const PROVIDER_DEFAULTS: Record<LlmProvider, { baseUrl: string; model: st
   claude: { baseUrl: 'https://api.anthropic.com/v1/', model: 'claude-haiku-4-5' },
 };
 
-export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void> }) {
+export function TranslationPanel({
+  termNames,
+  onChanged,
+}: {
+  /** Whether Core has names for tags and traits. */
+  termNames?: boolean;
+  onChanged?: () => Promise<void>;
+}) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const [settings, setSettings] = useState<TranslationSettings | null>(null);
@@ -122,11 +132,16 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
       setBatch(res.status);
       toast(t('translationBatchStopped'));
     });
+  // One batch at a time, whatever it translates.
+  const waiting = busy || !!batch?.running;
   const done = batch ? batch.translated + batch.failed : 0;
-  const finished = batch && !batch.running && batch.finished_at && batch.total > 0;
-  /** What a batch would cover: everything when redoing, otherwise only what has no translation yet. */
+  const terms = batch?.scope === 'terms';
+  const finished = batch && !terms && !batch.running && batch.finished_at && batch.total > 0;
+  /** What a batch would cover: everything when redoing, otherwise missing or outdated translations. */
   const scope = (kind: 'works' | 'characters') =>
-    force ? settings![`total_${kind}`] : settings![`untranslated_${kind}`];
+    force
+      ? settings![`total_${kind}`]
+      : settings![`untranslated_${kind}`] + (settings![`stale_${kind}`] ?? 0);
   return (
     <>
       <SettingsGroup title={t('translationTitle')} hint={t('translationHint')}>
@@ -190,10 +205,10 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
             })
           }
           actions={
-            !batch?.running && (
+            !(batch?.running && !terms) && (
               <Button
                 size="s"
-                disabled={busy || !settings.configured || scope('works') + scope('characters') === 0}
+                disabled={waiting || !settings.configured || scope('works') + scope('characters') === 0}
                 onClick={() => start('all')}
               >
                 {t('translationBatchStartAll')}
@@ -201,7 +216,7 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
             )
           }
         >
-          {batch?.running ? (
+          {batch?.running && !terms ? (
             <SettingsRow
               title={
                 <span role="status">
@@ -226,13 +241,14 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
                 <SettingsRow
                   key={kind}
                   title={t('translationBatch_' + kind)}
-                  hint={t('translationBatchLeft', {
+                  hint={t('translationCounts', {
+                    stale: settings[`stale_${kind}`] ?? 0,
                     left: settings[`untranslated_${kind}`],
                     total: settings[`total_${kind}`],
                   })}
                 >
                   <Button
-                    disabled={busy || !settings.configured || scope(kind) === 0}
+                    disabled={waiting || !settings.configured || scope(kind) === 0}
                     onClick={() => start(kind)}
                   >
                     {t(kind === 'works' ? 'translationBatchStartWorks' : 'translationBatchStartCharacters', {
@@ -263,6 +279,15 @@ export function TranslationPanel({ onChanged }: { onChanged?: () => Promise<void
             </>
           )}
         </SettingsGroup>
+      )}
+      {settings && termNames && (
+        <TermNames
+          configured={settings.configured}
+          batch={batch}
+          onBatch={setBatch}
+          onStop={stop}
+          onError={setError}
+        />
       )}
       {editing && settings && (
         <TranslationService
