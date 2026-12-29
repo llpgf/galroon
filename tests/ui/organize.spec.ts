@@ -314,6 +314,15 @@ test('browses the actual source by keyboard and sees a new file before a scan', 
   const work = works.find(w => w.files[0][1] === 'dir')!;
   const folder = work.files[0][0];
   const added = join(HOME, 'NAS/Galgame', folder, 'new file.txt');
+  // The first background task poll refreshes the catalog while the folder is open.
+  let refresh!: () => void;
+  const opened = new Promise<void>(resolve => (refresh = resolve));
+  let revision = 0;
+  await page.route('**/api/dashboard', async route => {
+    if (revision) await opened;
+    const data = await stage.core.api('/dashboard');
+    await route.fulfill({ json: { ...data, revision: ++revision } });
+  });
   await go('#/organize');
   await tab('檔案樹').click();
   const tree = page.locator('.file-tree');
@@ -331,7 +340,12 @@ test('browses the actual source by keyboard and sees a new file before a scan', 
   const disc = tree.locator('li', { hasText: 'disc1.iso' });
   await expect(disc).toBeVisible();
   await expect(disc.getByRole('button')).toBeVisible();
+  await expect(disc).toBeFocused();
+  const reload = page.waitForResponse('**/api/tree?**');
+  refresh();
+  await reload;
   await shot('tree-folder');
+  await expect(disc).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(enter).toBeVisible();
   await enter.click();
