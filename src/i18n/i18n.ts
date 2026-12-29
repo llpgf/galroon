@@ -2673,7 +2673,8 @@ const en = {
   hideText: 'Collapse sensitive text',
   hideTextHint: 'Collapse sensitive character traits, themes and preference analysis until opened.',
   hideRated: 'Hide highly rated sexual or violent images',
-  hideRatedHint: 'Applies where the source supplies a rating of 1.5 out of 2 or higher, or an adult flag.',
+  hideRatedHint:
+    'Applies to source images rated 1.5 out of 2 or higher or marked for adults. “Hide cover artwork” controls saved collection covers.',
   artFailed: 'Image could not load',
   artRated: 'Hidden by image rating',
   artAbsent: 'No image provided',

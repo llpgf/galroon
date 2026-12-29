@@ -66,14 +66,10 @@ export function Cover({
   const frame = useRef<HTMLSpanElement>(null);
   const { t } = useTranslation();
   const { hideRated } = useVisibility();
-  const rated = artwork && (!source || source === artwork.url) ? artwork : undefined;
-  const wanted = rated
-    ? imageAllowed(rated, !!hidden, hideRated)
-      ? rated.url
-      : undefined
-    : source && !hidden
-      ? source
-      : undefined;
+  // A source page can arrive later. Its image is a fallback for a missing collection cover.
+  const wanted = hidden
+    ? undefined
+    : source || (imageAllowed(artwork ?? undefined, false, hideRated) ? artwork?.url : undefined);
   const { url, broken, failed } = useArtworkState(wanted, frame);
   // Kept with the picture it was measured on: a cached picture can load before an effect would run.
   const [measured, setMeasured] = useState<{ url: string; shape: 'tall' | 'wide' } | null>(null);
@@ -98,7 +94,7 @@ export function Cover({
             ? t('artFailed')
             : wanted
               ? undefined
-              : rated?.url
+              : artwork?.url
                 ? t('artRated')
                 : t('artAbsent')
       }

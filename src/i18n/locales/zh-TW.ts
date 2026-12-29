@@ -2419,7 +2419,7 @@ export const zhTW: Words = {
   hideText: '收起敏感文字',
   hideTextHint: '預設收起敏感角色特徵、題材及喜愛分析，可在頁面展開。',
   hideRated: '隱藏性或暴力分級較高的圖片',
-  hideRatedHint: '適用於來源評級達 1.5／2 或附有成人標記的圖片。',
+  hideRatedHint: '隱藏來源評級達 1.5／2 或標為成人的圖片。已收藏的封面由「隱藏封面」控制。',
   artFailed: '圖片載入失敗',
   artRated: '已依圖片評級隱藏',
   artAbsent: '未提供圖片',

@@ -2420,7 +2420,7 @@ export const zhCN: Words = {
   hideText: '收起敏感文字',
   hideTextHint: '默认收起敏感角色特征、题材及喜爱分析，可在页面展开。',
   hideRated: '隐藏性或暴力分级较高的图片',
-  hideRatedHint: '适用于来源评级达到 1.5／2 或带有成人标记的图片。',
+  hideRatedHint: '隐藏来源评级达到 1.5／2 或标为成人的图片。已收藏的封面由「隐藏封面」控制。',
   artFailed: '图片加载失败',
   artRated: '已按图片评级隐藏',
   artAbsent: '未提供图片',
