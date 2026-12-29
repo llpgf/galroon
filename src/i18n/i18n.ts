@@ -1,7 +1,7 @@
 import i18n, { type BackendModule } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { withCoreEn } from './coreMessages';
-import { LANGUAGES, loadWords, resolveLanguage } from './languages';
+import { LANGUAGES, loadWords, shownLanguage } from './languages';
 const en = {
   // Test build
   trialMark: 'Test version',
@@ -2793,7 +2793,7 @@ export const ready = i18n
     fallbackLng: 'en',
     supportedLngs: LANGUAGES.map(language => language.code),
     load: 'currentOnly',
-    lng: resolveLanguage(localStorage.getItem('galroon.language') || navigator.language),
+    lng: shownLanguage(localStorage.getItem('galroon.language')),
     interpolation: { escapeValue: false },
   });
 document.documentElement.lang = i18n.language;

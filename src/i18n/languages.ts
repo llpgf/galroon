@@ -7,17 +7,28 @@ export const LANGUAGES = [
 ] as const;
 export type Language = (typeof LANGUAGES)[number]['code'];
 
-/** The interface language for a stored choice or what the device asks for, such as zh-Hant-HK or ja-JP. */
-export function resolveLanguage(value: string): Language {
+/** The interface language that serves what a device asks for, such as zh-Hant-HK or ja-JP, if one does. */
+function served(value: string): Language | undefined {
   let wanted: Intl.Locale;
   try {
     // Fills in the script, which tells the two ways to write Chinese apart: zh-HK is Hant, zh-SG is Hans.
     wanted = new Intl.Locale(value.replaceAll('_', '-')).maximize();
   } catch {
-    return 'en';
+    return;
   }
   if (wanted.language === 'zh') return wanted.script === 'Hant' ? 'zh-TW' : 'zh-CN';
-  return wanted.language === 'ja' ? 'ja' : 'en';
+  return LANGUAGES.find(language => language.code === wanted.language)?.code;
+}
+export const resolveLanguage = (value: string): Language => served(value) || 'en';
+/** The language to show: the one chosen here, else the first the system asks for that the interface has. */
+export function shownLanguage(chosen: string | null): Language {
+  if (chosen) return resolveLanguage(chosen);
+  const wanted = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const value of wanted) {
+    const language = served(value);
+    if (language) return language;
+  }
+  return 'en';
 }
 
 const WORDS: Record<string, () => Promise<{ default: Record<string, string> }>> = {

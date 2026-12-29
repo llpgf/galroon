@@ -1305,7 +1305,7 @@ export const zhCN: Words = {
   listUseNotes: '使用这段备注',
   listUseEdition: '使用这个版本',
   listAddedResult: '已加入 {{added}} 部 · {{skipped}} 部已在列表中',
-  listScopeCount_other: '已选 {{count}} 部作品',
+  listScopeCount_other: '已选 {{count}} 部',
   listReviewWorks: '查看这些作品',
   listCreateFirst: '还没有列表，输入名称就能建立第一份。',
   listAddFiltered: '将筛选结果加入列表',

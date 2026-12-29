@@ -132,25 +132,27 @@ export function TranslatedDescription({
       {hasTranslationBar && (
         <div className="translation-bar">
           {languages.length > 1 && (
-            <select
-              className="translation-language"
-              aria-label={t('translationPageLang')}
-              value={language}
-              disabled={busy}
-              onChange={e => setChoice({ about, language: e.target.value })}
-            >
-              {languages.map(code => (
-                <option key={code} value={code} lang={code}>
-                  {languageName(code, i18n.language) + (done.includes(code) ? ' ✓' : '')}
-                </option>
-              ))}
-            </select>
+            <label className="select-quiet">
+              <Languages size={14} />
+              <select
+                aria-label={t('translationPageLang')}
+                value={language}
+                disabled={busy}
+                onChange={e => setChoice({ about, language: e.target.value })}
+              >
+                {languages.map(code => (
+                  <option key={code} value={code} lang={code}>
+                    {languageName(code, i18n.language) + (done.includes(code) ? ' ✓' : '')}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           {record && (
             <Button
               variant="link"
               size="s"
-              icon={<Languages size={14} />}
+              icon={languages.length > 1 ? undefined : <Languages size={14} />}
               title={`${record.provider} · ${record.model}`}
               onClick={() => setShowOriginal(!showOriginal)}
             >
@@ -160,13 +162,7 @@ export function TranslatedDescription({
           {record?.stale && <span className="translation-stale">{t('translationStale')}</span>}
           {canTranslate && (
             <>
-              <Button
-                variant="link"
-                size="s"
-                loading={busy}
-                icon={record ? undefined : <Languages size={14} />}
-                onClick={() => void translate(!!record)}
-              >
+              <Button variant="link" size="s" loading={busy} onClick={() => void translate(!!record)}>
                 {t(busy ? 'translating' : record ? 'retranslate' : 'translateDescription')}
               </Button>
               {record && (

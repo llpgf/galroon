@@ -5,7 +5,7 @@ vi.hoisted(() => {
   vi.stubGlobal('document', { documentElement: { lang: '' } });
 });
 import i18n, { ready } from './i18n';
-import { LANGUAGES, languageName, resolveLanguage } from './languages';
+import { LANGUAGES, languageName, resolveLanguage, shownLanguage } from './languages';
 
 const words = (language: string) => i18n.getResourceBundle(language, 'translation') as Record<string, string>;
 const others = LANGUAGES.map(l => l.code).filter(code => code !== 'en');
@@ -31,6 +31,38 @@ describe('interface languages', () => {
     };
     for (const [language, values] of Object.entries(asked))
       for (const value of values) expect(resolveLanguage(value), value).toBe(language);
+  });
+  it('follows the system until a language is chosen', () => {
+    const system = (...languages: string[]) =>
+      vi.stubGlobal('navigator', { languages, language: languages[0] });
+    try {
+      for (const [first, language] of Object.entries({
+        'zh-CN': 'zh-CN',
+        'zh-Hans': 'zh-CN',
+        'zh-SG': 'zh-CN',
+        zh: 'zh-CN',
+        'zh-TW': 'zh-TW',
+        'zh-HK': 'zh-TW',
+        'zh-MO': 'zh-TW',
+        'zh-Hant': 'zh-TW',
+        ja: 'ja',
+        en: 'en',
+        'ko-KR': 'en',
+      })) {
+        system(first);
+        expect(shownLanguage(null), first).toBe(language);
+      }
+      // The next one the system names comes before English, and a choice comes before them all.
+      system('ko-KR', 'ja-JP', 'en-US');
+      expect(shownLanguage(null)).toBe('ja');
+      expect(shownLanguage('')).toBe('ja');
+      expect(shownLanguage('zh-CN')).toBe('zh-CN');
+      expect(shownLanguage('en')).toBe('en');
+      vi.stubGlobal('navigator', { language: 'zh-HK' });
+      expect(shownLanguage(null)).toBe('zh-TW');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('names a language by its own name', () => {
     expect(languageName('zh-CN', 'en')).toBe('简体中文');

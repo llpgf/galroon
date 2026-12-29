@@ -4,7 +4,7 @@ import { TEXT_SIZES, setTextSize, useTextSize, type TextSize } from '../../app/t
 import type { ThemeChoice } from '../../app/themeChoice';
 import { isDesktop } from '../../core/api';
 import { readStored, writeStored } from '../../core/storage';
-import { LANGUAGES, resolveLanguage } from '../../i18n/languages';
+import { LANGUAGES, shownLanguage } from '../../i18n/languages';
 import { Segmented } from '../../ui/Segmented';
 import { SettingsGroup, SettingsRow, Switch } from './parts';
 
@@ -64,7 +64,7 @@ export function AppearancePanel() {
             onChange={e => {
               const choice = e.target.value === 'system' ? null : e.target.value;
               writeStored(LANGUAGE, choice);
-              void i18n.changeLanguage(resolveLanguage(choice || navigator.language));
+              void i18n.changeLanguage(shownLanguage(choice));
             }}
           >
             <option value="system">{t('system')}</option>

@@ -1297,7 +1297,7 @@ export const zhTW: Words = {
   listUseNotes: '使用這段備註',
   listUseEdition: '使用此版本',
   listAddedResult: '已加入 {{added}} 部 · {{skipped}} 部已在清單中',
-  listScopeCount_other: '已選 {{count}} 部作品',
+  listScopeCount_other: '已選 {{count}} 部',
   listReviewWorks: '檢視這些作品',
   listCreateFirst: '還沒有清單，輸入名稱就能建立第一份。',
   listAddFiltered: '將篩選結果加入清單',
