@@ -91,6 +91,7 @@ export async function setStage(browser: Browser, name: string): Promise<Stage> {
     GALROON_BANGUMI_API: vndb.others,
     GALROON_DLSITE_API: 'http://127.0.0.1:9',
     GALROON_STEAM_API: vndb.others,
+    GALROON_UPDATE_API: 'http://127.0.0.1:9',
   });
   return {
     core,

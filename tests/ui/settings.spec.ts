@@ -254,3 +254,30 @@ test('keeps what was typed while Core is away and carries on when it is back', a
   await row('Collection name').getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.side-status')).toContainText('Night shelf');
 });
+
+test('the interval of update checks is kept, and hidden while checks are off or Core has no choice', async () => {
+  const kept = () =>
+    stage.core
+      .api<{ enabled: boolean; interval_days: number }>('/updates')
+      .then(u => [u.enabled, u.interval_days]);
+  await go('#/settings/about');
+  const every = page.getByRole('radiogroup', { name: 'Check every' });
+  await expect(every.getByRole('radio', { name: 'Day', exact: true })).toBeChecked();
+  await every.getByRole('radio', { name: '30 days' }).click();
+  await expect(every.getByRole('radio', { name: '30 days' })).toBeChecked();
+  expect(await kept()).toEqual([true, 30]);
+  const automatic = page.getByRole('switch', { name: 'Automatically check for updates' });
+  await automatic.click();
+  await expect(every).toHaveCount(0);
+  await automatic.click();
+  await expect(every.getByRole('radio', { name: '30 days' })).toBeChecked();
+  expect(await kept()).toEqual([true, 30]);
+  // A Core from before the setting does not name an interval.
+  await page.route('**/api/updates', async route => {
+    const { interval_days: _, ...older } = await stage.core.api('/updates');
+    await route.fulfill({ json: older });
+  });
+  await page.reload();
+  await expect(automatic).toBeChecked();
+  await expect(every).toHaveCount(0);
+});

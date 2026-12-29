@@ -231,6 +231,9 @@ export function SettingsPage() {
       entries: [
         { row: 'updates', keys: ['updates', 'updateClientVersion'] },
         { row: 'auto-update', keys: ['updateAutomatic'] },
+        ...(updates.state?.enabled && updates.state.interval_days !== undefined
+          ? [{ row: 'update-interval', keys: ['updateInterval'] }]
+          : []),
         { row: 'diagnostics', keys: ['diagnostics', 'diagnosticsHint'] },
       ],
       content: (

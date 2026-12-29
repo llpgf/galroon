@@ -520,8 +520,10 @@ const en = {
   updateCheckFailed: 'The last check failed',
   updateCurrent: 'Galroon is up to date',
   updateAutomatic: 'Automatically check for updates',
-  updatePrivacyHint:
-    'Once a day Core asks GitHub, which sees your IP address and nothing about your collection.',
+  updateInterval: 'Check every',
+  updateInterval_1: 'Day',
+  updateInterval_7: '7 days',
+  updateInterval_30: '30 days',
   updateAutomaticEnabled: 'Automatic update checks are on.',
   updateAutomaticDisabled: 'Automatic update checks are off.',
   updateCheckNow: 'Check now',

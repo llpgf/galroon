@@ -224,6 +224,7 @@ const UPDATE = {
   install_kind: 'desktop',
   can_self_update: true,
   enabled: true,
+  interval_days: 7,
   checking: false,
   last_checked: now() - 6 * HOUR,
   last_error: null,

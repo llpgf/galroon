@@ -501,8 +501,10 @@ export const ja: Words = {
   updateCheckFailed: '前回の確認に失敗しました',
   updateCurrent: 'Galroon は最新版です',
   updateAutomatic: '自動で更新を確認',
-  updatePrivacyHint:
-    'Core が 1 日 1 回 GitHub に問い合わせます。相手に伝わるのは IP アドレスだけで、コレクションの内容は送られません。',
+  updateInterval: '確認の間隔',
+  updateInterval_1: '毎日',
+  updateInterval_7: '7 日ごと',
+  updateInterval_30: '30 日ごと',
   updateAutomaticEnabled: '更新の自動確認をオンにしました。',
   updateAutomaticDisabled: '更新の自動確認をオフにしました。',
   updateCheckNow: '今すぐ確認',
