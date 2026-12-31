@@ -5,6 +5,7 @@ import type { ThemeChoice } from '../../app/themeChoice';
 import { isDesktop } from '../../core/api';
 import { readStored, writeStored } from '../../core/storage';
 import { LANGUAGES, shownLanguage } from '../../i18n/languages';
+import { Button } from '../../ui/Button';
 import { Segmented } from '../../ui/Segmented';
 import { SettingsGroup, SettingsRow, Switch } from './parts';
 
@@ -31,6 +32,8 @@ export function AppearancePanel() {
     setHideRated,
     hideText,
     setHideText,
+    reviewVisibility,
+    finishReview,
   } = usePreferences();
   return (
     <>
@@ -88,13 +91,23 @@ export function AppearancePanel() {
             ))}
           </select>
         </SettingsRow>
+        {reviewVisibility && (
+          <SettingsRow title={t('visibilityReview')} hint={t('visibilityReviewHint')}>
+            <Button size="s" onClick={() => finishReview(false)}>
+              {t('visibilityKeep')}
+            </Button>
+            <Button size="s" onClick={() => finishReview(true)}>
+              {t('visibilityShow')}
+            </Button>
+          </SettingsRow>
+        )}
         <SettingsRow id="safe" title={t('safeMode')} hint={t('safeHint')}>
           <Switch aria-label={t('safeMode')} checked={safe} onChange={setSafe} />
         </SettingsRow>
-        <SettingsRow title={t('hideRated')} hint={t('hideRatedHint')}>
+        <SettingsRow id="hide-rated" title={t('hideRated')} hint={t('hideRatedHint')}>
           <Switch aria-label={t('hideRated')} checked={hideRated} onChange={setHideRated} />
         </SettingsRow>
-        <SettingsRow title={t('hideText')} hint={t('hideTextHint')}>
+        <SettingsRow id="hide-text" title={t('hideText')} hint={t('hideTextHint')}>
           <Switch aria-label={t('hideText')} checked={hideText} onChange={setHideText} />
         </SettingsRow>
       </SettingsGroup>

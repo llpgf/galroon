@@ -1,6 +1,6 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { isDesktop } from '../core/api';
-import { useStored } from '../core/storage';
+import { readStored, useStored, writeStored } from '../core/storage';
 import { DisplayContext, type NameMode, type TitleMode } from '../ui/display';
 import { applyTheme, storedTheme, type ThemeChoice } from './themeChoice';
 
@@ -11,13 +11,15 @@ type Preferences = {
   setTitleMode: (mode: TitleMode) => void;
   nameMode: NameMode;
   setNameMode: (mode: NameMode) => void;
-  /** Hides all artwork. On by default only in a phone-sized browser. */
+  /** Hides all artwork independently of the text and source rating choices. */
   safe: boolean;
   setSafe: (safe: boolean) => void;
   hideText: boolean;
   setHideText: (hide: boolean) => void;
   hideRated: boolean;
   setHideRated: (hide: boolean) => void;
+  reviewVisibility: boolean;
+  finishReview: (showAll: boolean) => void;
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
 };
@@ -27,6 +29,28 @@ export function usePreferences() {
   if (!value) throw new Error('usePreferences outside PreferencesProvider');
   return value;
 }
+/** Older versions stored only changes. Resolve their implicit choices once, before the first render. */
+function initialVisibility() {
+  let existing: boolean;
+  try {
+    existing = Object.keys(localStorage).some(key => key.startsWith('galroon.'));
+  } catch {
+    // A browser with blocked storage has no saved preferences to migrate.
+    existing = false;
+  }
+  const saved = readStored('galroon.safe');
+  const text = readStored('galroon.hideText');
+  const rated = readStored('galroon.hideRated');
+  const safe = saved ?? String(existing && !isDesktop && window.matchMedia('(max-width:700px)').matches);
+  return {
+    safe: safe === 'true',
+    hideText: (text ?? safe) === 'true',
+    hideRated: (rated ?? String(existing)) === 'true',
+    reviewVisibility:
+      readStored('galroon.reviewVisibility') === 'true' || (existing && !saved && !text && !rated),
+  };
+}
+
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeValue] = useState<ThemeChoice>(storedTheme);
   const [titleMode, setTitleMode] = useStored<TitleMode>('galroon.titleMode', s =>
@@ -35,19 +59,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [nameMode, setNameMode] = useStored<NameMode>('galroon.nameMode', s =>
     s === 'original' ? 'original' : 'romanized',
   );
-  const [safe, setSafe] = useStored<'true' | 'false'>('galroon.safe', s =>
-    s === 'true' || s === 'false'
-      ? s
-      : !isDesktop && window.matchMedia('(max-width:700px)').matches
-        ? 'true'
-        : 'false',
-  );
-  const [hideText, setHideText] = useStored<'true' | 'false'>('galroon.hideText', s =>
-    s === 'true' || s === 'false' ? s : safe,
-  );
-  const [hideRated, setHideRated] = useStored<'true' | 'false'>('galroon.hideRated', s =>
-    s === 'false' ? 'false' : 'true',
-  );
+  const [visibility, setVisibility] = useState(initialVisibility);
+  // Persist the resolved defaults too. A later visit at another width keeps the same choices.
+  useEffect(() => {
+    for (const [key, value] of Object.entries(visibility)) writeStored('galroon.' + key, String(value));
+  }, [visibility]);
   const [sidebar, setSidebar] = useStored<'open' | 'rail'>('galroon.sidebar', s =>
     s === 'rail' ? 'rail' : 'open',
   );
@@ -61,16 +77,15 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setTitleMode,
     nameMode,
     setNameMode,
-    safe: safe === 'true',
-    setSafe: next => {
-      // Remember the old combined setting before changing image visibility for the first time.
-      setHideText(hideText);
-      setSafe(next ? 'true' : 'false');
-    },
-    hideText: hideText === 'true',
-    setHideText: next => setHideText(next ? 'true' : 'false'),
-    hideRated: hideRated === 'true',
-    setHideRated: next => setHideRated(next ? 'true' : 'false'),
+    ...visibility,
+    setSafe: safe => setVisibility(old => ({ ...old, safe, reviewVisibility: false })),
+    setHideText: hideText => setVisibility(old => ({ ...old, hideText, reviewVisibility: false })),
+    setHideRated: hideRated => setVisibility(old => ({ ...old, hideRated, reviewVisibility: false })),
+    finishReview: showAll =>
+      setVisibility(old => ({
+        ...(showAll ? { safe: false, hideText: false, hideRated: false } : old),
+        reviewVisibility: false,
+      })),
     sidebarOpen: sidebar === 'open',
     setSidebarOpen: next => setSidebar(next ? 'open' : 'rail'),
   };
@@ -78,11 +93,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     () => ({
       names: nameMode,
       titles: titleMode,
-      safe: safe === 'true',
-      hideText: hideText === 'true',
-      hideRated: hideRated === 'true',
+      ...visibility,
     }),
-    [nameMode, titleMode, safe, hideText, hideRated],
+    [nameMode, titleMode, visibility],
   );
   return (
     <PreferencesContext.Provider value={value}>

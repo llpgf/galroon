@@ -13,8 +13,8 @@ export const DisplayContext = createContext<{
   titles: 'display',
 });
 export function useVisibility() {
-  const { hideRated = true, hideText, safe } = useContext(DisplayContext);
-  return { hideRated, hideText: hideText ?? safe };
+  const { hideRated = false, hideText = false } = useContext(DisplayContext);
+  return { hideRated, hideText };
 }
 type Named = { name: string; original?: string | null };
 type Titled = { title: string; alttitle?: string | null };

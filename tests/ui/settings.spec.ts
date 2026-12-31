@@ -36,6 +36,43 @@ const go = async (hash: string) => {
 const sections = () => page.getByRole('navigation', { name: 'Settings categories' });
 const row = (text: string) => page.locator('.set-row:visible', { hasText: text });
 
+test('offers the old defaults once when a returning device has no explicit choices', async () => {
+  await go('#/settings/appearance');
+  const offer = page.getByRole('button', { name: 'Show images and text' });
+  const rated = page.getByRole('switch', { name: /Hide highly rated/ });
+  await expect(rated).toBeChecked();
+  await page.reload();
+  await offer.click();
+  await expect(rated).not.toBeChecked();
+  await page.reload();
+  await expect(offer).toHaveCount(0);
+  await expect(rated).not.toBeChecked();
+});
+
+test('migrates the old combined choice once and stores independent visibility choices', async () => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('galroon.hideText') === null) localStorage.setItem('galroon.safe', 'true');
+  });
+  await go('#/settings/appearance');
+  const covers = page.getByRole('switch', { name: 'Hide cover artwork' });
+  const text = page.getByRole('switch', { name: 'Collapse traits and taste analysis' });
+  const rated = page.getByRole('switch', { name: /Hide highly rated/ });
+  await expect(covers).toBeChecked();
+  await expect(text).toBeChecked();
+  await expect(rated).toBeChecked();
+  await covers.click();
+  await expect(text).toBeChecked();
+  await rated.click();
+  await page.reload();
+  await expect(text).toBeChecked();
+  await expect(covers).not.toBeChecked();
+  await expect(rated).not.toBeChecked();
+  await text.click();
+  await page.reload();
+  await expect(text).not.toBeChecked();
+  await expect(covers).not.toBeChecked();
+});
+
 test('every section has its own address, and search leads to one setting', async () => {
   await go('#/settings');
   await sections().getByRole('link', { name: 'Backup & restore' }).click();

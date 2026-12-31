@@ -344,6 +344,9 @@ test('a collection cover stays visible when the detail page receives a high sour
 });
 
 test('a fallback image follows the rating preference when the collection has no cover', async () => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('galroon.hideRated') === null) localStorage.setItem('galroon.hideRated', 'true');
+  });
   const work = await byTitle(ONE);
   const path = `/works/${work.id}`;
   const data = await stage.core.api(path + '/exploration?spoilers=false');

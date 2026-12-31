@@ -141,7 +141,7 @@ export function appendWorks(previous: Related[], incoming: Related[]) {
   return [...unique.values()];
 }
 /** Source ratings are vote averages. Hiding all pictures takes precedence. */
-export function imageAllowed(image: Artwork | undefined, hidden: boolean, hideRated = true) {
+export function imageAllowed(image: Artwork | undefined, hidden: boolean, hideRated = false) {
   return (
     !hidden &&
     !!image?.url &&
