@@ -58,6 +58,12 @@ Cleaning up here changes only Galroon's records. No file on the disk is moved or
 
 The desktop app has a text size under **Settings → Appearance**. Every key is listed under **Settings → Keyboard shortcuts**.
 
+## Display and statistics
+
+In **Settings → Appearance** you can hide all artwork, hide source images by rating, or collapse selected traits and taste analysis. These choices stay on this device. Saved collection covers follow the first switch. The rating switch applies to pictures supplied by a source, including fallback covers. Showing the text again uses the same data.
+
+In **Statistics**, choose VNDB or Bangumi. Expand **All comparisons** to find a work even when you gave it the same score as the site. The unplayed list also includes works without a score. Choose **Full distribution** to see counts for the selected works, including entries that occur once. You can count only works marked as favourites and include spoilers independently. Open an entry to check the works behind it. Source coverage appears next to the controls.
+
 ## Language
 
 **Settings → Appearance → Interface language** has English, Traditional Chinese, Simplified Chinese and Japanese. Until you choose, Galroon follows the device.

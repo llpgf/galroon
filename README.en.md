@@ -10,7 +10,7 @@
 
 Galroon works out which title each folder belongs to, keeps the game, bonuses, soundtrack, saves and patches together, and finds the one you want to play. It manages files; it does not launch games. Your collection stays on your own machines.
 
-<sub>The interface speaks English, Traditional and Simplified Chinese, and Japanese. The pictures show a demo collection with made-up ratings and progress. Its details come from [VNDB](https://vndb.org/). Covers and character art belong to their owners, who have nothing to do with Galroon. Waiting is cut from the animations.</sub>
+<sub>The interface supports English, Traditional Chinese, Simplified Chinese and Japanese. The [demo collection](tests/ui/demo/known.ts) uses summaries written for the guide and fictional ratings and progress. Data comes from [VNDB](https://vndb.org/), [Bangumi](https://bgm.tv/) and [Steam](https://store.steampowered.com/). Covers, character art and photographs belong to their respective owners, who are unaffiliated with Galroon. The animations skip waiting time.</sub>
 
 ## Features
 
@@ -20,7 +20,7 @@ Galroon works out which title each folder belongs to, keeps the game, bonuses, s
 
 A part of it is enough: the title, the original, romanized or translated one, a studio, a tag, a character or a voice. A typo or two does no harm. Then open its folder, or copy it to your PC.
 
-For what is not in your collection, press `Shift Enter` to search VNDB, Bangumi and Steam.
+Press `Shift Enter` to search VNDB, Bangumi and the US and Japanese Steam stores. Signed-out Bangumi searches show public results only.
 
 ![Searching online: results from VNDB, Bangumi and Steam](docs/images/en/online.jpg)
 
@@ -47,7 +47,7 @@ Before anything is filed, each item shows where it will go. Every file is checke
 | ![The collection with its filters](docs/images/en/library.jpg) | ![The page of a work](docs/images/en/work.jpg) |
 | **Collection**: filter by status, tag, studio, year and language | **A work**: files, progress, description, characters, voices and related titles |
 | ![The page of a voice actor](docs/images/en/voice.jpg) | ![The release calendar](docs/images/en/calendar.jpg) |
-| **Voices**: every role together, whichever name was credited | **Release calendar**: what each month brought, and which you have |
+| **Voices**: every role together, whichever name was credited | **Release calendar** shows full, official Japanese-language Windows releases on VNDB each month and marks the works you own |
 
 ### Keep order with tags and lists
 
@@ -67,7 +67,9 @@ Right-click a cover, hold a finger on it or press `X` to choose several works, t
 | | |
 | --- | --- |
 | ![Statistics](docs/images/en/stats.jpg) | ![Account sync](docs/images/en/sync.jpg) |
-| **Statistics**: how much you finished, what you like, and how your ratings compare with VNDB and Bangumi. Click a chart to filter | **Account sync**: status stays in step with VNDB and Bangumi, ratings with VNDB |
+| **Statistics** compares every work you and VNDB or Bangumi have rated. Explore patterns or open the full distribution to check counts and titles | **Account sync**: status stays in step with VNDB and Bangumi, ratings with VNDB |
+
+Under **Settings → Appearance**, you can hide all artwork, hide source images by rating or collapse selected traits and taste analysis. Each choice affects this device only.
 
 ### Still tidy when it grows
 
