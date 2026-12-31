@@ -354,7 +354,12 @@ export function peakMonth(rows: Year[], at: 0 | 1): { month: number; amount: num
 export function tasteGaps(points: Point[], site: ScoreSite) {
   const gaps = points
     .filter(point => point[site] !== null)
-    .map(point => ({ ...point, theirs: point[site]!, gap: point.mine - point[site]! }))
+    // VNDB scores can have hundredths on a ten-point scale. Compare them at that precision.
+    .map(point => ({
+      ...point,
+      theirs: point[site]!,
+      gap: Math.round((point.mine - point[site]!) * 100) / 100,
+    }))
     .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap) || a.id.localeCompare(b.id));
   return {
     all: gaps,

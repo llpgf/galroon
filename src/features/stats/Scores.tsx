@@ -19,6 +19,7 @@ const scale = (...sides: (Record<string, Pair> | undefined)[]) => {
 type Sites = NonNullable<Statistics['sites']>;
 const name = (point: { title: string; original_title: string }, mode: 'display' | 'original') =>
   mode === 'original' ? point.original_title || point.title : point.title || point.original_title;
+const individualScore = (value: number) => value.toFixed(2).replace(/0$/, '');
 
 /** The person's own ratings beside what the readers of VNDB and Bangumi think. */
 export function Scores({ data }: { data: Statistics }) {
@@ -247,12 +248,12 @@ function ScoreList({
               <span lang={titleLang(name(w, titleMode))}>{name(w, titleMode)}</span>
               <small>
                 {w.mine !== undefined && score(w.mine) + ' / '}
-                {w[site] === null ? t('statsUnscored') : score(w[site])}
+                {w[site] === null ? t('statsUnscored') : individualScore(w[site])}
               </small>
               {w.gap !== undefined && (
                 <strong>
                   {w.gap > 0 ? '+' : ''}
-                  {w.gap.toFixed(1)}
+                  {individualScore(w.gap)}
                 </strong>
               )}
             </button>
@@ -274,7 +275,7 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
   const { titleMode, onWorkId, score } = useBoard();
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState<{
-    point: SiteWork & { mine: number };
+    point: SiteWork & { mine: number; theirs: number };
     x: number;
     y: number;
     width: number;
@@ -326,7 +327,7 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
   const lists = [
     { key: 'mine', title: t('statsLikeMore'), rows: gaps.mine },
     { key: 'theirs', title: t('statsLikeLess', { site: SITE_NAMES[site] }), rows: gaps.theirs },
-  ].filter(list => list.rows.length);
+  ].filter(list => !partial && list.rows.length);
   return (
     <>
       <div ref={box} className="stats-taste">
@@ -371,7 +372,7 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
             </span>
             <span>
               <span>{SITE_NAMES[site]}</span>
-              <span>{score(near.point[site])}</span>
+              <span>{individualScore(near.point.theirs)}</span>
             </span>
           </Tip>
         )}
@@ -400,11 +401,11 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
                   <button type="button" onClick={() => onWorkId(point.id)}>
                     <span lang={titleLang(point.title)}>{name(point, titleMode)}</span>
                     <small>
-                      {score(point.mine)} / {score(point.theirs)}
+                      {score(point.mine)} / {individualScore(point.theirs)}
                     </small>
                     <strong>
                       {point.gap > 0 ? '+' : '−'}
-                      {Math.abs(point.gap).toFixed(1)}
+                      {individualScore(Math.abs(point.gap))}
                     </strong>
                   </button>
                 </li>
@@ -421,7 +422,7 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
 /** Keep the card preview small. Every unplayed work has a place in the score list. */
 function Gems({ gems, all, site }: { gems: Gem[]; all?: SiteWork[]; site: ScoreSite }) {
   const { t } = useTranslation();
-  const { titleMode, safe, onWork, score, hours, number } = useBoard();
+  const { titleMode, safe, onWork, hours, number } = useBoard();
   const sorted = useMemo(
     () => all?.slice().sort((a, b) => (b[site] ?? 0) - (a[site] ?? 0) || a.id.localeCompare(b.id)),
     [all, site],
@@ -460,7 +461,7 @@ function Gems({ gems, all, site }: { gems: Gem[]; all?: SiteWork[]; site: ScoreS
                     </span>
                   </button>
                   <p>
-                    <strong>{score(value)}</strong>
+                    <strong>{individualScore(value)}</strong>
                     {site === 'bangumi' && rank && <span>#{number(rank)}</span>}
                     {site === 'vndb' && votes && <span>{t('statsVotes', { count: votes })}</span>}
                     {minutes && <span>{hours(minutes)}</span>}

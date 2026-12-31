@@ -517,7 +517,7 @@ test('compares every shared work and distinguishes a truncated reply from agreem
     title: 'Book ' + at,
     original_title: '原名' + at,
     mine: 8,
-    vndb: at === 2000 ? 4 : 8,
+    vndb: at === 2000 ? 4 : at === 1900 ? 7.99 : at === 1800 ? 7.5 : 8,
     bangumi: at === 2000 ? 8 : null,
   }));
   data.sites.vndb.shared = { count: 2001, mine: 8, theirs: 8 };
@@ -533,6 +533,9 @@ test('compares every shared work and distinguishes a truncated reply from agreem
   await comparisons.getByRole('searchbox').fill('原名1234');
   await expect(comparisons.locator('details li span')).toHaveText('Book 1234');
   await expect(comparisons.locator('details li strong')).toHaveText('0.0');
+  await comparisons.getByRole('searchbox').fill('Book 1900');
+  await expect(comparisons.locator('details li small')).toHaveText('8.0 / 7.99');
+  await expect(comparisons.locator('details li strong')).toHaveText('+0.01');
   const backlog = section.locator('.stats-gems details');
   await backlog.locator('summary').click();
   await backlog.getByRole('searchbox').fill('Book 2000');
@@ -549,6 +552,7 @@ test('compares every shared work and distinguishes a truncated reply from agreem
   await expect(section).toContainText('VNDB denied the last statistics request (HTTP 403)');
   await expect(comparisons).toContainText('Ratings available for 2000 of 2001');
   await expect(comparisons).not.toContainText('less than 0.5');
+  await expect(comparisons.getByRole('heading', { name: 'You rated higher' })).toHaveCount(0);
   await expect(section.locator('.stats-gems details')).toHaveCount(0);
   data.sites.vndb_error = 429;
   await page.reload();
