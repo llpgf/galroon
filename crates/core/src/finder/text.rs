@@ -11,7 +11,7 @@ use unicode_normalization::UnicodeNormalization;
 pub(super) const SURE: u32 = 600;
 /// At least this alike begins a name, or a word of it.
 pub(super) const BEGINS: u32 = 860;
-const EXACT: u32 = 1000;
+pub(super) const EXACT: u32 = 1000;
 const PREFIX: u32 = 900;
 const INSIDE: u32 = 780;
 const EVERY_WORD: u32 = 700;
