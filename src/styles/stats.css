@@ -599,7 +599,22 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   font-size: 13px;
   font-weight: 500;
 }
-.stats .stats-gaps button {
+.stats-score-list {
+  max-width: 680px;
+  margin-top: 14px;
+}
+.stats-score-list summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--accent);
+  padding: 6px 0;
+}
+.stats-score-list[open] .find-field {
+  display: flex;
+  margin: 6px 0 10px;
+}
+.stats :is(.stats-gaps, .stats-score-list) li button {
   display: flex;
   align-items: baseline;
   justify-content: flex-start;
@@ -612,23 +627,23 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   font-weight: 400;
   text-align: left;
 }
-.stats-gaps button:hover {
+.stats :is(.stats-gaps, .stats-score-list) li button:hover {
   background: var(--fill-2);
 }
-.stats-gaps button > span {
+.stats :is(.stats-gaps, .stats-score-list) li button > span {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.stats-gaps :is(small, strong) {
+:is(.stats-gaps, .stats-score-list) :is(small, strong) {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.stats-gaps small {
+:is(.stats-gaps, .stats-score-list) small {
   color: var(--muted);
 }
-.stats-gaps strong {
+:is(.stats-gaps, .stats-score-list) strong {
   min-width: 2.6em;
   font-weight: 620;
   text-align: right;

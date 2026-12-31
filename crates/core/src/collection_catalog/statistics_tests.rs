@@ -116,7 +116,7 @@ fn public_scores_stand_next_to_the_own_ones() {
     assert_eq!((&bangumi["linked"], &bangumi["scored"]), (&json!(4), &json!(3)));
     assert_eq!(vndb["ratings"], json!({"8":[1,130],"9":[1,30]}));
     assert_eq!(bangumi["shared"], json!({"count":1,"mine":9.0,"theirs":7.5}));
-    // e has not been played either, but nobody would recommend it.
+    // e is below the threshold of the high-score preview.
     let unplayed = |site: &Value| {
         site["unplayed"].as_array().unwrap().iter().map(|g| g["work"]["id"].clone()).collect::<Vec<_>>()
     };
@@ -130,6 +130,53 @@ fn public_scores_stand_next_to_the_own_ones() {
     let s = stats(&db, |q| q.status = "backlog".into());
     assert_eq!(s["sites"]["vndb"]["scored"], 1);
 }
+
+#[test]
+fn every_shared_score_reaches_the_comparison_even_when_sites_have_different_coverage() {
+    let (_t, db) = collection();
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2001)
+        INSERT INTO works(id,title,original_title,vndb_id,personal_rating,status)
+        SELECT 'w'||i, printf('W%04d', i), '', 'v'||(10000+i), 80, 'completed' FROM n;
+        INSERT INTO settings(key,value) SELECT 'vndb.score.'||vndb_id,
+        json_object('rating', CASE WHEN id='w2001' THEN 40 ELSE 80 END) FROM works WHERE id LIKE 'w%';
+        INSERT INTO settings VALUES('bangumi.title.w2001','{\"subject\":2001,\"score\":4}');",
+        )
+        .unwrap();
+    let s = stats(&db, |_| {});
+    let points = s["sites"]["points"].as_array().unwrap();
+    for site in ["vndb", "bangumi"] {
+        let count = points.iter().filter(|p| !p[site].is_null()).count();
+        assert_eq!(s["sites"][site]["shared"]["count"], count, "{site}");
+    }
+    assert_eq!(points.len(), 2003);
+    let last = points.iter().find(|p| p["id"] == "w2001").unwrap();
+    assert_eq!(last["vndb"], 4.0);
+    assert_eq!(last["bangumi"], 4.0);
+}
+
+#[test]
+fn all_unplayed_includes_unrated_works_and_those_below_or_beyond_the_preview() {
+    let (_t, db) = collection();
+    db.lock().unwrap().execute_batch(
+        "UPDATE works SET status='completed';
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<15)
+        INSERT INTO works(id,title,original_title,vndb_id,status)
+        SELECT 'w'||i, 'Book '||i, '', 'v'||(100+i), 'backlog' FROM n;
+        INSERT INTO settings(key,value) SELECT 'vndb.score.'||vndb_id,
+        json_object('rating', CASE WHEN id='w14' THEN 69 ELSE 70 END) FROM works WHERE id LIKE 'w%' AND id<>'w15';"
+    ).unwrap();
+    let s = stats(&db, |_| {});
+    let sites = &s["sites"];
+    let all = sites["unplayed_all"].as_array().unwrap();
+    assert_eq!(all.len(), 15);
+    assert_eq!(all.iter().filter(|w| w["vndb"].as_f64().is_some_and(|s| s >= 7.0)).count(), 13);
+    assert_eq!(all.iter().filter(|w| w["vndb"].is_null()).count(), 1);
+    assert_eq!(sites["vndb"]["unplayed"].as_array().unwrap().len(), 12);
+}
+
 #[test]
 fn a_ranking_returns_every_nonempty_row() {
     let tally = |count, bytes, rated, points| Tally { count, bytes, rated, points, ..Default::default() };
@@ -163,7 +210,7 @@ fn taste_is_what_the_favourites_have_in_common() {
             ("score.v1", score("[1,2,3]", "[[7,1],[7,2]]")),
             ("score.v2", score("[1]", "[[7,3]]")),
             ("score.v3", score("[3]", "[]")),
-            // Grown up, no age given, a minor, and one that is drawn as a child whatever the profile says.
+            // Different reported ages, including an unknown one. Character 1 recurs in v2.
             ("cast.v1", cast("[[1,20,[1,2,4]],[2,null,[1,2,4]],[3,15,[2,4]],[4,300,[3,4]]]")),
             ("cast.v2", cast("[[5,19,[2]],[1,20,[1,2,4]]]")),
             ("cast.c90", cast("[[90,null,[1]]]")),
@@ -209,7 +256,7 @@ fn taste_is_what_the_favourites_have_in_common() {
     assert_eq!(likes["works"], json!({"liked":2,"all":5}));
     let characters = &likes["characters"];
     assert_eq!((&characters["characters"], &characters["marked"]), (&json!({"liked":3,"all":6}), &json!(3)));
-    // Nothing erotic here, whoever it is about.
+    // Only Kind is more common among the favourites than in this collection.
     assert_eq!(
         characters["traits"],
         json!([{"id":"i1","label":"Kind","group":"Personality","liked":3,"all":3}])
@@ -224,6 +271,45 @@ fn taste_is_what_the_favourites_have_in_common() {
     let s = stats(&db, |q| q.filters.studio = "value:leaf".into());
     assert_eq!(s["taste"]["likes"]["characters"]["characters"], json!({"liked":0,"all":0}));
     assert_eq!(s["taste"]["kinks"]["characters"], 0);
+}
+
+#[test]
+fn changing_age_language_and_category_keeps_the_same_members_and_counts() {
+    let (_t, db) = collection();
+    let c = db.lock().unwrap();
+    c.execute_batch(
+        r#"INSERT INTO settings(key,value) VALUES
+        ('vndb.cast.v1','{"characters":[[10,21,[41]],[11,null,[41]]]}'),
+        ('vndb.cast.v2','{"characters":[[10,21,[41]]]}'),
+        ('vndb.term.i41','{"name":"Dress","group":"Clothes"}'),
+        ('vndb.term.g51','{"name":"Spring","group":"cont"}');
+        UPDATE settings SET value='{"tags":[51]}' WHERE key='vndb.score.v1';"#,
+    )
+    .unwrap();
+    drop(c);
+    for (age, label, group) in
+        [(Some(21), "Dress", "Clothes"), (None, "制服", "新分類"), (Some(15), "Student", "Role")]
+    {
+        {
+            let c = db.lock().unwrap();
+            c.execute(
+                "UPDATE settings SET value=?1 WHERE key='vndb.cast.v1'",
+                [json!({"characters":[[10,age,[41]],[11,null,[41]]]}).to_string()],
+            )
+            .unwrap();
+            c.execute(
+                "UPDATE settings SET value=?1 WHERE key IN ('vndb.term.i41','vndb.term.g51')",
+                [json!({"name":label,"group":group}).to_string()],
+            )
+            .unwrap();
+        }
+        let s = stats(&db, |_| {});
+        let k = &s["taste"]["kinks"];
+        assert_eq!(k["characters"], 2);
+        assert_eq!(k["groups"], json!([{"group":group,"rows":[{"id":"i41","label":label,"all":2}]}]));
+        assert_eq!(k["other_tags"][0]["id"], "g51");
+        assert_eq!(k["other_tags"][0]["matches"][0]["id"], "a");
+    }
 }
 
 #[test]

@@ -291,11 +291,9 @@ fn people(facts: &Facts, credits: &Credits, works: &[&Work]) -> Value {
 }
 /// The public scores of the chosen works next to the person's own.
 fn sites(c: &Connection, facts: &Facts, works: &[&Work]) -> R<Value> {
-    /// Someone looks for a handful of works to play, and has rated a few hundred at most.
+    /// Limit only the full work cards in the high-score preview.
     const GEMS: usize = 12;
-    /// Below this nobody would call a work highly rated, however few are left to choose from.
     const LOVED: f64 = 7.0;
-    const POINTS: usize = 2000;
     let known =
         works.iter().filter_map(|work| Some((*work, facts.public.get(&*work.id)?))).collect::<Vec<_>>();
     let mut out = Map::new();
@@ -336,6 +334,11 @@ fn sites(c: &Connection, facts: &Facts, works: &[&Work]) -> R<Value> {
         });
         out.insert((*name).into(), site);
     }
+    // Full lists use compact references. Only the preview above loads complete work records.
+    let unplayed = known.iter().filter(|(work, _)| facts.unplayed.contains(&Some(work.status))).map(|(work, public)| {
+        json!({"id":work.id,"title":work.title,"original_title":work.original,"vndb":public.scores[VNDB],"bangumi":public.scores[BANGUMI]})
+    });
+    out.insert("unplayed_all".into(), unplayed.collect());
     let points = known.iter().filter_map(|(work, public)| {
         let rating = work.rating.filter(|r| *r > 0)?;
         let [vndb, bangumi] = public.scores;
@@ -343,7 +346,7 @@ fn sites(c: &Connection, facts: &Facts, works: &[&Work]) -> R<Value> {
             json!({"id":work.id,"title":work.title,"original_title":work.original,"mine":rating as f64 / 10.0,"vndb":vndb,"bangumi":bangumi})
         })
     });
-    out.insert("points".into(), points.take(POINTS).collect());
+    out.insert("points".into(), points.collect());
     out.insert("pending".into(), json!(facts.public.values().filter(|p| p.awaited).count()));
     Ok(out.into())
 }

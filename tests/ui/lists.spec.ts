@@ -510,6 +510,45 @@ test('compares ratings with VNDB and Bangumi, and opens the works', async () => 
   await expect(ratings.getByRole('radio', { name: 'Bangumi' })).toBeChecked();
 });
 
+test('compares every shared work and distinguishes a truncated reply from agreement', async () => {
+  const data = await stage.core.api('/statistics');
+  const points = Array.from({ length: 2001 }, (_, at) => ({
+    id: 'p' + at,
+    title: 'Book ' + at,
+    original_title: '原名' + at,
+    mine: 8,
+    vndb: at === 2000 ? 4 : 8,
+    bangumi: at === 2000 ? 8 : null,
+  }));
+  data.sites.vndb.shared = { count: 2001, mine: 8, theirs: 8 };
+  data.sites.bangumi.shared = { count: 1, mine: 8, theirs: 8 };
+  data.sites.points = points;
+  data.sites.unplayed_all = points.map(({ mine, ...work }) => work);
+  await page.route('**/api/statistics?*', route => route.fulfill({ json: data }));
+  await go('#/stats');
+  const section = page.locator('[aria-labelledby="stats-ratings"]');
+  const comparisons = section.locator('.stats-gaps');
+  await expect(comparisons.locator('li button').first()).toContainText('Book 2000');
+  await comparisons.locator('summary').click();
+  await comparisons.getByRole('searchbox').fill('原名1234');
+  await expect(comparisons.locator('details li span')).toHaveText('Book 1234');
+  await expect(comparisons.locator('details li strong')).toHaveText('0.0');
+  const backlog = section.locator('.stats-gems details');
+  await backlog.locator('summary').click();
+  await backlog.getByRole('searchbox').fill('Book 2000');
+  await expect(backlog.locator('li button')).toContainText('4.0');
+  await section.getByRole('radio', { name: 'Bangumi' }).click();
+  await expect(comparisons.locator('summary')).toContainText('All comparisons · 1');
+  await expect(comparisons).toContainText('less than 0.5');
+  data.sites.points = points.slice(0, 2000);
+  delete data.sites.unplayed_all;
+  await page.reload();
+  await section.getByRole('radio', { name: 'VNDB' }).click();
+  await expect(comparisons).toContainText('Ratings available for 2000 of 2001');
+  await expect(comparisons).not.toContainText('less than 0.5');
+  await expect(section.locator('.stats-gems details')).toHaveCount(0);
+});
+
 test('ranks studios and people in the order that is asked for', async () => {
   await go('#/stats');
   const rows = page.locator('.stats-table tbody tr');

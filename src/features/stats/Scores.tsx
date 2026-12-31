@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '../../ui/Button';
 import { Cover, titleLang } from '../../ui/Cover';
 import { Rail } from '../../ui/Rail';
 import { Segmented } from '../../ui/Segmented';
 import { SITE_NAMES, SiteLink } from '../../ui/SiteLink';
-import { titleFor } from '../library/library';
+import { normalized, titleFor } from '../library/library';
 import { useBoard } from './board';
 import { Section, Tip } from './parts';
-import { tasteGaps, type Gem, type Pair, type Point, type ScoreSite, type Statistics } from './statistics';
+import { tasteGaps, type Gem, type Pair, type ScoreSite, type SiteWork, type Statistics } from './statistics';
 
 /** Scores down to 5 always have a place; lower ones only once somebody gave them, or half of the chart stands empty. */
 const scale = (...sides: (Record<string, Pair> | undefined)[]) => {
@@ -88,9 +89,9 @@ export function Scores({ data }: { data: Statistics }) {
                 <p className="hint">{t('statsNoScores', { site: SITE_NAMES[site] })}</p>
               )}
             </div>
-            <Taste sites={sites} site={site} />
+            <Taste key={site} sites={sites} site={site} />
           </div>
-          <Gems gems={theirs.unplayed} site={site} />
+          <Gems key={site} gems={theirs.unplayed} all={sites.unplayed_all} site={site} />
         </>
       )}
     </Section>
@@ -190,24 +191,94 @@ function Histogram({
   );
 }
 
+/** Search the entire comparison or backlog, including rows outside the chart preview. */
+function ScoreList({
+  title,
+  rows,
+  site,
+}: {
+  title: string;
+  rows: (SiteWork & { mine?: number; gap?: number })[];
+  site: ScoreSite;
+}) {
+  const { t } = useTranslation();
+  const { titleMode, onWorkId, score, number } = useBoard();
+  const [find, setFind] = useState('');
+  const [shown, setShown] = useState(30);
+  const wanted = normalized(find);
+  const matches = wanted
+    ? rows.filter(w => normalized(w.title).includes(wanted) || normalized(w.original_title).includes(wanted))
+    : rows;
+  return (
+    <details className="stats-score-list">
+      <summary>
+        {title} · {number(rows.length)}
+      </summary>
+      <label className="find-field">
+        <input
+          type="search"
+          aria-label={t('statsScoreFind')}
+          placeholder={t('statsScoreFind')}
+          value={find}
+          onChange={e => {
+            setFind(e.target.value);
+            setShown(30);
+          }}
+        />
+      </label>
+      {!matches.length && <p className="hint">{t('noResults')}</p>}
+      <ol>
+        {matches.slice(0, shown).map(w => (
+          <li key={w.id}>
+            <button type="button" onClick={() => onWorkId(w.id)}>
+              <span lang={titleLang(name(w, titleMode))}>{name(w, titleMode)}</span>
+              <small>
+                {w.mine !== undefined && score(w.mine) + ' / '}
+                {w[site] === null ? t('statsUnscored') : score(w[site])}
+              </small>
+              {w.gap !== undefined && (
+                <strong>
+                  {w.gap > 0 ? '+' : ''}
+                  {w.gap.toFixed(1)}
+                </strong>
+              )}
+            </button>
+          </li>
+        ))}
+      </ol>
+      {matches.length > shown && (
+        <Button variant="link" size="s" onClick={() => setShown(shown + 30)}>
+          {t('loadMoreWorks', { shown: number(shown), total: number(matches.length) })}
+        </Button>
+      )}
+    </details>
+  );
+}
+
 /** Every work that both have scored, and the ones where they are furthest apart. */
 function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
   const { t } = useTranslation();
   const { titleMode, onWorkId, score } = useBoard();
   const box = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState<{ point: Point; x: number; y: number; width: number } | null>(null);
-  const points = useMemo(() => sites.points.filter(point => point[site] !== null), [sites, site]);
+  const [near, setNear] = useState<{
+    point: SiteWork & { mine: number };
+    x: number;
+    y: number;
+    width: number;
+  } | null>(null);
   const gaps = useMemo(() => tasteGaps(sites.points, site), [sites, site]);
   const { shared } = sites[site];
+  const points = gaps.all;
+  const partial = points.length < shared.count;
   // The part of the scale that is in use, in whole points, the same for both so that the diagonal means "agreed".
-  const low = Math.min(9, ...points.flatMap(point => [Math.floor(point.mine), Math.floor(point[site]!)]));
+  const low = points.reduce((min, p) => Math.min(min, Math.floor(p.mine), Math.floor(p.theirs)), 9);
   const from = Math.max(0, Math.min(low, 5)),
     span = 10 - from;
   const place = (value: number) => ((value - from) / span) * 100;
   const find = (event: PointerEvent<HTMLElement>) => {
     const frame = event.currentTarget.getBoundingClientRect(),
       outer = box.current!.getBoundingClientRect();
-    let best: Point | null = null,
+    let best: (typeof points)[number] | null = null,
       least = 24;
     for (const point of points) {
       const x = frame.left + (place(point[site]!) / 100) * frame.width,
@@ -226,11 +297,15 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
       width: outer.width,
     });
   };
-  if (points.length < 2)
+  if (!points.length)
     return (
       <div>
         <h3>{t('statsTaste')}</h3>
-        <p className="hint">{t('statsNoTaste', { site: SITE_NAMES[site] })}</p>
+        <p className="hint">
+          {partial
+            ? t('statsPointsPartial', { shown: 0, total: shared.count })
+            : t('statsNoTaste', { site: SITE_NAMES[site] })}
+        </p>
       </div>
     );
   const lists = [
@@ -287,7 +362,7 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
         )}
       </div>
       <div className="stats-gaps">
-        <h3>{t('statsGaps')}</h3>
+        <h3>{t(partial ? 'statsTaste' : 'statsGaps')}</h3>
         <p className="stats-note">
           {t('statsShared', {
             count: shared.count,
@@ -296,7 +371,11 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
             site: SITE_NAMES[site],
           })}
         </p>
-        {lists.length === 0 && <p className="hint">{t('statsAgreed')}</p>}
+        <p className="hint">
+          {partial
+            ? t('statsPointsPartial', { shown: points.length, total: shared.count })
+            : t(lists.length ? 'statsGapsPreview' : 'statsAgreed')}
+        </p>
         {lists.map(list => (
           <div key={list.key}>
             <h4>{list.title}</h4>
@@ -318,46 +397,67 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
             </ol>
           </div>
         ))}
+        <ScoreList site={site} title={t(partial ? 'statsTaste' : 'statsCompareAll')} rows={points} />
       </div>
     </>
   );
 }
 
-/** What is in the collection, untouched, and loved by others. */
-function Gems({ gems, site }: { gems: Gem[]; site: ScoreSite }) {
+/** Keep the card preview small. Every unplayed work has a place in the score list. */
+function Gems({ gems, all, site }: { gems: Gem[]; all?: SiteWork[]; site: ScoreSite }) {
   const { t } = useTranslation();
   const { titleMode, safe, onWork, score, hours, number } = useBoard();
-  if (!gems.length) return null;
+  const sorted = useMemo(
+    () => all?.slice().sort((a, b) => (b[site] ?? 0) - (a[site] ?? 0) || a.id.localeCompare(b.id)),
+    [all, site],
+  );
+  if (!gems.length && !sorted?.length) return null;
   return (
     <div className="stats-gems">
-      <h3>{t('statsGems')}</h3>
-      <Rail key={site} label={t('statsGems')}>
-        {gems.map(({ work, score: value, votes, rank, minutes }) => {
-          const title = titleFor(work, titleMode);
-          const page = site === 'vndb' ? work.vndb_id : work.bangumi_page || work.bangumi_id;
-          return (
-            <div key={work.id} className="stats-gem">
-              <button
-                type="button"
-                aria-label={t('openWorkNamed', { name: title })}
-                onClick={() => onWork(work)}
-              >
-                <Cover id={work.id} title={title} studio={work.developer} source={work.cover} hidden={safe} />
-                <span className="stats-gem-title" lang={titleLang(title)}>
-                  {title}
-                </span>
-              </button>
-              <p>
-                <strong>{score(value)}</strong>
-                {site === 'bangumi' && rank && <span>#{number(rank)}</span>}
-                {site === 'vndb' && votes && <span>{t('statsVotes', { count: votes })}</span>}
-                {minutes && <span>{hours(minutes)}</span>}
-              </p>
-              {page && <SiteLink site={site} id={page} />}
-            </div>
-          );
-        })}
-      </Rail>
+      {gems.length > 0 && (
+        <>
+          <h3>
+            {t('statsGems')}
+            {sorted &&
+              ' · ' +
+                t('statsGemCount', { total: number(sorted.filter(work => (work[site] ?? 0) >= 7).length) })}
+          </h3>
+          <Rail key={site} label={t('statsGems')}>
+            {gems.map(({ work, score: value, votes, rank, minutes }) => {
+              const title = titleFor(work, titleMode);
+              const page = site === 'vndb' ? work.vndb_id : work.bangumi_page || work.bangumi_id;
+              return (
+                <div key={work.id} className="stats-gem">
+                  <button
+                    type="button"
+                    aria-label={t('openWorkNamed', { name: title })}
+                    onClick={() => onWork(work)}
+                  >
+                    <Cover
+                      id={work.id}
+                      title={title}
+                      studio={work.developer}
+                      source={work.cover}
+                      hidden={safe}
+                    />
+                    <span className="stats-gem-title" lang={titleLang(title)}>
+                      {title}
+                    </span>
+                  </button>
+                  <p>
+                    <strong>{score(value)}</strong>
+                    {site === 'bangumi' && rank && <span>#{number(rank)}</span>}
+                    {site === 'vndb' && votes && <span>{t('statsVotes', { count: votes })}</span>}
+                    {minutes && <span>{hours(minutes)}</span>}
+                  </p>
+                  {page && <SiteLink site={site} id={page} />}
+                </div>
+              );
+            })}
+          </Rail>
+        </>
+      )}
+      {!!sorted?.length && <ScoreList site={site} title={t('statsUnplayedAll')} rows={sorted} />}
     </div>
   );
 }

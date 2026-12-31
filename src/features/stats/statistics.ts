@@ -37,14 +37,14 @@ export type SiteScores = {
   shared: { count: number; mine: number | null; theirs: number | null };
   unplayed: Gem[];
 };
-export type Point = {
+export type SiteWork = {
   id: string;
   title: string;
   original_title: string;
-  mine: number;
   vndb: number | null;
   bangumi: number | null;
 };
+export type Point = SiteWork & { mine: number };
 export const CRAFTS = ['voice', 'scenario', 'art', 'music'] as const;
 export type Craft = (typeof CRAFTS)[number];
 export type ScoreSite = 'vndb' | 'bangumi';
@@ -91,7 +91,7 @@ export type Statistics = {
   languages: Ranking<Named>;
   /** Missing from a Core up to 0.6.6, which counts the whole collection only and knows nothing of what follows. */
   people?: Record<Craft, Ranking<Person>> & { pending: boolean };
-  sites?: Record<ScoreSite, SiteScores> & { points: Point[]; pending: number };
+  sites?: Record<ScoreSite, SiteScores> & { points: Point[]; pending: number; unplayed_all?: SiteWork[] };
   taste?: Taste;
   records?: { kind: 'best' | 'largest' | 'newest' | 'oldest'; work: Work; bytes: number }[];
 };
@@ -313,19 +313,14 @@ export function peakMonth(rows: Year[], at: 0 | 1): { month: number; amount: num
   return amount > (at ? 0 : 1) ? { month: sums.indexOf(amount), amount } : null;
 }
 /** Where the person and a site disagree most, in both directions. */
-export function tasteGaps(points: Point[], site: ScoreSite, most = 5) {
+export function tasteGaps(points: Point[], site: ScoreSite) {
   const gaps = points
     .filter(point => point[site] !== null)
-    .map(point => ({ ...point, theirs: point[site]!, gap: point.mine - point[site]! }));
-  const enough = 0.5;
+    .map(point => ({ ...point, theirs: point[site]!, gap: point.mine - point[site]! }))
+    .sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap) || a.id.localeCompare(b.id));
   return {
-    mine: gaps
-      .filter(point => point.gap >= enough)
-      .sort((a, b) => b.gap - a.gap)
-      .slice(0, most),
-    theirs: gaps
-      .filter(point => point.gap <= -enough)
-      .sort((a, b) => a.gap - b.gap)
-      .slice(0, most),
+    all: gaps,
+    mine: gaps.filter(point => point.gap >= 0.5).slice(0, 5),
+    theirs: gaps.filter(point => point.gap <= -0.5).slice(0, 5),
   };
 }
