@@ -589,9 +589,13 @@ test('tells what the favourites have in common, and filters by it', async () => 
   await expect(page.locator('h1:visible').first()).toContainText(who);
 });
 
-test('keeps the erotic statistics closed in safe mode until they are asked for', async () => {
+test('collapses text locally without changing the selected works or their counts', async () => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => localStorage.setItem('galroon.safe', 'true'));
+  await page.addInitScript(() => {
+    localStorage.setItem('galroon.safe', 'false');
+    localStorage.setItem('galroon.hideText', 'true');
+  });
+  const before = await stage.core.api('/statistics');
   await go('#/stats');
   const kinks = page.locator('.stats-section', { has: page.locator('#stats-kinks') });
   const show = kinks.getByRole('button', { name: 'Show', exact: true });
@@ -600,4 +604,10 @@ test('keeps the erotic statistics closed in safe mode until they are asked for',
   await show.click();
   await expect(kinks.locator('.stats-shares li').first()).toBeVisible();
   await expect(kinks.locator('.stats-groups h4').first()).toBeVisible({ timeout: 60_000 });
+  const after = await stage.core.api('/statistics');
+  expect(after.taste.likes.works).toEqual(before.taste.likes.works);
+  const workId = (work: { id: string }) => work.id;
+  expect(after.sites.unplayed_all.map(workId)).toEqual(before.sites.unplayed_all.map(workId));
+  const tagCount = ({ value, count }: { value: string; count: number }) => [value, count];
+  expect(after.tags.rows.map(tagCount)).toEqual(before.tags.rows.map(tagCount));
 });

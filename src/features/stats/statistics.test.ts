@@ -121,8 +121,12 @@ it('keeps small gaps and ties in the full comparison, with stable previews for e
   });
   const rows = Array.from({ length: 2000 }, (_, i) => point(String(i), 8));
   rows.push(point('last', 4), point('first', 4), point('small', 8.2), point('other', null));
-  for (const order of [rows, [...rows].reverse()]) {
+  // Reproducible shuffle. The stride and the size of this fixture are coprime.
+  const mixed = rows.map((_, i) => rows[(i * 73) % rows.length]);
+  const expected = tasteGaps(rows, 'vndb');
+  for (const order of [rows, [...rows].reverse(), mixed]) {
     const { all, mine, theirs } = tasteGaps(order, 'vndb');
+    expect(all).toEqual(expected.all);
     expect(all).toHaveLength(2003);
     expect(all.slice(0, 3).map(p => p.id)).toEqual(['first', 'last', 'small']);
     expect(mine.map(p => p.id)).toEqual(['first', 'last']);
