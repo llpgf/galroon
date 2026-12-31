@@ -203,7 +203,7 @@ fn entries(c: &Connection, lang: &str, pages: &crate::collection_profiles::PageT
 pub struct Language {
     lang: String,
 }
-/// Tags by source name, as works have them; traits by id, since one name can stand in several groups.
+/// Works keep tag names. Statistics also know each source ID, even when two labels are identical.
 pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) -> crate::Result<Value> {
     crate::access::authenticate(&a, &h)?;
     let at = language(&q.lang)?;
@@ -221,6 +221,7 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) 
     let c = a.db.read();
     let saved = saved(&c, &q.lang)?;
     let seen = if saved.is_empty() { Default::default() } else { seen(&c)? };
+    let mut tag_ids = serde_json::Map::new();
     for (term, (text, own)) in saved {
         if term.starts_with('i') {
             if own || !traits.contains_key(&term) {
@@ -228,13 +229,30 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) 
             }
             continue;
         }
+        if term.starts_with('g') && (own || !known().terms.contains_key(term.as_str())) {
+            tag_ids.insert(term.clone(), json!(text));
+        }
         for name in tag_names(&term, &seen) {
             if own || !tags.contains_key(name) {
                 tags.insert(name.to_owned(), json!(text));
             }
         }
     }
-    Ok(Json(json!({"lang":q.lang,"tags":tags,"traits":traits})))
+    // A name-only work cannot tell which translation belongs to it. Keep the source label there.
+    let mut unique = HashSet::new();
+    for (id, label) in &seen {
+        if !id.starts_with('g') {
+            continue;
+        }
+        let Some(name) = label.name.as_deref() else { continue };
+        if !unique.insert(name) {
+            tags.remove(name);
+        }
+        if let Some((_, names)) = known().terms.get(id.as_str()) {
+            tag_ids.entry(id).or_insert_with(|| json!(names[at]));
+        }
+    }
+    Ok(Json(json!({"lang":q.lang,"tags":tags,"tag_ids":tag_ids,"traits":traits})))
 }
 pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) -> crate::Result<Value> {
     require_writable(&a, &h)?;

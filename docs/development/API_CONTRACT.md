@@ -357,6 +357,13 @@ Backups include this database automatically when present, using manifest version
 
 Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
 
+## Term names
+
+`GET /api/term-names?lang=…` keeps `tags` keyed by source label and `traits` keyed by ID. The optional
+`tag_ids` map supplies translations for individual VNDB IDs. Prefer that entry when the source ID is known,
+then the name lookup, then the original text. When the same label has conflicting IDs, a name-only record
+keeps its original text instead of picking one of the edits.
+
 ## Statistics
 
 `GET /api/statistics?query=…` takes the query of `/api/collection`. Read-only web sessions can use it. Three optional Boolean parameters go alongside `query`. Each defaults to `false` and changes only the analysis of the selection.

@@ -511,7 +511,12 @@ export function Kinks({ taste }: { taste: Taste }) {
   const matches = (...names: string[]) => !wanted || names.some(name => normalized(name).includes(wanted));
   const groupName = (group: string) => (group ? terms.group(group) : t('statsUnclassified'));
   const found = tags.filter(row =>
-    matches(row.id, row.label, terms.tag(row.label), row.unclassified ? t('statsUnclassified') : ''),
+    matches(
+      row.id,
+      row.label,
+      terms.sourceTag(row.id, row.label),
+      row.unclassified ? t('statsUnclassified') : '',
+    ),
   );
   const selected = found.find(row => row.id === detail);
   const groups = kinks.groups
@@ -581,7 +586,7 @@ export function Kinks({ taste }: { taste: Taste }) {
             <Keys liked={t('statsAmongLiked')} all={t('statsAmongAll')} />
             {selected?.matches && (
               <Matches
-                name={terms.tag(selected.label)}
+                name={terms.sourceTag(selected.id, selected.label)}
                 works={selected.matches}
                 close={() => setDetail('')}
               />
@@ -591,7 +596,7 @@ export function Kinks({ taste }: { taste: Taste }) {
               counts={taste.options?.distribution}
               top={largest(tags, whole)}
               rows={(full ? found : found.slice(0, 16)).map(({ value, ...row }) => {
-                const name = terms.tag(row.label);
+                const name = terms.sourceTag(row.id, row.label);
                 return {
                   key: row.id,
                   name: row.unclassified ? name + ' · ' + t('statsUnclassified') : name,

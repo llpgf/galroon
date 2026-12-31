@@ -17,6 +17,7 @@ const table = {
 };
 type Value = {
   tag: (name: string) => string;
+  sourceTag: (id: string, name: string) => string;
   trait: (id: string | undefined, name: string) => string;
   group: (name: string) => string;
 };
@@ -40,9 +41,17 @@ beforeEach(() => {
 afterEach(() => page.unmount());
 
 describe('names of tags and traits', () => {
+  it('keeps separate translations for equal source labels and reads the older table by name', async () => {
+    mock.api.mockResolvedValue({ ...table, tag_ids: { g1: '甲', g2: '乙' } });
+    await open();
+    expect(value.sourceTag('g1', 'Same')).toBe('甲');
+    expect(value.sourceTag('g2', 'Same')).toBe('乙');
+    expect(value.tag('Same')).toBe('Same');
+  });
   it('are translated by name for tags and by id for traits, and stay as they are otherwise', async () => {
     await open();
     expect(value.tag('Drama')).toBe('戲劇');
+    expect(value.sourceTag('g123', 'Drama')).toBe('戲劇');
     expect(value.tag('Something New')).toBe('Something New');
     expect(value.tag('constructor')).toBe('constructor');
     expect(value.trait('i29', 'Short')).toBe('短髮');

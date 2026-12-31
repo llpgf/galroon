@@ -55,6 +55,25 @@ fn every_tag_and_trait_has_a_name_in_each_language() {
     }
 }
 #[tokio::test]
+async fn two_source_ids_with_the_same_label_keep_their_own_names() {
+    let (_t, app, owner) = collection();
+    app.db
+        .lock()
+        .unwrap()
+        .execute(
+            r#"INSERT INTO settings VALUES('vndb.term.g99998','{"name":"Brand New Tag","group":"tech"}')"#,
+            [],
+        )
+        .unwrap();
+    name_it(&app, &owner, "g99998", Some("技術譯名")).await.unwrap();
+    name_it(&app, &owner, "g99999", Some("題材譯名")).await.unwrap();
+    let table = names(&app, &owner, "zh-TW").await;
+    assert_eq!(table["tag_ids"]["g99998"], "技術譯名");
+    assert_eq!(table["tag_ids"]["g99999"], "題材譯名");
+    assert!(table["tags"]["Brand New Tag"].is_null());
+}
+
+#[tokio::test]
 async fn an_own_name_goes_first_and_the_service_only_fills_gaps() {
     let (_t, app, owner) = collection();
     let before = listed(&app, &owner).await;

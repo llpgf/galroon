@@ -3,8 +3,13 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../core/api';
 import { resolveLanguage } from '../i18n/languages';
 
-/** Translated names: source tags by their name, as works have them, and its character traits by id. */
-type Table = { lang: string; tags: Record<string, string>; traits: Record<string, string> };
+/** Translated tag names for the collection and ID-based names for source records. */
+type Table = {
+  lang: string;
+  tags: Record<string, string>;
+  tag_ids?: Record<string, string>;
+  traits: Record<string, string>;
+};
 /** The headings traits stand under are traits of VNDB themselves. */
 const GROUPS: Record<string, string> = {
   Hair: 'i1',
@@ -23,6 +28,7 @@ const own = (names: Record<string, string> | undefined, key: string | undefined)
   names && key && Object.hasOwn(names, key) ? names[key] : undefined;
 const namesOf = (table?: Table) => ({
   tag: (name: string) => own(table?.tags, name) ?? name,
+  sourceTag: (id: string, name: string) => own(table?.tag_ids, id) ?? own(table?.tags, name) ?? name,
   trait: (id: string | undefined, name: string) => own(table?.traits, id) ?? name,
   group: (name: string) => own(table?.traits, own(GROUPS, name)) ?? name,
 });
