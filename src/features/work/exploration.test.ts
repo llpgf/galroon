@@ -61,11 +61,12 @@ describe('exploration presentation boundaries', () => {
     } satisfies Exploration;
     expect(voiceFor(data, 'c1')).toHaveLength(3);
   });
-  it('hides explicit imagery and explicit spoiler text', () => {
-    expect(imageAllowed({ url: 'https://example.com', sexual: 0.47 }, false)).toBe(true);
-    expect(imageAllowed({ url: 'https://example.com', sexual: 1 }, false)).toBe(true);
-    expect(imageAllowed({ url: 'https://example.com', sexual: 1.5 }, false)).toBe(false);
-    expect(imageAllowed({ url: 'https://example.com', violence: 2 }, false)).toBe(false);
+  it('applies source ratings only when selected and keeps spoilers independent', () => {
+    expect(imageAllowed({ url: 'https://example.com', sexual: 0.47 }, false, true)).toBe(true);
+    expect(imageAllowed({ url: 'https://example.com', sexual: 1 }, false, true)).toBe(true);
+    expect(imageAllowed({ url: 'https://example.com', sexual: 1.5 }, false, true)).toBe(false);
+    expect(imageAllowed({ url: 'https://example.com', sexual: 1.5 }, false)).toBe(true);
+    expect(imageAllowed({ url: 'https://example.com', violence: 2 }, false, true)).toBe(false);
     expect(imageAllowed({ url: 'https://example.com', violence: 2 }, false, false)).toBe(true);
     expect(imageAllowed({ url: 'https://example.com', violence: 2 }, true, false)).toBe(false);
     expect(visibleWorkTags([], ['local'], false)).toEqual(['local']);

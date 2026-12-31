@@ -91,6 +91,13 @@ Pairings keep the rights they had. A pairing with Full access from before schema
 
 ## Tools
 
+`search_collection` returns up to 60 works per page. Each work includes a preview of up to 12 tags and a
+`tag_count`. To read every tag, call `get_work` with the work ID. Read `work.tags` and pass the returned
+`next_tag_offset` as `tag_offset` on the next call for that work. Each page holds up to 80 tags. Stop when
+`next_tag_offset` is null. The page offset applies only to tags. The existing size limit and read permissions
+apply to the entire response. Candidates from `search_vndb` show up to eight tags and the count supplied
+by the search result.
+
 | Tool | Effect |
 | --- | --- |
 | `galroon_overview`, `search_collection`, `get_work`, `list_resources`, `list_resource_files`, `list_issues`, `list_jobs`, `list_lists`, `get_list`, `list_plans`, `list_sources`, `list_tags`, `find_anything` | Read only. Output is compacted (≤60 items per page, long text and arrays clipped, 100 KB cap). `list_resources` includes Core's auto-match review reason for unmatched resources; `list_resource_files` lists the file names, sizes and availability inside one resource, relative to its source folder, so the assistant can identify a work from names, brands, dates and store IDs before searching VNDB. `find_anything` searches works, people, characters and companies by any name and gives the ids `set_favourite` takes; `list_tags` gives the keys `search_collection` takes. |

@@ -349,7 +349,12 @@ function OnlineRow({ words, sites, online }: { words: string; sites: Site[]; onl
   return (
     <>
       <Globe size={18} aria-hidden="true" />
-      <span className="palette-text">{onlineText(t, words, sites, online)}</span>
+      <span className="palette-text">
+        {onlineText(t, words, sites, online)}
+        {online && !online.asking.length && online.answers.some(a => a.source === 'steam') && (
+          <small>{t('paletteSteamScope')}</small>
+        )}
+      </span>
       {!online && <kbd>Shift Enter</kbd>}
       {online && !online.asking.length && !unanswered(online) && online.answers.some(a => a.next) && (
         <span className="palette-source">{t('nextPage')}</span>

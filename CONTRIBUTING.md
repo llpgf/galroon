@@ -29,6 +29,13 @@ GALROON_DEV_SESSION=/tmp/galroon-session.json npm run dev
 
 To try a branch on a real Windows, [make a test version](docs/development/TEST_VERSION.md).
 
+## Collection data and display
+
+People choose what they see in their collections. For a change that omits entries, changes wording or limits an
+action, name the user choice or source constraint, what it affects and how to undo it. Keep original names, IDs and
+local edits when changing the display. If a tool or provider returns only part of the data, show what is missing
+and test the incomplete response separately from a complete, empty result.
+
 ## Seeing the interface
 
 `tests/ui` holds a fictional collection (invented works, drawn covers, an offline stand-in for VNDB) and photographs
@@ -43,9 +50,10 @@ Pictures land in `test-output/ui`. The `UI` workflow does the same for every pul
 `screens` artifact; pushes to a `lab/*` branch also keep them on `shots/*`. Add a new screen or state to
 `tests/ui/screens.ts` when you add one to the app. [Interface design](docs/development/DESIGN.md) says what to look for.
 
-The pictures and GIFs of the READMEs come from a demo collection of well-known works, listed in `tests/ui/demo/known.ts`.
-The first run asks VNDB, Bangumi and Steam about them and keeps the answers in `/tmp/galroon-ui/known`, never in the
-repository. Works and pictures for adults and photographs of people are left out. Take the pictures again when what they
+The pictures and GIFs in the READMEs use the demo works and short descriptions in `tests/ui/demo/known.ts`.
+The first run asks VNDB, Bangumi and Steam about them and caches the answers in `/tmp/galroon-ui/known`, outside the
+repository. Choose the example and the cover in the fixture. Keep aliases, pictures, categories and associations
+intact so searches and statistics work the same way in the guide and in the app. Take the pictures again when what they
 show changes, all of them or only the ones you name (GIFs need ffmpeg), and look at each before you commit it. Without
 kept answers, matching is slow and shows as still running, so take them twice:
 

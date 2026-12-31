@@ -23,6 +23,17 @@ mod taste;
 
 type R<T> = Result<T, ApiError>;
 
+/// Options for the analysis only. The collection query and its members stay unchanged.
+#[derive(Default, Deserialize, serde::Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StatisticsRequest {
+    #[serde(skip_serializing)]
+    query: Option<String>,
+    favorites_only: bool,
+    distribution: bool,
+    spoilers: bool,
+}
+
 /// What is known about a group of works.
 #[derive(Clone, Default)]
 struct Tally {
@@ -97,6 +108,8 @@ struct Public {
     rank: Option<i64>,
     /// VNDB has not been asked yet.
     awaited: bool,
+    tags_complete: bool,
+    unavailable: bool,
     vndb: Option<String>,
     /// VNDB's own tags by number, and who speaks whom.
     tags: Vec<u32>,
@@ -109,7 +122,9 @@ struct Kept {
     rating: Option<f64>,
     votes: Option<i64>,
     minutes: Option<i64>,
-    tags: Vec<u32>,
+    tags: Option<Vec<u32>>,
+    all_tags: Option<Vec<u32>>,
+    unavailable: bool,
     voices: Vec<[u32; 2]>,
 }
 /// Bangumi's part is the snapshot of the person's own list, or what the search for a Chinese title found.
@@ -124,7 +139,7 @@ struct Facts {
     public: HashMap<String, Public>,
 }
 impl Facts {
-    fn read(c: &Connection, index: &Index, cancelled: &dyn Fn() -> bool) -> R<Self> {
+    fn read(c: &Connection, index: &Index, spoilers: bool, cancelled: &dyn Fn() -> bool) -> R<Self> {
         let mut files = HashMap::<String, Vec<(i64, i64)>>::new();
         let mut statement = c.prepare_cached("SELECT DISTINCT b.work_id,f.rowid,f.size FROM resource_bindings b JOIN resource_files rf ON rf.resource_id=b.resource_id JOIN files f ON f.id=rf.file_id WHERE f.availability<>'missing'")?;
         let mut rows = statement.query([])?;
@@ -146,8 +161,9 @@ impl Facts {
             let whole = |at| row.get::<_, Option<i64>>(at).unwrap_or(None).filter(|n| *n > 0);
             let vndb: Option<String> = row.get(1)?;
             let value: Option<String> = row.get(2)?;
-            let awaited = vndb.is_some() && value.is_none();
-            let kept = value.and_then(|v| serde_json::from_str::<Kept>(&v).ok()).unwrap_or_default();
+            let kept = value.and_then(|v| serde_json::from_str::<Kept>(&v).ok());
+            let awaited = vndb.is_some() && kept.is_none();
+            let kept = kept.unwrap_or_default();
             let some = |n: Option<i64>| n.filter(|n| *n > 0);
             let facts = Public {
                 linked: [vndb.is_some(), row.get(3)?],
@@ -156,8 +172,11 @@ impl Facts {
                 votes: some(kept.votes),
                 rank: whole(5),
                 awaited,
+                unavailable: kept.unavailable,
+                tags_complete: !kept.unavailable
+                    && if spoilers { kept.all_tags.is_some() } else { kept.tags.is_some() },
                 vndb,
-                tags: kept.tags,
+                tags: if spoilers { kept.all_tags.or(kept.tags) } else { kept.tags }.unwrap_or_default(),
                 voices: kept.voices,
             };
             public.insert(row.get(0)?, facts);
@@ -291,11 +310,9 @@ fn people(facts: &Facts, credits: &Credits, works: &[&Work]) -> Value {
 }
 /// The public scores of the chosen works next to the person's own.
 fn sites(c: &Connection, facts: &Facts, works: &[&Work]) -> R<Value> {
-    /// Someone looks for a handful of works to play, and has rated a few hundred at most.
+    /// Limit only the full work cards in the high-score preview.
     const GEMS: usize = 12;
-    /// Below this nobody would call a work highly rated, however few are left to choose from.
     const LOVED: f64 = 7.0;
-    const POINTS: usize = 2000;
     let known =
         works.iter().filter_map(|work| Some((*work, facts.public.get(&*work.id)?))).collect::<Vec<_>>();
     let mut out = Map::new();
@@ -336,6 +353,11 @@ fn sites(c: &Connection, facts: &Facts, works: &[&Work]) -> R<Value> {
         });
         out.insert((*name).into(), site);
     }
+    // Full lists use compact references. Only the preview above loads complete work records.
+    let unplayed = known.iter().filter(|(work, _)| facts.unplayed.contains(&Some(work.status))).map(|(work, public)| {
+        json!({"id":work.id,"title":work.title,"original_title":work.original,"vndb":public.scores[VNDB],"bangumi":public.scores[BANGUMI]})
+    });
+    out.insert("unplayed_all".into(), unplayed.collect());
     let points = known.iter().filter_map(|(work, public)| {
         let rating = work.rating.filter(|r| *r > 0)?;
         let [vndb, bangumi] = public.scores;
@@ -343,8 +365,8 @@ fn sites(c: &Connection, facts: &Facts, works: &[&Work]) -> R<Value> {
             json!({"id":work.id,"title":work.title,"original_title":work.original,"mine":rating as f64 / 10.0,"vndb":vndb,"bangumi":bangumi})
         })
     });
-    out.insert("points".into(), points.take(POINTS).collect());
-    out.insert("pending".into(), json!(facts.public.values().filter(|p| p.awaited).count()));
+    out.insert("points".into(), points.collect());
+    out.insert("pending".into(), json!(known.iter().filter(|(_, p)| p.awaited).count()));
     Ok(out.into())
 }
 /// The one work at each end of a scale.
@@ -375,15 +397,17 @@ fn read(
     roots: &Roots,
     q: &Query,
     credits: &Credits,
+    options: &StatisticsRequest,
     reuse: Option<Reuse<'_>>,
     cancelled: &dyn Fn() -> bool,
 ) -> R<Value> {
     q.validate().map_err(ApiError)?;
     let index = super::index(c, roots, reuse, cancelled)?;
-    let mut facts = Facts::read(c, &index, cancelled)?;
+    let mut facts = Facts::read(c, &index, options.spoilers, cancelled)?;
     for work in facts.public.values_mut() {
         if let Some(tags) = work.vndb.as_ref().and_then(|id| credits.pages.tags.get(id)) {
             work.tags.clone_from(tags);
+            work.tags_complete = true;
         }
     }
     super::check(cancelled)?;
@@ -442,6 +466,8 @@ fn read(
     let ranked = |facet, works: &[&Work], keys: fn(&Work) -> &[u32]| {
         values(&index, &terms, &facts, &custom, facet, works, keys)
     };
+    let selection =
+        taste::Selection { index: &index, terms: &terms, works: &found, custom: &custom, options };
     Ok(json!({
         "library_id":crate::context::library(c)?.id,
         "total":index.len(),
@@ -457,24 +483,30 @@ fn read(
         "languages":ranked("language", &any_language, |w| &w.keys.languages),
         "people":people(&facts, credits, &found),
         "sites":sites(c, &facts, &found)?,
-        "taste":taste::read(c, &index, &terms, &facts, credits, &found, &custom)?,
+        "taste":taste::read(c, &facts, credits, selection)?,
         "records":records(c, &facts, &found)?,
     }))
 }
 pub async fn get(
     State(app): State<App>,
     headers: HeaderMap,
-    HttpQuery(request): HttpQuery<Request>,
+    HttpQuery(mut request): HttpQuery<StatisticsRequest>,
 ) -> crate::Result<Value> {
     crate::auth(&app, &headers)?;
-    crate::vndb_scores::looked_at();
-    let query = with_names(&app, request.query()?).await?;
+    let status = app.statistics.looked_at();
+    let collection = Request { query: request.query.take(), ..Default::default() };
+    let query = with_names(&app, collection.query()?).await?;
     let names = app.clone();
-    let credits = crate::off_thread(move || crate::finder::credits(&names)).await?;
+    let spoilers = request.spoilers;
+    let credits = crate::off_thread(move || crate::finder::credits(&names, spoilers)).await?;
     let (instance, db) = (app.instance_id.clone(), app.db.clone());
     run_observed(app, move |c, roots, cancelled| {
         let reuse = Reuse { instance: &instance, index: Some(db.collection()) };
-        read(c, roots, &query, &credits, Some(reuse), cancelled)
+        let mut data = read(c, roots, &query, &credits, &request, Some(reuse), cancelled)?;
+        if let Some(code) = status {
+            data["sites"]["vndb_error"] = json!(code);
+        }
+        Ok(data)
     })
     .await
 }

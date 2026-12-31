@@ -104,9 +104,16 @@ fn look<'a>(all: &'a Snapshot, wanted: &Wanted, followed: usize, files: &[files:
         rank(b).cmp(&rank(a)).then_with(|| a.entity.id.cmp(&b.entity.id))
     });
     let meant = entities.iter().filter(|e| e.score >= text::BEGINS).count();
-    if wanted.telling() && meant <= TOO_MANY {
+    // Even a one-character alias is a full name. Only following a prefix needs a length and breadth limit.
+    let prefixes = wanted.telling() && meant <= TOO_MANY;
+    let matches = entities
+        .iter()
+        .take_while(|e| e.score >= text::BEGINS)
+        .enumerate()
+        .filter(|(at, e)| e.score == text::EXACT || (prefixes && *at < followed));
+    if meant > 0 {
         let mut known = works.iter().enumerate().map(|(i, w)| (w.at, i)).collect::<HashMap<_, _>>();
-        for found in entities.iter().filter(|e| e.score >= text::BEGINS).take(followed) {
+        for (_, found) in matches {
             for credit in &found.entity.credits {
                 for at in all.by_vndb.get(&credit.vndb).into_iter().flatten() {
                     // After the works that carry the name themselves, but before those that share a tag.
@@ -180,7 +187,7 @@ const CRAFTS: [(&str, &[&str]); 4] = [
     ("art", &["art", "chardesign"]),
     ("music", &["music", "songs"]),
 ];
-pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
+pub(crate) fn credits(a: &App, spoilers: bool) -> Result<Credits, ApiError> {
     let all = a.finder.snapshot(a)?;
     let crafts = CRAFTS.map(|(craft, roles)| {
         let people = all.entities.iter().filter(|entity| entity.kind == Kind::Person).filter_map(|entity| {
@@ -206,7 +213,7 @@ pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
             [crate::db::now()],
             |r| r.get::<_, bool>(0),
         )?;
-    Ok(Credits { crafts: crafts.into(), pending, pages: a.finder.page_terms(a)? })
+    Ok(Credits { crafts: crafts.into(), pending, pages: a.finder.page_terms(a, spoilers)? })
 }
 
 #[derive(Deserialize)]

@@ -306,6 +306,7 @@ mod tests {
 /// Keep only ids and labels for repeated statistics queries.
 #[derive(Default)]
 pub(crate) struct PageTerms {
+    pub spoilers: bool,
     pub tags: std::collections::HashMap<String, Vec<u32>>,
     pub cast: std::collections::HashMap<String, Vec<u32>>,
     pub traits: std::collections::HashMap<u32, Vec<u32>>,
@@ -321,22 +322,23 @@ impl PageTerms {
     fn terms(&mut self, rows: &[Value], prefix: char) -> Vec<u32> {
         let mut visible = BTreeSet::new();
         for row in rows {
-            let (Some(id), Some(name)) = (row["id"].as_str(), row["name"].as_str()) else { continue };
+            let Some(id) = row["id"].as_str() else { continue };
             let Some(at) = id.strip_prefix(prefix).and_then(|s| s.parse().ok()) else { continue };
+            if row["lie"] != true && (self.spoilers || row["spoiler"] == 0) {
+                visible.insert(at);
+            }
+            let Some(name) = row["name"].as_str().filter(|s| !s.is_empty()) else { continue };
             self.labels.entry(id.to_owned()).or_insert_with(|| Label {
                 at,
                 name: name.to_owned(),
-                group: row["group_name"].as_str().map(str::to_owned),
+                group: row["group_name"].as_str().or_else(|| row["category"].as_str()).map(str::to_owned),
                 sexual: row["sexual"].as_bool().or_else(|| row["category"].as_str().map(|s| s == "ero")),
             });
-            if row["lie"] != true && row["spoiler"] == 0 {
-                visible.insert(at);
-            }
         }
         visible.into_iter().collect()
     }
-    pub fn read(a: &App, c: &Connection) -> Result<Self, crate::ApiError> {
-        let mut out = Self::default();
+    pub fn read(a: &App, c: &Connection, spoilers: bool) -> Result<Self, crate::ApiError> {
+        let mut out = Self { spoilers, ..Self::default() };
         let library = if a.state_dir.join(crate::artwork_library::FILE).exists() {
             Some(Library::open(&a.state_dir)?)
         } else {
@@ -364,7 +366,7 @@ impl PageTerms {
                 out.tags.insert(id.clone(), tags);
             }
             if raw["characters"].is_array() && raw["more"] != true && raw["partial"] != true {
-                let page = crate::relation_projection::work_page(c, &raw, &id, false)?;
+                let page = crate::relation_projection::work_page(c, &raw, &id, spoilers)?;
                 let ids = page["characters"]
                     .as_array()
                     .into_iter()

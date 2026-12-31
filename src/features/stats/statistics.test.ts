@@ -110,6 +110,50 @@ it('finds where the person and a site disagree most, on that site only', () => {
   expect(theirs.map(gap => gap.id)).toEqual(['c']);
   expect(tasteGaps(points, 'bangumi').mine.map(gap => gap.id)).toEqual(['e']);
 });
+it('compares hundredths and includes the exact half-point boundary in both directions', () => {
+  const point = (id: string, mine: number, vndb: number) => ({
+    id,
+    title: id,
+    original_title: '',
+    mine,
+    vndb,
+    bangumi: null,
+  });
+  const rows = [
+    point('above', 8.2, 7.7),
+    point('below', 7.7, 8.2),
+    point('small', 8, 7.99),
+    point('almost', 8, 7.51),
+  ];
+  const gaps = tasteGaps(rows, 'vndb');
+  expect(gaps.mine.map(p => p.id)).toEqual(['above']);
+  expect(gaps.theirs.map(p => p.id)).toEqual(['below']);
+  expect(gaps.all.map(p => p.gap)).toEqual([0.5, -0.5, 0.49, 0.01]);
+});
+it('keeps small gaps and ties in the full comparison, with stable previews for either site', () => {
+  const point = (id: string, vndb: number | null) => ({
+    id,
+    title: id,
+    original_title: '',
+    mine: 8,
+    vndb,
+    bangumi: 8,
+  });
+  const rows = Array.from({ length: 2000 }, (_, i) => point(String(i), 8));
+  rows.push(point('last', 4), point('first', 4), point('small', 8.2), point('other', null));
+  // Reproducible shuffle. The stride and the size of this fixture are coprime.
+  const mixed = rows.map((_, i) => rows[(i * 73) % rows.length]);
+  const expected = tasteGaps(rows, 'vndb');
+  for (const order of [rows, [...rows].reverse(), mixed]) {
+    const { all, mine, theirs } = tasteGaps(order, 'vndb');
+    expect(all).toEqual(expected.all);
+    expect(all).toHaveLength(2003);
+    expect(all.slice(0, 3).map(p => p.id)).toEqual(['first', 'last', 'small']);
+    expect(mine.map(p => p.id)).toEqual(['first', 'last']);
+    expect(theirs).toEqual([]);
+    expect(tasteGaps(order, 'bangumi').all).toHaveLength(2004);
+  }
+});
 it('shows what an older Core knows', () => {
   const page = {
     items: [],

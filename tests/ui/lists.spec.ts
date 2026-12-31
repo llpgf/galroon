@@ -510,6 +510,55 @@ test('compares ratings with VNDB and Bangumi, and opens the works', async () => 
   await expect(ratings.getByRole('radio', { name: 'Bangumi' })).toBeChecked();
 });
 
+test('compares every shared work and distinguishes a truncated reply from agreement', async () => {
+  const data = await stage.core.api('/statistics');
+  const points = Array.from({ length: 2001 }, (_, at) => ({
+    id: 'p' + at,
+    title: 'Book ' + at,
+    original_title: '原名' + at,
+    mine: 8,
+    vndb: at === 2000 ? 4 : at === 1900 ? 7.99 : at === 1800 ? 7.5 : 8,
+    bangumi: at === 2000 ? 8 : null,
+  }));
+  data.sites.vndb.shared = { count: 2001, mine: 8, theirs: 8 };
+  data.sites.bangumi.shared = { count: 1, mine: 8, theirs: 8 };
+  data.sites.points = points;
+  data.sites.unplayed_all = points.map(({ mine, ...work }) => work);
+  await page.route('**/api/statistics?*', route => route.fulfill({ json: data }));
+  await go('#/stats');
+  const section = page.locator('[aria-labelledby="stats-ratings"]');
+  const comparisons = section.locator('.stats-gaps');
+  await expect(comparisons.locator('li button').first()).toContainText('Book 2000');
+  await comparisons.locator('summary').click();
+  await comparisons.getByRole('searchbox').fill('原名1234');
+  await expect(comparisons.locator('details li span')).toHaveText('Book 1234');
+  await expect(comparisons.locator('details li strong')).toHaveText('0.0');
+  await comparisons.getByRole('searchbox').fill('Book 1900');
+  await expect(comparisons.locator('details li small')).toHaveText('8.0 / 7.99');
+  await expect(comparisons.locator('details li strong')).toHaveText('+0.01');
+  const backlog = section.locator('.stats-gems details');
+  await backlog.locator('summary').click();
+  await backlog.getByRole('searchbox').fill('Book 2000');
+  await expect(backlog.locator('li button')).toContainText('4.0');
+  await section.getByRole('radio', { name: 'Bangumi' }).click();
+  await expect(comparisons.locator('summary')).toContainText('All comparisons · 1');
+  await expect(comparisons).toContainText('less than 0.5');
+  data.sites.points = points.slice(0, 2000);
+  delete data.sites.unplayed_all;
+  delete data.taste.options;
+  data.sites.vndb_error = 403;
+  await page.reload();
+  await section.getByRole('radio', { name: 'VNDB' }).click();
+  await expect(section).toContainText('VNDB denied the last statistics request (HTTP 403)');
+  await expect(comparisons).toContainText('Ratings available for 2000 of 2001');
+  await expect(comparisons).not.toContainText('less than 0.5');
+  await expect(comparisons.getByRole('heading', { name: 'You rated higher' })).toHaveCount(0);
+  await expect(section.locator('.stats-gems details')).toHaveCount(0);
+  data.sites.vndb_error = 429;
+  await page.reload();
+  await expect(section).toContainText('VNDB rate limit reached (HTTP 429)');
+});
+
 test('ranks studios and people in the order that is asked for', async () => {
   await go('#/stats');
   const rows = page.locator('.stats-table tbody tr');
@@ -544,9 +593,13 @@ test('tells what the favourites have in common, and filters by it', async () => 
   await expect(page.locator('h1:visible').first()).toContainText(who);
 });
 
-test('keeps the erotic statistics closed in safe mode until they are asked for', async () => {
+test('collapses text locally without changing the selected works or their counts', async () => {
   test.setTimeout(90_000);
-  await page.addInitScript(() => localStorage.setItem('galroon.safe', 'true'));
+  await page.addInitScript(() => {
+    localStorage.setItem('galroon.safe', 'false');
+    localStorage.setItem('galroon.hideText', 'true');
+  });
+  const before = await stage.core.api('/statistics');
   await go('#/stats');
   const kinks = page.locator('.stats-section', { has: page.locator('#stats-kinks') });
   const show = kinks.getByRole('button', { name: 'Show', exact: true });
@@ -555,4 +608,10 @@ test('keeps the erotic statistics closed in safe mode until they are asked for',
   await show.click();
   await expect(kinks.locator('.stats-shares li').first()).toBeVisible();
   await expect(kinks.locator('.stats-groups h4').first()).toBeVisible({ timeout: 60_000 });
+  const after = await stage.core.api('/statistics');
+  expect(after.taste.likes.works).toEqual(before.taste.likes.works);
+  const workId = (work: { id: string }) => work.id;
+  expect(after.sites.unplayed_all.map(workId)).toEqual(before.sites.unplayed_all.map(workId));
+  const tagCount = ({ value, count }: { value: string; count: number }) => [value, count];
+  expect(after.tags.rows.map(tagCount)).toEqual(before.tags.rows.map(tagCount));
 });

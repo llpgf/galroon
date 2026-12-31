@@ -599,7 +599,22 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   font-size: 13px;
   font-weight: 500;
 }
-.stats .stats-gaps button {
+.stats-score-list {
+  max-width: 680px;
+  margin-top: 14px;
+}
+.stats-score-list summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--accent);
+  padding: 6px 0;
+}
+.stats-score-list[open] .find-field {
+  display: flex;
+  margin: 6px 0 10px;
+}
+.stats :is(.stats-gaps, .stats-score-list) li button {
   display: flex;
   align-items: baseline;
   justify-content: flex-start;
@@ -612,23 +627,23 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   font-weight: 400;
   text-align: left;
 }
-.stats-gaps button:hover {
+.stats :is(.stats-gaps, .stats-score-list) li button:hover {
   background: var(--fill-2);
 }
-.stats-gaps button > span {
+.stats :is(.stats-gaps, .stats-score-list) li button > span {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.stats-gaps :is(small, strong) {
+:is(.stats-gaps, .stats-score-list) :is(small, strong) {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.stats-gaps small {
+:is(.stats-gaps, .stats-score-list) small {
   color: var(--muted);
 }
-.stats-gaps strong {
+:is(.stats-gaps, .stats-score-list) strong {
   min-width: 2.6em;
   font-weight: 620;
   text-align: right;
@@ -692,6 +707,30 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
 }
 .stats-note + .stats-keys {
   margin-top: 12px;
+}
+.stats-analysis-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-bottom: 8px;
+}
+.stats .stats-shares[data-counts] :is(button, div) {
+  grid-template-columns: minmax(0, 1.1fr) minmax(24px, 1fr) auto;
+  min-height: 44px;
+}
+.stats-shares[data-counts] .stats-count {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-shares[data-counts] small {
+  text-align: end;
+}
+.stats-shares[data-counts] .stats-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
 }
 .stats-likes,
 .stats-kinks {
@@ -793,7 +832,7 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   background: var(--bar);
   box-shadow: 0 0 0 2px var(--bg);
 }
-.stats-span i:first-child {
+.stats-span i:first-child:not(:only-child) {
   top: 3.5px;
   left: min(var(--from), var(--to));
   width: max(var(--from) - var(--to), var(--to) - var(--from));
@@ -803,7 +842,7 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   background: color-mix(in srgb, var(--pink) 45%, transparent);
   box-shadow: none;
 }
-.stats-span i:last-child {
+.stats-span i:last-child:not(:only-child) {
   left: var(--to);
   background: var(--pink);
 }

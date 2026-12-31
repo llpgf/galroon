@@ -20,7 +20,7 @@ type Vn = {
   titles: { lang: string; title: string }[];
   image: { url: string } | null;
   developers: { name: string; original: string | null }[];
-  tags: { name: string; category: string; rating: number; spoiler: number }[];
+  tags: { name: string }[];
 };
 export const providers = (language: Language) =>
   new Providers(KEPT, new Map(known.map(work => [work.id, language === 'en' ? work.en : work.zh]))).start();
@@ -30,7 +30,7 @@ export async function castKnown(sites: Providers, language: Language) {
   const { results } = await sites.json('/kana/vn', {
     filters: ['or', ...known.map(work => ['id', '=', work.id])],
     fields:
-      'title,alttitle,released,titles.lang,titles.title,image.url,developers.name,developers.original,tags.name,tags.rating',
+      'title,alttitle,released,titles.lang,titles.title,image.url,developers.name,developers.original,tags.name',
     results: 100,
   });
   const found = new Map((results as Vn[]).map(vn => [vn.id, vn]));
@@ -69,11 +69,7 @@ export async function castKnown(sites: Providers, language: Language) {
       latin: vn.title,
       studio,
       released: vn.released,
-      tags: vn.tags
-        .filter(tag => tag.category === 'cont' && !tag.spoiler)
-        .sort((a, b) => b.rating - a.rating)
-        .slice(0, 6)
-        .map(tag => tag.name),
+      tags: vn.tags.map(tag => tag.name),
       scene: 'stars',
       hue: 0,
       status: work.status,

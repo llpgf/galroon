@@ -87,6 +87,27 @@ fn every_name_of_a_voice_leads_to_the_same_person_and_all_their_works() {
     );
 }
 #[test]
+fn an_exact_short_alias_finds_the_same_works_as_a_long_one() {
+    let (_t, a) = collection();
+    Library::open(&a.state_dir)
+        .unwrap()
+        .save_profile(
+            "collection.v1.person.s1",
+            &json!({"person":{"id":"s1","name":"Saegusa Yuika","aliases":[
+            {"aid":3,"name":"凛","latin":"Rin","ismain":false}]},"fetched_at":2}),
+        )
+        .unwrap();
+    ready(&a);
+    assert_eq!(group(&a, "凛", "person")[0]["id"], "s1");
+    let expected = BTreeSet::from(["sky".to_string(), "radio".to_string()]);
+    for query in ["凛", "Rin"] {
+        assert_eq!(works(&a, query).map_err(|e| e.0).unwrap(), expected);
+        assert_eq!(titles(&a, query).into_iter().collect::<BTreeSet<_>>(), expected);
+    }
+    assert!(works(&a, "Ri").map_err(|e| e.0).unwrap().is_empty());
+}
+
+#[test]
 fn hidden_characters_never_show_and_visible_ones_lead_to_their_work() {
     let (_t, a) = collection();
     ready(&a);

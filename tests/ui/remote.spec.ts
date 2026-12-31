@@ -74,6 +74,34 @@ const visit = async (hash: string) => {
   await page.locator('.page-bar h1').first().waitFor({ state: 'attached' });
 };
 
+test('a fresh browser uses the same visibility at each width and remembers the old phone setting', async () => {
+  for (const width of [390, 700, 701, 1440]) {
+    const client = await phone();
+    try {
+      await client.setViewportSize({ width, height: 844 });
+      const visibility = () =>
+        client.evaluate(() =>
+          ['safe', 'hideText', 'hideRated'].map(key => localStorage.getItem('galroon.' + key)),
+        );
+      await client.goto(HOME);
+      await expect.poll(visibility).toEqual(['false', 'false', 'false']);
+      if (width === 390) {
+        await client.evaluate(() => {
+          localStorage.clear();
+          localStorage.setItem('galroon.signIn', 'password');
+        });
+        await client.reload();
+        await expect.poll(visibility).toEqual(['true', 'true', 'true']);
+        await client.setViewportSize({ width: 1100, height: 844 });
+        await client.reload();
+        await expect.poll(visibility).toEqual(['true', 'true', 'true']);
+      }
+    } finally {
+      await client.context().close();
+    }
+  }
+});
+
 test('a phone outside signs in with the password and a code', async () => {
   await page.goto(HOME);
   await expect(page.getByLabel('驗證器 App 的驗證碼')).toBeVisible();

@@ -327,13 +327,36 @@ async fn mcp_session_tidies_the_catalog_without_touching_files() {
 
     // Paging past the first 50 entries needs the integer cursor plus the first page's revision.
     let mut ids = Vec::new();
-    for i in 0..55 {
-        ids.push(
-            f.owner(Method::POST, "/works", Some(json!({"title": format!("Paging fixture {i:02}")}))).await
-                ["id"]
-                .clone(),
-        );
+    let tags = (0..91).map(|at| format!("Fixture tag {at:02}")).collect::<Vec<_>>();
+    for i in 0..65 {
+        let mut work = json!({"title": format!("Paging fixture {i:02}")});
+        if i == 0 {
+            work["tags"] = json!(tags);
+        }
+        ids.push(f.owner(Method::POST, "/works", Some(work)).await["id"].clone());
     }
+    let page = server.ok("search_collection", json!({"query":"Paging fixture","sort":"title"})).await;
+    let rest = server
+        .ok("search_collection", json!({"query":"Paging fixture","sort":"title","cursor":page["next"]}))
+        .await;
+    assert_eq!(page["matching"], ids.len());
+    assert!(rest["next"].is_null());
+    let found = [&page, &rest]
+        .into_iter()
+        .flat_map(|p| p["items"].as_array().unwrap())
+        .map(|work| work["id"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(found, ids);
+    let summary = &page["items"][0];
+    assert_eq!(summary["tags"].as_array().unwrap().len(), 12);
+    assert_eq!(summary["tag_count"], tags.len());
+    let first = server.ok("get_work", json!({"work_id":ids[0]})).await;
+    let next = server.ok("get_work", json!({"work_id":ids[0],"tag_offset":first["next_tag_offset"]})).await;
+    assert_eq!(first["work"]["tag_count"], tags.len());
+    assert!(next["next_tag_offset"].is_null());
+    let names =
+        [&first, &next].into_iter().flat_map(|p| p["work"]["tags"].as_array().unwrap()).collect::<Vec<_>>();
+    assert_eq!(json!(names), json!(tags));
     let long =
         server.ok("create_list", json!({"name": "Long list"})).await["list_id"].as_str().unwrap().to_owned();
     let mut revision = server.ok("get_list", json!({"list_id": long})).await["revision"].clone();

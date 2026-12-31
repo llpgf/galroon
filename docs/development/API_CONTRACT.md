@@ -357,9 +357,28 @@ Backups include this database automatically when present, using manifest version
 
 Their sync with Bangumi is under [Bangumi sync](../features/BANGUMI.md).
 
+## Term names
+
+`GET /api/term-names?lang=…` keeps `tags` keyed by source label and `traits` keyed by ID. The optional
+`tag_ids` map supplies translations for individual VNDB IDs. Prefer that entry when the source ID is known,
+then the name lookup, then the original text. When the same label has conflicting IDs, a name-only record
+keeps its original text instead of picking one of the edits.
+
 ## Statistics
 
-`GET /api/statistics?query=…` takes the query of `/api/collection` and returns everything the statistics page shows for the works it matches. It is read-only and open to read-only web sessions. Fields may be added; `people`, `sites`, `taste` and `records` are optional for clients that also talk to older Cores. See [Statistics](../features/STATISTICS.md) for the background requests to VNDB, what is stored, and how tags and traits are counted. `taste.kinks.other_tags` contains the other VNDB categories alongside the existing `tags` for erotic themes.
+`GET /api/statistics?query=…` takes the query of `/api/collection`. Read-only web sessions can use it. Three optional Boolean parameters go alongside `query`. Each defaults to `false` and changes only the analysis of the selection.
+
+| Parameter | When true |
+| --- | --- |
+| `favorites_only` | Only hearts count as liked works. By default a personal rating of at least 8 also counts. |
+| `distribution` | Return observed rows including singletons and rows with no liked members. `taste.likes.titles` holds the selected works once. The `matches` arrays for people, character traits and favourite voices contain zero-based indexes into it. |
+| `spoilers` | Include spoiler associations from saved VNDB pages and caches where available. Associations marked incorrect stay excluded. |
+
+`taste.options` echoes the three choices. `taste.coverage` reports linked works, incomplete works and works absent from a successful response. `taste.pending` counts missing cast caches across the collection. `taste.kinks.tags` contains erotic themes and `other_tags` the remaining VNDB tags. Rows without a known category have `unclassified: true`. Each tag's optional `matches` contains work references directly when a local name filter would return different works.
+
+`sites.points` includes every work with a personal score and at least one site score. Filter by non-null score on the chosen site and compare the resulting length with that site's `shared.count` before reporting a ranking. `sites.unplayed_all` contains compact references for all unplayed works, including null site scores. The per-site `unplayed` preview still contains up to 12 full records. `sites.pending` counts selected works awaiting scores. Optional `sites.vndb_error` reports an HTTP error from the last background request. It contains no request or response text.
+
+Older Cores can omit `people`, `sites`, `taste`, `records` and newer subfields. Start with only `query` and offer analysis controls when `taste.options` is present. A missing complete list or a short `points` array means the result is partial. See [Statistics](../features/STATISTICS.md) for the cache and counting rules.
 
 ## Bangumi two-way sync (schema 49)
 

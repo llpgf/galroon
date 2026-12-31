@@ -46,10 +46,33 @@ fn every_tag_and_trait_has_a_name_in_each_language() {
         assert_eq!(cells.len(), 5, "{line}");
         assert!(valid_term(cells[0]) && ids.insert(cells[0]), "{line}");
         assert!(cells[2..].iter().all(|name| valid_name(name) == Some(*name)), "{line}");
+        let (name, translations) = known().terms[cells[0]];
+        assert_eq!(name, cells[1]);
+        assert_eq!(translations, cells[2..]);
     }
-    assert_eq!(ids.iter().filter(|id| id.starts_with('g')).count(), 3020);
-    assert_eq!(ids.iter().filter(|id| id.starts_with('i')).count(), 3338);
+    for id in include_str!("../ero.txt").lines() {
+        assert!(ids.contains(id), "missing name for {id}");
+    }
 }
+#[tokio::test]
+async fn two_source_ids_with_the_same_label_keep_their_own_names() {
+    let (_t, app, owner) = collection();
+    app.db
+        .lock()
+        .unwrap()
+        .execute(
+            r#"INSERT INTO settings VALUES('vndb.term.g99998','{"name":"Brand New Tag","group":"tech"}')"#,
+            [],
+        )
+        .unwrap();
+    name_it(&app, &owner, "g99998", Some("技術譯名")).await.unwrap();
+    name_it(&app, &owner, "g99999", Some("題材譯名")).await.unwrap();
+    let table = names(&app, &owner, "zh-TW").await;
+    assert_eq!(table["tag_ids"]["g99998"], "技術譯名");
+    assert_eq!(table["tag_ids"]["g99999"], "題材譯名");
+    assert!(table["tags"]["Brand New Tag"].is_null());
+}
+
 #[tokio::test]
 async fn an_own_name_goes_first_and_the_service_only_fills_gaps() {
     let (_t, app, owner) = collection();
@@ -93,17 +116,38 @@ fn an_answer_gives_only_names_that_were_asked_for() {
 async fn the_translation_service_is_asked_for_what_is_missing() {
     use axum::{routing::post, Router};
     let (_t, app, owner) = collection();
-    let go = || fill(State(app.clone()), owner.clone(), Json(Language { lang: "zh-TW".into() }));
+    app.db
+        .lock()
+        .unwrap()
+        .execute_batch(
+            r#"
+        UPDATE settings SET value='{"name":"制服","group":"Hair"}' WHERE key='vndb.term.i99999';
+        INSERT INTO settings(key,value) VALUES ('vndb.term.i99998','{"name":"制服","group":"Clothes"}');
+    "#,
+        )
+        .unwrap();
+    let (tx, mut sent) = tokio::sync::mpsc::unbounded_channel();
     let service = Router::new().route(
         "/v1/chat/completions",
-        post(|Json(body): Json<Value>| async move {
-            let question = body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
-            let asked: Vec<Value> = serde_json::from_str(question).unwrap();
-            let names: serde_json::Map<_, _> = asked
-                .iter()
-                .map(|one| (one["id"].as_str().unwrap().to_owned(), json!(format!("譯{}", asked.len()))))
-                .collect();
-            Json(json!({"id":"1","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":json!(names).to_string()},"finish_reason":"stop"}]}))
+        post(move |Json(body): Json<Value>| {
+            let tx = tx.clone();
+            async move {
+                let question =
+                    body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
+                let asked: Vec<Value> = serde_json::from_str(question).unwrap();
+                let ids = asked.iter().map(|one| one["id"].as_str().unwrap().to_owned());
+                tx.send(ids.collect::<HashSet<_>>()).unwrap();
+                let names: serde_json::Map<_, _> = asked
+                    .iter()
+                    .filter(|one| asked.len() == 1 || one["id"] != "i99998")
+                    .map(|one| (one["id"].as_str().unwrap().to_owned(), json!(format!("譯{}", asked.len()))))
+                    .collect();
+                let reply = json!({"role":"assistant","content":json!(names).to_string()});
+                Json(json!({
+                    "id":"1", "object":"chat.completion", "model":"m",
+                    "choices":[{"index":0,"message":reply,"finish_reason":"stop"}]
+                }))
+            }
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -114,19 +158,46 @@ async fn the_translation_service_is_asked_for_what_is_missing() {
         &StoredSettings { base_url, model: "m".into(), ..StoredSettings::default() },
     )
     .unwrap();
-    assert_eq!(go().await.map_err(|e| e.0).unwrap().0["total"], 2);
-    for _ in 0..100 {
-        if !app.translation_batch.snapshot().running {
-            break;
+    for lang in LANGUAGES {
+        let go = || fill(State(app.clone()), owner.clone(), Json(Language { lang: lang.into() }));
+        let gaps = || {
+            entries(&app.db.read(), lang, &Default::default())
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.text.is_none())
+                .map(|e| e.term)
+                .collect::<HashSet<_>>()
+        };
+        for count in [3, 1] {
+            let wanted = gaps();
+            assert_eq!(wanted.len(), count);
+            if count == 1 && lang == "zh-TW" {
+                name_it(&app, &owner, "i99998", Some("手動")).await.unwrap();
+                break;
+            }
+            assert_eq!(go().await.map_err(|e| e.0).unwrap().0["total"], count);
+            for _ in 0..100 {
+                if !app.translation_batch.snapshot().running {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let done = app.translation_batch.snapshot();
+            assert_eq!(sent.try_recv().unwrap(), wanted);
+            assert_eq!(
+                (done.running, done.translated, done.failed),
+                if count == 3 { (false, 2, 1) } else { (false, 1, 0) },
+                "{:?}",
+                done.last_error
+            );
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(gaps().is_empty());
+        assert_eq!(go().await.map_err(|e| e.0).unwrap().0["total"], 0);
+        let now = names(&app, &owner, lang).await;
+        assert_eq!(now["tags"]["Brand New Tag"], "譯3");
+        assert_eq!(now["traits"]["i99999"], "譯3");
+        assert_eq!(now["traits"]["i99998"], if lang == "zh-TW" { "手動" } else { "譯1" });
     }
-    let done = app.translation_batch.snapshot();
-    assert_eq!((done.running, done.translated, done.failed), (false, 2, 0), "{:?}", done.last_error);
-    let now = names(&app, &owner, "zh-TW").await;
-    assert_eq!((&now["tags"]["Brand New Tag"], &now["traits"]["i99999"]), (&json!("譯2"), &json!("譯2")));
-    assert_eq!(listed(&app, &owner).await["missing"], 0);
-    assert_eq!(go().await.map_err(|e| e.0).unwrap().0["total"], 0);
     server.abort();
 }
 
@@ -141,7 +212,8 @@ fn store_tags_have_both_translations_and_unique_source_names() {
         assert!(cells[1..].iter().all(|name| valid_name(name) == Some(*name)), "{line}");
         assert_eq!(spoken(name).collect::<Vec<_>>(), [cells[1], cells[2], name]);
     }
-    assert_eq!(known().tags.len(), 3020 + names.len() + FORMER_TAGS.len());
+    let tags = TABLE.lines().filter(|line| line.starts_with('g')).count();
+    assert_eq!(known().tags.len(), tags + names.len() + FORMER_TAGS.len());
 }
 
 #[tokio::test]

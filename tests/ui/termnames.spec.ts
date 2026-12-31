@@ -1,7 +1,7 @@
 // VNDB's tags and traits in the language of the interface, and one's own names for them, against a real Core.
 import { expect, test, type Page } from '@playwright/test';
 import type { Work } from '../../src/core/api.ts';
-import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
+import { ORIGIN, connect, favour, setStage, type Stage } from './stage.ts';
 
 const OUT = process.env.GALROON_UI_OUT;
 let stage: Stage, page: Page, errors: string[], asked: URL[];
@@ -238,3 +238,78 @@ test('a ranking can find a rare tag beyond forty and cover privacy leaves text i
   await expect(page.locator('.stats-kinks')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
+
+for (const [language, width] of [
+  ['en', 1440],
+  ['zh-TW', 390],
+  ['zh-CN', 700],
+  ['ja', 701],
+] as const) {
+  test(`full distribution, hearts and spoiler scope use the same works in ${language}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(90000);
+    await start(browser, language, width);
+    await favour(stage.core, ['s902']);
+    const endpoint = '/statistics?distribution=true&favorites_only=true&spoilers=true';
+    await expect
+      .poll(async () => (await stage.core.api(endpoint)).taste.pending, {
+        timeout: 60000,
+      })
+      .toBe(0);
+    const data = await stage.core.api(endpoint);
+    const likes = page.locator('[aria-labelledby="stats-likes"]');
+    const themes = page.locator('[aria-labelledby="stats-kinks"]');
+    await go('#/stats');
+    const full = likes.getByRole('radio').last();
+    await full.click();
+    await expect(full).toBeChecked();
+    await likes.getByRole('checkbox').first().check();
+    await expect(themes.getByRole('checkbox').first()).toBeChecked();
+    const answer = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/api/statistics' &&
+        ['distribution', 'favorites_only', 'spoilers'].every(key => url.searchParams.get(key) === 'true')
+      );
+    });
+    await themes.getByRole('checkbox').last().check();
+    const actual = await (await answer).json();
+    expect(actual.found).toEqual(data.found);
+    expect(actual.taste.likes.works).toEqual(data.taste.likes.works);
+    await expect(likes.getByRole('checkbox').last()).toBeChecked();
+    const search = likes.getByRole('searchbox');
+    // A saved detail page can supersede a cached trait while the switches are being changed.
+    // Compare the rendered members with the same response, including its title indexes.
+    const { characters, voices, titles } = actual.taste.likes;
+    const trait = characters.traits.find((t: { matches: number[] }) => t.matches.length);
+    await search.fill(trait.id);
+    const row = likes
+      .locator('.stats-shares button')
+      .filter({ has: page.locator(`[title="${trait.label}"]`) })
+      .first();
+    await expect(row.locator('.stats-count small')).toHaveText(trait.all + '/' + characters.characters.all);
+    await row.click();
+    const members = likes.locator('.stats-tag-matches li');
+    await expect(members).toHaveText(trait.matches.map((i: number) => titles[i].title));
+    await search.clear();
+    await likes.locator('.stats-tag-matches > button').click();
+    const voice = voices[0];
+    expect(voice.matches).toHaveLength(voice.count);
+    await search.fill(voice.id);
+    const card = likes.locator('.stats-voices button').first();
+    await expect(card).toContainText('/' + voice.with_traits + ' · ');
+    await card.click();
+    await expect(members).toHaveText(voice.matches.map((i: number) => titles[i].title));
+    await likes.locator('.stats-tag-matches > button').last().click();
+    await search.clear();
+    await likes.evaluate(node => window.scrollBy(0, node.getBoundingClientRect().top - 155));
+    await picture('distribution-' + language);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(
+      0,
+    );
+    await likes.getByRole('radio').first().click();
+    await expect(search).toHaveCount(0);
+    await expect(likes.getByRole('checkbox').last()).toBeChecked();
+  });
+}

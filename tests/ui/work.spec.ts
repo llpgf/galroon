@@ -320,3 +320,59 @@ test('hides a character after review and can bring it back from the history', as
   await button('Save changes', sheet()).click();
   await expect(cast).toHaveCount(before);
 });
+
+test('a collection cover stays visible when the detail page receives a high source rating', async () => {
+  const work = await byTitle(ONE);
+  const path = `/works/${work.id}/exploration`;
+  const data = await stage.core.api(path + '?spoilers=false');
+  data.vn.image = { url: work.cover, sexual: 2, violence: 0 };
+  await page.route(`**/api${path}**`, route => route.fulfill({ json: data }));
+  await page.goto(`${ORIGIN}/#/home`);
+  const cover = page.locator(`.home-row [data-cover="${work.id}"] .cover-art`);
+  await expect(cover).toBeVisible();
+  const src = await cover.evaluate((img: HTMLImageElement) => img.src);
+  // Reloading creates a fresh blob URL even for the same saved picture.
+  const contents = async (img: HTMLImageElement) => {
+    const bytes = await (await fetch(img.src)).arrayBuffer();
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  };
+  const saved = await cover.evaluate(contents);
+  await cover.click();
+  await expect(page.locator('.cast-character').first()).toBeVisible();
+  await expect(page.locator('.work-cover .cover-art')).toHaveAttribute('src', src);
+  await expect(page.locator('.work-ambient img').last()).toHaveAttribute('src', src);
+
+  for (const width of [390, 700, 701]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.reload();
+    await expect(page.locator('.cast-character').first()).toBeVisible();
+    const picture = page.locator('.work-cover .cover-art');
+    await expect(picture).toBeVisible();
+    expect(await picture.evaluate(contents)).toEqual(saved);
+  }
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await page.evaluate(() => localStorage.setItem('galroon.safe', 'true'));
+  await page.reload();
+  await expect(page.locator('.cast-character').first()).toBeVisible();
+  await expect(page.locator('.work-cover .drawn-cover')).toBeVisible();
+  await expect(page.locator('.work-cover img, .work-ambient img')).toHaveCount(0);
+});
+
+test('a fallback image follows the rating preference when the collection has no cover', async () => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('galroon.hideRated') === null) localStorage.setItem('galroon.hideRated', 'true');
+  });
+  const work = await byTitle(ONE);
+  const path = `/works/${work.id}`;
+  const data = await stage.core.api(path + '/exploration?spoilers=false');
+  data.vn.image = { url: work.cover, violence: 2 };
+  await page.route(`**/api${path}`, route => route.fulfill({ json: { ...work, cover: '' } }));
+  await page.route(`**/api${path}/exploration**`, route => route.fulfill({ json: data }));
+  await openWork(ONE);
+  await expect(page.locator('.work-cover')).toHaveAttribute('title', 'Hidden by image rating');
+  await expect(page.locator('.work-cover img')).toHaveCount(0);
+
+  await page.evaluate(() => localStorage.setItem('galroon.hideRated', 'false'));
+  await page.reload();
+  await expect(page.locator('.work-cover .cover-art')).toBeVisible();
+});

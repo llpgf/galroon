@@ -417,3 +417,60 @@ test('a list made from a work stands in the sidebar as soon as the work is on it
   await expect(toast()).toContainText('Straight away');
   await expect(side()).toContainText('Straight away', { timeout: 700 });
 });
+
+test('keeps the same works across collection pages, statistics, smart lists and CSV', async () => {
+  const core = stage.core;
+  const works = [];
+  for (let n = 0; n < 65; n++) {
+    const title = 'Tides ' + n;
+    const { id } = await core.api<{ id: string }>('/works', { title, original_title: title });
+    works.push({ id, title });
+  }
+  const ids = works.map(work => work.id).sort();
+  await core.api('/custom-tags', { name: 'Tides', work_ids: ids });
+  const tags = await core.api<{ id: string; name: string }[]>('/custom-tags');
+  const tag = tags.find(tag => tag.name === 'Tides')!.id;
+  const query = new URLSearchParams({ query: JSON.stringify({ filters: { tags: ['custom:' + tag] } }) });
+  const first = await core.api('/collection?' + query);
+  expect(first.items).toHaveLength(60);
+  const second = await core.api('/collection?' + query + '&before=' + encodeURIComponent(first.next));
+  expect([...first.items, ...second.items].map(work => work.id).sort()).toEqual(ids);
+  const stats = await core.api('/statistics?' + query);
+  expect(stats.found.count).toBe(ids.length);
+  expect(stats.sites.unplayed_all.map((work: { id: string }) => work.id).sort()).toEqual(ids);
+
+  const id = randomUUID(),
+    path = '/smart-lists/' + id;
+  const predicate = { field: 'personal_tags', mode: 'any', values: [tag] };
+  const definition = {
+    schema_version: 1,
+    scope: 'collection',
+    sort: 'title',
+    descending: false,
+    rule: { kind: 'group', join: 'all', children: [{ kind: 'field', predicate }] },
+  };
+  await core.api(path, {
+    request_id: randomUUID(),
+    revision: 0,
+    edit: { action: 'save', name: 'Tides', description: '', pinned: false, definition },
+  });
+  await core.api(path + '/compute', { request_id: randomUUID(), revision: 1 });
+  let result = await core.api(path + '/results');
+  const keys: string[] = [];
+  for (;;) {
+    for (const entry of result.entries) keys.push(entry.work_key);
+    if (result.next_after == null) break;
+    result = await core.api(
+      path + '/results?' + new URLSearchParams({ snapshot: result.snapshot, after: result.next_after }),
+    );
+  }
+  expect(keys.sort()).toEqual(ids.map(id => 'local:' + id));
+  await go('#/lists/smart/' + id);
+  await page.locator('.list-actions').getByRole('button', { name: 'More' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Export as CSV' }).click(),
+  ]);
+  const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n').slice(1);
+  expect(lines.map(line => line.split(',')[1]).sort()).toEqual(works.map(work => work.title).sort());
+});

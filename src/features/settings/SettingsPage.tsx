@@ -87,6 +87,8 @@ export function SettingsPage() {
         ...(isDesktop ? [{ row: 'text-size', keys: ['textSize', 'textSizeHint'] }] : []),
         { row: 'language', keys: ['language'] },
         { row: 'safe', keys: ['safeMode', 'safeHint'] },
+        { row: 'hide-rated', keys: ['hideRated', 'hideRatedHint'] },
+        { row: 'hide-text', keys: ['hideText', 'hideTextHint'] },
         { row: 'titles', keys: ['titleDisplay', 'titleDisplayHint'] },
         { row: 'names', keys: ['nameDisplay', 'nameDisplayHint'] },
       ],
