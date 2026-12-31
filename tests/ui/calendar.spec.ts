@@ -158,6 +158,7 @@ for (const width of [1440, 1000, 390])
     // Five to six reads, so each is a little quicker than in the row.
     await open(width, 120);
     await expand();
+    await expect(calendar().getByText(/official Japanese Windows release/)).toBeVisible();
     await expect(agenda()).toContainText('Studio');
     await place();
     await page.screenshot({ path: `test-output/ui/calendar-month-${width}.png` });

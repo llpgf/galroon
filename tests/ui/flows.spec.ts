@@ -310,6 +310,7 @@ test('finds a work by its Chinese title on Bangumi and Steam, as the one VNDB ha
   const said = page.getByRole('option', { name: 'Found online' });
   await expect(said).toContainText(/^Found online: VNDB 0 · Bangumi 2 · Steam 2/);
   await expect(said).toContainText('without an account');
+  await expect(said).toContainText('Steam · US and Japan stores');
   await expect(from('Bangumi').first()).toContainText('Seiya no Crown Maiden');
   await expect(from('Bangumi').first()).toContainText('圣夜的王冠少女');
 
@@ -381,7 +382,8 @@ test('keeps the row chosen when a slower site adds something above it', async ()
   await page.keyboard.press('ArrowDown');
   await expect(someone).toHaveAttribute('aria-selected', 'true');
   release();
-  await expect(said).toHaveText('Found online: VNDB 2+ · Bangumi 2 · Steam 0');
+  await expect(said).toContainText('Found online: VNDB 2+ · Bangumi 2 · Steam 0');
+  await expect(said.locator('small')).toHaveText('Steam · US and Japan stores');
   await expect(page.getByRole('option')).toHaveCount(5);
   await expect(someone).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('option', { selected: true })).toHaveCount(1);

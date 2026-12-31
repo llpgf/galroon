@@ -61,7 +61,10 @@ const en = {
   paletteOnlineOpen: 'Open on {{site}}',
   paletteOnlineNone: 'Nothing for “{{query}}” on {{sites}}.',
   paletteOnlineBecause: '{{site}}: {{reason}}',
-  paletteOnlineLimited: 'Bangumi was asked without an account and leaves out adult games.',
+  paletteOnlineLimited: 'Bangumi was searched without an account. Only public results are shown.',
+  paletteSteamScope: 'Steam · US and Japan stores',
+  homeCalendarScope:
+    'VNDB · Each work appears once, on its first complete official Japanese Windows release this month. Patches are excluded.',
   paletteOnlineAway: 'Opens in the browser',
   paletteOnlineOld: 'This Galroon Core cannot search online from here yet. Update it first.',
   paletteOnline_work: 'Works online',

@@ -121,6 +121,7 @@ export function ReleaseCalendar({
           </IconButton>
         </div>
       </header>
+      {open && <p className="hint">{t('homeCalendarScope')}</p>}
       {problem && <Notice tone="warn">{problem}</Notice>}
       {open ? (
         <ReleaseMonth

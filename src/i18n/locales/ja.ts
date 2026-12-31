@@ -63,7 +63,10 @@ export const ja: Words = {
   paletteOnlineOpen: '{{site}} で開く',
   paletteOnlineNone: '{{sites}} にも「{{query}}」は見つかりません。',
   paletteOnlineBecause: '{{site}}：{{reason}}',
-  paletteOnlineLimited: 'Bangumi のアカウントが未接続のため、成人向け作品は表示されません。',
+  paletteOnlineLimited: 'Bangumi は未ログインのため、公開検索結果のみを表示しています。',
+  paletteSteamScope: 'Steam · 米国と日本のストア',
+  homeCalendarScope:
+    'VNDB · 日本語の Windows 向け公式製品版が対象です。パッチを除き、作品ごとに当月最初の発売日を表示します。',
   paletteOnlineAway: 'ブラウザーで開く',
   paletteOnlineOld: 'この Galroon Core はまだネット検索に対応していません。先に更新してください。',
   paletteOnline_work: 'ネット上の作品',
