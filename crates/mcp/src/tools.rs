@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const MAX_OUTPUT: usize = 100_000;
+const MAX_ITEMS: usize = 80;
 const STATUSES: [&str; 6] = ["none", "backlog", "playing", "completed", "on_hold", "dropped"];
 const KINDS: [&str; 7] = ["main", "patch", "extra", "soundtrack", "drama", "save", "unknown"];
 
@@ -93,7 +94,7 @@ pub fn definitions() -> Vec<Value> {
     let revision = |what: &str| json!({"type": "integer", "description": format!("Current {what} revision, read just before editing")});
     vec![
         tool("galroon_overview", "Collection overview", "Collection name, counts (works, resources, unassigned resources, files), open issue count and what the owner allows this connection to change (`allowed`). Start here.", true, json!({}), &[]),
-        tool("search_collection", "Search collection", "Search and filter works in the collection. Returns up to 60 compact works per page plus totals.", true, json!({
+        tool("search_collection", "Search collection", "Search and filter works in the collection. Returns up to 60 works per page. Each has a 12-tag preview and tag_count. Use get_work to read all tags.", true, json!({
             "query": {"type": "string", "description": "Fuzzy title/alias/studio search"},
             "status": {"type": "string", "enum": ["all", "favorite", "none", "backlog", "playing", "completed", "on_hold", "dropped"], "description": "none = no play status yet"},
             "sort": {"type": "string", "enum": ["added", "title", "newest", "oldest", "status_changed", "released", "rating"], "description": "newest/oldest go by release year, rating by the user's own score"},
@@ -104,7 +105,10 @@ pub fn definitions() -> Vec<Value> {
             "availability": {"type": "string", "enum": ["available", "missing", "unverified", "offline", "unknown", "no_resources"]},
             "cursor": cursor,
         }), &[]),
-        tool("get_work", "Get work", "Full details of one work, with its resources (files/folders) and editions.", true, json!({"work_id": {"type": "string"}}), &["work_id"]),
+        tool("get_work", "Get work", "Read work details, resources and editions. Long fields are compacted. Read tags in pages of 80 using next_tag_offset until null.", true, json!({
+            "work_id": {"type": "string"},
+            "tag_offset": {"type": "integer", "minimum": 0, "description": "next_tag_offset from the previous response for this work"}
+        }), &["work_id"]),
         tool("list_resources", "List resources", "Scanned folders/files. Use status=unmatched to find resources not yet matched to a work.", true, json!({
             "status": {"type": "string", "enum": ["matched", "unmatched"]},
             "query": {"type": "string", "description": "Search by path/title"},
@@ -287,8 +291,11 @@ fn pick(v: &Value, keys: &[&str]) -> Value {
     Value::Object(out)
 }
 
-fn names(v: &Value, limit: usize) -> Value {
-    json!(galroon_core::collection_query::tag_names(v).into_iter().take(limit).collect::<Vec<_>>())
+fn tag_preview(out: &mut Value, tags: &Value, limit: usize) {
+    let mut names = galroon_core::collection_query::tag_names(tags);
+    out["tag_count"] = json!(names.len());
+    names.truncate(limit);
+    out["tags"] = json!(names);
 }
 
 fn clip(s: &str, limit: usize) -> String {
@@ -303,9 +310,9 @@ fn bounded(v: &Value) -> Value {
     match v {
         Value::String(s) => json!(clip(s, 600)),
         Value::Array(items) => {
-            let mut out: Vec<Value> = items.iter().take(80).map(bounded).collect();
-            if items.len() > 80 {
-                out.push(json!(format!("… {} more", items.len() - 80)));
+            let mut out: Vec<Value> = items.iter().take(MAX_ITEMS).map(bounded).collect();
+            if items.len() > MAX_ITEMS {
+                out.push(json!(format!("… {} more", items.len() - MAX_ITEMS)));
             }
             Value::Array(out)
         }
@@ -336,7 +343,7 @@ fn work(v: &Value) -> Value {
             "revision",
         ],
     );
-    out["tags"] = names(&v["tags"], 12);
+    tag_preview(&mut out, &v["tags"], 12);
     if let Some(notes) = v["notes"].as_str().filter(|s| !s.is_empty()) {
         out["notes"] = json!(clip(notes, 200));
     }
@@ -377,7 +384,7 @@ fn candidate(v: &Value) -> Value {
         .as_array()
         .map(|d| d.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>())
         .unwrap_or_default());
-    out["tags"] = names(&v["tags"], 8);
+    tag_preview(&mut out, &v["tags"], 8);
     if let Some(d) = v["description"].as_str() {
         out["description"] = json!(clip(d, 240));
     }
@@ -465,10 +472,29 @@ async fn dispatch(core: &Core, name: &str, args: &Value) -> R<Value> {
         }
         "get_work" => {
             let id = segment(need(args, "work_id")?)?;
+            let offset = match args.get("tag_offset") {
+                None => 0,
+                Some(value) => value
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("tag_offset must be a non-negative integer")?,
+            };
             let (detail_path, assets_path) = (format!("/works/{id}"), format!("/works/{id}/assets"));
-            let (detail, assets) =
+            let (mut detail, assets) =
                 tokio::try_join!(core.get(&detail_path, &[]), core.get(&assets_path, &[]))?;
-            Ok(json!({"work": bounded(&detail), "assets": bounded(&assets)}))
+            let mut next = None;
+            if let Some(tags) = detail["tags"].as_array_mut() {
+                let count = tags.len();
+                let start = offset.min(count);
+                let end = (start + MAX_ITEMS).min(count);
+                if end < count {
+                    next = Some(end);
+                }
+                tags.truncate(end);
+                tags.drain(..start);
+                detail["tag_count"] = json!(count);
+            }
+            Ok(json!({"work": bounded(&detail), "assets": bounded(&assets), "next_tag_offset": next}))
         }
         "list_resources" => {
             let mut params = Vec::new();
