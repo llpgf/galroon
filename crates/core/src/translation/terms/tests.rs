@@ -46,10 +46,13 @@ fn every_tag_and_trait_has_a_name_in_each_language() {
         assert_eq!(cells.len(), 5, "{line}");
         assert!(valid_term(cells[0]) && ids.insert(cells[0]), "{line}");
         assert!(cells[2..].iter().all(|name| valid_name(name) == Some(*name)), "{line}");
+        let (name, translations) = known().terms[cells[0]];
+        assert_eq!(name, cells[1]);
+        assert_eq!(translations, cells[2..]);
     }
-    // The shipped vocabulary is a baseline, not a ceiling for later imports.
-    assert!(ids.iter().filter(|id| id.starts_with('g')).count() >= 3020);
-    assert!(ids.iter().filter(|id| id.starts_with('i')).count() >= 3338);
+    for id in include_str!("../ero.txt").lines() {
+        assert!(ids.contains(id), "missing name for {id}");
+    }
 }
 #[tokio::test]
 async fn an_own_name_goes_first_and_the_service_only_fills_gaps() {
