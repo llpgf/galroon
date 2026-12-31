@@ -708,6 +708,30 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
 .stats-note + .stats-keys {
   margin-top: 12px;
 }
+.stats-analysis-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-bottom: 8px;
+}
+.stats .stats-shares[data-counts] :is(button, div) {
+  grid-template-columns: minmax(0, 1.1fr) minmax(24px, 1fr) auto;
+  min-height: 44px;
+}
+.stats-shares[data-counts] .stats-count {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-shares[data-counts] small {
+  text-align: end;
+}
+.stats-shares[data-counts] .stats-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
+}
 .stats-likes,
 .stats-kinks {
   display: grid;
@@ -808,7 +832,7 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   background: var(--bar);
   box-shadow: 0 0 0 2px var(--bg);
 }
-.stats-span i:first-child {
+.stats-span i:first-child:not(:only-child) {
   top: 3.5px;
   left: min(var(--from), var(--to));
   width: max(var(--from) - var(--to), var(--to) - var(--from));
@@ -818,7 +842,7 @@ button.stats-figure:is(:hover, [aria-pressed="true"]) strong {
   background: color-mix(in srgb, var(--pink) 45%, transparent);
   box-shadow: none;
 }
-.stats-span i:last-child {
+.stats-span i:last-child:not(:only-child) {
   left: var(--to);
   background: var(--pink);
 }

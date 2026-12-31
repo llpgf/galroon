@@ -51,12 +51,18 @@ export type ScoreSite = 'vndb' | 'bangumi';
 /** How many of the favourites have something, and how many of all. */
 export type Share = { liked: number; all: number };
 export type Compared = Share & { label: string };
+export type TasteWork = { id: string; title: string; original: string };
 type Theme = Compared & {
-  matches?: { id: string; title: string; original: string }[];
+  matches?: TasteWork[];
+  unclassified?: boolean;
   id: string;
   value?: string | null;
 };
+type TasteOptions = { favorites_only: boolean; distribution: boolean; spoilers: boolean };
 export type Taste = {
+  /** Present only when Core supports changing these scopes. */
+  options?: TasteOptions;
+  coverage?: { linked: number; incomplete: number; unavailable: number };
   /** Works and characters that Core still has to ask VNDB about. */
   pending: number;
   kinks: {
@@ -70,12 +76,30 @@ export type Taste = {
   };
   likes: {
     works: Share;
+    /** In distribution mode, every matches array indexes this same list. */
+    titles?: TasteWork[];
     tags: (Compared & { value: string })[];
     studios: (Compared & { value: string })[];
-    people: Partial<Record<Craft, (Compared & { id: string; original: string | null })[]>>;
-    characters: { characters: Share; marked: number; traits: (Compared & { id: string; group: string })[] };
+    people: Partial<
+      Record<Craft, (Compared & { id: string; original: string | null; matches?: number[] })[]>
+    >;
+    characters: {
+      characters: Share;
+      marked: number;
+      traits: (Compared & { id: string; group: string; matches?: number[] })[];
+      incomplete?: number;
+    };
     /** An older Core sends the names of the traits only. */
-    voices: (Person & { characters: number; traits: string[]; trait_ids?: string[] })[];
+    voices: (Person & {
+      characters: number;
+      traits: string[];
+      trait_ids?: string[];
+      trait_groups?: string[];
+      trait_counts?: Share[];
+      with_traits?: number;
+      cast_size?: number;
+      matches?: number[];
+    })[];
   };
 };
 export type Statistics = {
@@ -91,7 +115,12 @@ export type Statistics = {
   languages: Ranking<Named>;
   /** Missing from a Core up to 0.6.6, which counts the whole collection only and knows nothing of what follows. */
   people?: Record<Craft, Ranking<Person>> & { pending: boolean };
-  sites?: Record<ScoreSite, SiteScores> & { points: Point[]; pending: number; unplayed_all?: SiteWork[] };
+  sites?: Record<ScoreSite, SiteScores> & {
+    points: Point[];
+    pending: number;
+    unplayed_all?: SiteWork[];
+    vndb_error?: number;
+  };
   taste?: Taste;
   records?: { kind: 'best' | 'largest' | 'newest' | 'oldest'; work: Work; bytes: number }[];
 };
@@ -185,10 +214,13 @@ function remember(key: string, data: Statistics) {
 const LOOKS = 200,
   lookAgain = (looks: number) => (looks < 24 ? 5000 : 20_000);
 
-export function useStatistics(scope: Choice[], locale: string, generation: number) {
+export function useStatistics({ scope, analysis }: View, locale: string, generation: number) {
   const { status, filters } = asFilters(scope);
   const query = JSON.stringify({ filters, query: '', status, sort: 'added', titleMode: 'display', locale });
-  const key = collectionStorageKey('statistics') + '|' + query;
+  const params = new URLSearchParams({ query });
+  for (const [option, active] of Object.entries(analysis)) if (active) params.set(option, 'true');
+  const search = '?' + params;
+  const key = collectionStorageKey('statistics') + '|' + search;
   const [state, setState] = useState<{ key: string; data: Statistics | null; error: string }>({
     key: '',
     data: null,
@@ -199,21 +231,25 @@ export function useStatistics(scope: Choice[], locale: string, generation: numbe
     const controller = new AbortController(),
       { signal } = controller;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const search = '?' + new URLSearchParams({ query });
     const read = async (looks: number) => {
       try {
         const data = await retryWhileBusy(
           () =>
             readApi<Statistics>('/statistics' + search, signal).catch(async error => {
               if (!(error instanceof ApiRequestError) || ![403, 404].includes(error.status)) throw error;
-              return fromCollection(await readApi<CollectionPage>('/collection' + search, signal));
+              return fromCollection(
+                await readApi<CollectionPage>('/collection?' + new URLSearchParams({ query }), signal),
+              );
             }),
           signal,
         );
         if (signal.aborted) return;
         remember(key, data);
         setState({ key, data, error: '' });
-        if (looks < LOOKS && (data.people?.pending || data.sites?.pending || data.taste?.pending))
+        if (
+          looks < LOOKS &&
+          (data.people?.pending || data.sites?.pending || data.sites?.vndb_error || data.taste?.pending)
+        )
           timer = setTimeout(() => void read(looks + 1), lookAgain(looks));
       } catch (error) {
         if (signal.aborted) return;
@@ -226,7 +262,7 @@ export function useStatistics(scope: Choice[], locale: string, generation: numbe
       clearTimeout(timer);
       controller.abort();
     };
-  }, [key, query, generation, retry]);
+  }, [key, query, search, generation, retry]);
   const current = state.key === key;
   const known = current ? null : remembered.get(key);
   return {
@@ -247,6 +283,7 @@ export type Measure = 'count' | 'bytes';
 /** Everything the person set on the page. */
 export type View = {
   scope: Choice[];
+  analysis: TasteOptions;
   measure: Measure;
   stacked: boolean;
   site: ScoreSite;
@@ -256,6 +293,7 @@ export type View = {
 };
 export const START: View = {
   scope: [],
+  analysis: { favorites_only: false, distribution: false, spoilers: false },
   measure: 'count',
   stacked: false,
   site: 'vndb',

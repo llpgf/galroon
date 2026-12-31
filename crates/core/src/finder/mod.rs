@@ -180,7 +180,7 @@ const CRAFTS: [(&str, &[&str]); 4] = [
     ("art", &["art", "chardesign"]),
     ("music", &["music", "songs"]),
 ];
-pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
+pub(crate) fn credits(a: &App, spoilers: bool) -> Result<Credits, ApiError> {
     let all = a.finder.snapshot(a)?;
     let crafts = CRAFTS.map(|(craft, roles)| {
         let people = all.entities.iter().filter(|entity| entity.kind == Kind::Person).filter_map(|entity| {
@@ -206,7 +206,7 @@ pub(crate) fn credits(a: &App) -> Result<Credits, ApiError> {
             [crate::db::now()],
             |r| r.get::<_, bool>(0),
         )?;
-    Ok(Credits { crafts: crafts.into(), pending, pages: a.finder.page_terms(a)? })
+    Ok(Credits { crafts: crafts.into(), pending, pages: a.finder.page_terms(a, spoilers)? })
 }
 
 #[derive(Deserialize)]

@@ -542,11 +542,17 @@ test('compares every shared work and distinguishes a truncated reply from agreem
   await expect(comparisons).toContainText('less than 0.5');
   data.sites.points = points.slice(0, 2000);
   delete data.sites.unplayed_all;
+  delete data.taste.options;
+  data.sites.vndb_error = 403;
   await page.reload();
   await section.getByRole('radio', { name: 'VNDB' }).click();
+  await expect(section).toContainText('VNDB denied the last statistics request (HTTP 403)');
   await expect(comparisons).toContainText('Ratings available for 2000 of 2001');
   await expect(comparisons).not.toContainText('less than 0.5');
   await expect(section.locator('.stats-gems details')).toHaveCount(0);
+  data.sites.vndb_error = 429;
+  await page.reload();
+  await expect(section).toContainText('VNDB rate limit reached (HTTP 429)');
 });
 
 test('ranks studios and people in the order that is asked for', async () => {

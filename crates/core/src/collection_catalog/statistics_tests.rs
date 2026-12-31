@@ -1,5 +1,6 @@
 use super::*;
 use crate::finder::Person;
+use std::collections::BTreeSet;
 
 fn collection() -> (tempfile::TempDir, crate::db::Db) {
     let temp = tempfile::tempdir().unwrap();
@@ -24,6 +25,9 @@ fn collection() -> (tempfile::TempDir, crate::db::Db) {
     (temp, db)
 }
 fn stats(db: &crate::db::Db, change: impl FnOnce(&mut Query)) -> Value {
+    stats_with(db, change, &StatisticsRequest::default())
+}
+fn stats_with(db: &crate::db::Db, change: impl FnOnce(&mut Query), options: &StatisticsRequest) -> Value {
     let mut query = Query::default();
     change(&mut query);
     let person = |id: &str, works: &[&str]| Person {
@@ -35,7 +39,8 @@ fn stats(db: &crate::db::Db, change: impl FnOnce(&mut Query)) -> Value {
     let people = vec![person("s1", &["a", "c", "gone"]), person("s2", &["b"])];
     let credits = Credits { pages: Default::default(), crafts: vec![("voice", people)], pending: false };
     let roots = Roots::from([("r".into(), true)]);
-    read(&db.lock().unwrap(), &roots, &query, &credits, None, &|| false).unwrap_or_else(|e| panic!("{}", e.0))
+    read(&db.lock().unwrap(), &roots, &query, &credits, options, None, &|| false)
+        .unwrap_or_else(|e| panic!("{}", e.0))
 }
 fn row<'a>(ranking: &'a Value, label: &str) -> &'a Value {
     let rows = ranking["rows"].as_array().unwrap();
@@ -383,11 +388,19 @@ fn saved_pages_override_stale_names_groups_and_membership() {
             ]}}),
         )
         .unwrap();
-    let credits = crate::finder::credits(&app).map_err(|e| e.0).unwrap();
+    let credits = crate::finder::credits(&app, false).map_err(|e| e.0).unwrap();
     assert!(credits.pending);
-    let stats = read(&app.db.read(), &Roots::default(), &Query::default(), &credits, None, &|| false)
-        .map_err(|e| e.0)
-        .unwrap();
+    let stats = read(
+        &app.db.read(),
+        &Roots::default(),
+        &Query::default(),
+        &credits,
+        &StatisticsRequest::default(),
+        None,
+        &|| false,
+    )
+    .map_err(|e| e.0)
+    .unwrap();
     let k = &stats["taste"]["kinks"];
     assert_eq!(k["tags"][0]["id"], "g1090");
     assert_eq!(k["tags"][0]["matches"][0]["id"], "w");
@@ -400,4 +413,128 @@ fn saved_pages_override_stale_names_groups_and_membership() {
             {"group":"Role","rows":[{"id":"i80","label":"Added","all":1}]}
         ])
     );
+}
+
+#[test]
+fn distribution_includes_singletons_and_non_favorites_without_changing_the_selection() {
+    let (_t, db) = collection();
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            r#"
+        UPDATE works SET personal_rating=85 WHERE id='b';
+        INSERT INTO settings VALUES
+          ('vndb.cast.v1','{"characters":[[1,13,[11,11]]]}'),
+          ('vndb.cast.v2','{"characters":[[1,13,[11,12]],[2,null,[12]]]}'),
+          ('vndb.term.i11','{"name":"One","group":"Hair"}'),
+          ('vndb.term.i12','{"name":"Two"}');
+        UPDATE settings SET value=json_set(value,'$.voices',json('[[7,1],[7,3]]')) WHERE key='vndb.score.v1';
+        INSERT INTO entity_favourites(entity_id,added,data) VALUES('c1',1,'{}'),('s7',1,'{"name":"Seven"}');
+    "#,
+        )
+        .unwrap();
+    let regular = stats(&db, |_| {});
+    let options = StatisticsRequest { favorites_only: true, distribution: true, ..Default::default() };
+    let full = stats_with(&db, |_| {}, &options);
+    assert_eq!(regular["found"], full["found"]);
+    assert_eq!(regular["taste"]["likes"]["works"]["liked"], 2);
+    assert_eq!(regular["taste"]["likes"]["characters"]["traits"], json!([]));
+    let likes = &full["taste"]["likes"];
+    assert_eq!(likes["works"], json!({"liked":1,"all":5}));
+    assert_eq!(likes["people"]["voice"][1]["liked"], 0);
+    assert_eq!(likes["people"]["voice"][1]["all"], 1);
+    let member_ids = |row: &Value| {
+        row["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pos| likes["titles"][pos.as_u64().unwrap() as usize]["id"].as_str().unwrap())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(member_ids(&likes["people"]["voice"][1]), BTreeSet::from(["b"]));
+    let voice = &likes["voices"][0];
+    assert_eq!(member_ids(voice), BTreeSet::from(["a"]));
+    assert_eq!(voice["characters"], 2);
+    assert_eq!(voice["with_traits"], 1);
+    assert_eq!(voice["cast_size"], 2);
+    assert_eq!(voice["trait_groups"], json!(["", "Hair"]));
+    assert_eq!(voice["trait_counts"], json!([{"liked":1,"all":2},{"liked":1,"all":1}]));
+    let chars = &likes["characters"];
+    assert_eq!(chars["characters"], json!({"liked":1,"all":2}));
+    let rows = chars["traits"].as_array().unwrap();
+    let one = rows.iter().find(|r| r["id"] == "i11").unwrap();
+    assert_eq!(one["all"], 1);
+    assert_eq!(one["liked"], 1);
+    assert_eq!(member_ids(one), BTreeSet::from(["a", "b"]));
+    let two = rows.iter().find(|r| r["id"] == "i12").unwrap();
+    assert_eq!(two["all"], 2);
+    assert_eq!(two["group"], "");
+    let filtered = stats_with(&db, |q| q.filters.studio = "value:leaf".into(), &options);
+    assert_eq!(filtered["taste"]["likes"]["works"], json!({"liked":0,"all":2}));
+    assert_eq!(filtered["taste"]["likes"]["people"]["voice"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["taste"]["likes"]["characters"]["traits"], json!([]));
+}
+
+#[test]
+fn missing_labels_and_legacy_cache_are_visible_even_with_spoilers_requested() {
+    let (_t, db) = collection();
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            r#"
+        UPDATE settings SET value='{"tags":[77,77],"all_tags":[77,88]}' WHERE key='vndb.score.v1';
+        UPDATE settings SET value='{"tags":[]}' WHERE key='vndb.score.v2';
+        INSERT INTO settings VALUES
+          ('vndb.score.v3','{"unavailable":true,"tags":[],"all_tags":[]}'),
+          ('vndb.cast.v1','{"characters":[],"all_characters":[[2,null,[44,44]]]}'),
+          ('vndb.cast.v2','{"characters":[[1,null,[33]]]}'),
+          ('vndb.cast.v3','{"characters":[],"all_characters":[]}');
+    "#,
+        )
+        .unwrap();
+    let plain = stats(&db, |_| {});
+    assert_eq!(plain["taste"]["coverage"], json!({"linked":3,"incomplete":0,"unavailable":1}));
+    let tags = &plain["taste"]["kinks"]["other_tags"];
+    assert_eq!(tags.as_array().unwrap().len(), 1);
+    assert_eq!(tags[0]["all"], 1);
+    assert_eq!(tags[0]["unclassified"], true);
+    assert_eq!(tags[0]["label"], "g77");
+    let full = stats_with(&db, |_| {}, &StatisticsRequest { spoilers: true, ..Default::default() });
+    let k = &full["taste"]["kinks"];
+    assert_eq!(full["taste"]["coverage"], json!({"linked":3,"incomplete":1,"unavailable":1}));
+    assert_eq!(k["other_tags"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        k["groups"],
+        json!([{"group":"","rows":[
+             {"id":"i33","label":"i33","all":1},{"id":"i44","label":"i44","all":1}
+        ]}])
+    );
+}
+
+#[test]
+fn spoiler_scope_switches_saved_appearances_and_traits_without_changing_disputed_edges() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = crate::initialize(temp.path().join("data")).unwrap();
+    app.db.lock().unwrap().execute_batch(r#"
+        INSERT INTO works(id,title,original_title,vndb_id) VALUES('w','Work','Title','v1');
+        INSERT INTO settings VALUES
+          ('exploration.v4.work.v1.1','{"vn":{"id":"v1","tags":[{"id":"g31","spoiler":2},{"id":"g32","name":"Wrong","lie":true,"spoiler":1}]},"characters":[{"id":"c1","vns":[{"id":"v1","spoiler":2}]}]}'),
+          ('exploration.v3.character.c1.1','{"character":{"id":"c1","traits":[{"id":"i1","name":"Only","group_name":"Body","spoiler":1},{"id":"i2","name":"Wrong","lie":true,"spoiler":0}]}}');
+    "#).unwrap();
+    for spoilers in [false, true, false] {
+        let options = StatisticsRequest { spoilers, ..Default::default() };
+        let credits = crate::finder::credits(&app, spoilers).map_err(|e| e.0).unwrap();
+        let s =
+            read(&app.db.read(), &Roots::default(), &Query::default(), &credits, &options, None, &|| false)
+                .map_err(|e| e.0)
+                .unwrap();
+        assert_eq!(s["taste"]["coverage"]["incomplete"], 0);
+        let k = &s["taste"]["kinks"];
+        assert_eq!(k["characters"], usize::from(spoilers));
+        assert_eq!(k["other_tags"].as_array().unwrap().len(), usize::from(spoilers));
+        if spoilers {
+            assert_eq!(k["other_tags"][0]["id"], "g31");
+            assert_eq!(k["groups"], json!([{"group":"Body","rows":[{"id":"i1","label":"Only","all":1}]}]));
+        }
+    }
 }

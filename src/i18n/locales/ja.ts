@@ -639,7 +639,14 @@ export const ja: Words = {
   statsScores: '評価',
   statsSite: '比べる相手',
   statsCoverage: '{{total}} 作品のうち {{linked}} 作品が {{site}} にあり、{{scored}} 作品に点数があります。',
-  statsScoresPending_other: '残り {{count}} 作品の点数を取得しています。',
+  statsTasteCoverage: '選択した {{total}} 作品のうち {{linked}} 作品が VNDB と連携済みです。',
+  statsScoresPending_other: '{{count}} 作品の評価情報は未取得です。',
+  statsVndbRestricted:
+    'VNDB が前回の統計リクエストを拒否しました（HTTP {{status}}）。保存済みの情報を表示しています。',
+  statsVndbThrottled:
+    'VNDB のリクエスト上限に達しました（HTTP {{status}}）。次の再試行まで保存済みの情報を表示します。',
+  statsVndbFailed:
+    '前回の VNDB 統計リクエストが失敗しました（HTTP {{status}}）。保存済みの情報を表示しています。',
   statsLinkVndb: '照合へ',
   statsLinkBangumi: 'Bangumi の設定',
   statsSpread: '分布',
@@ -663,11 +670,32 @@ export const ja: Words = {
   statsGems: '未プレイ · 7 点以上の上位 12 作品',
   statsVotes_other: '{{count}} 票',
   statsLikes: '好きなもの',
+  statsHeartsOnly: 'お気に入りに登録した作品のみ',
+  statsIncludeSpoilers: '両方の分析に VNDB のネタバレを含める',
+  statsPatterns: '好みの傾向',
+  statsDistribution: '分布全体',
+  statsDistributionHint: '上段はお気に入り、下段は選択範囲全体です。各段に出現数／対象数を表示します。',
+  statsExpandDistribution: '全項目を展開',
+  statsFindDistribution: '分布を検索',
+  statsNoMatchingWork: '該当するキャラクターは選択した作品に登場しません。',
+  statsIncomplete:
+    '{{works}} 作品のタグまたはキャラクター情報が不完全です。更新までは取得済みの情報を集計します。',
+  statsUnavailable: '{{works}} 作品は VNDB から情報が返りませんでした。',
+  statsIncompleteFavorites: 'ほかにお気に入りの {{characters}} 人の情報が不完全です。',
+  statsNoKnownRows: '取得済みの情報には該当する項目がありません。',
+  statsUnclassified: '分類未取得',
+  statsHeartsNone: '選択範囲にお気に入りがありません。分布全体で全項目を確認できます。',
+  statsHeartsOf:
+    'お気に入りは登録した作品 {{works}} 本、キャラクター {{characters}} 人、声優 {{voices}} 人です。',
+  statsVoiceCounts: '特徴が判明しているキャラクター（この声優の役・全キャラクター）{{traits}}',
+  statsOpenProfile: '人物ページを開く',
+  statSourcesSpoilers:
+    '保存済みの VNDB 詳細と統計キャッシュのネタバレを含め、情報源が誤りとした項目を除外します。',
   statsLikesOf:
-    'お気に入りか 8 点以上の {{works}} 作品、お気に入りのキャラクター {{characters}} 人、声優 {{voices}} 人をもとに、好みがよく表れている順に並べています。',
+    'お気に入り登録または評価 8 以上の作品 {{works}} 本、お気に入りのキャラクター {{characters}} 人、声優 {{voices}} 人を集計します。',
   statsLikesNone:
     '作品、キャラクター、声優をお気に入りにするか、作品に 8 点以上を付けると、共通点がここに表示されます。',
-  statsTastePending_other: ' VNDB から残り {{count}} 件の情報を取得しています。',
+  statsTastePending_other: ' コレクションのキャッシュには VNDB の情報があと {{count}} 件不足しています。',
   statsAmongLiked: '好きな作品の中',
   statsAmongAll: '全体の中',
   statsShareRow: '好きなものの {{liked}}、全体の {{all}}',
@@ -676,7 +704,7 @@ export const ja: Words = {
   statsLikedMakers: '作り手',
   statsLikedVoices: 'お気に入りの声優',
   statsOnTheWay: 'VNDB から取得しています。',
-  statsNoPattern: '数が少なく、まだ傾向が見えません。',
+  statsNoPattern: '傾向の基準に該当する項目はありません。',
   statsMarkCharacters: 'キャラクターをお気に入りにすると、共通点が分かります。',
   statsVoiceIn: '{{works}} 作品・{{characters}} 役',
   statsVoiceDone: 'クリア済み {{pct}}',
@@ -2538,7 +2566,7 @@ export const ja: Words = {
   artAbsent: '画像なし',
   revealTraits: '非表示の特徴 {{count}} 件を表示',
   rankSearch: 'このランキングを検索',
-  likeScope: 'お気に入りに 2 回以上現れ、予想より出現率が高い項目を抜粋しています。',
+  likeScope: 'お気に入りで 2 回以上出現し、期待値からの偏りを示すスコアが 0.3 を超える項目を表示します。',
   statSources:
     '保存済みの VNDB 詳細を優先し、不足分は統計キャッシュを使います。ネタバレと誤りの印がある項目は除外します。',
   translationCounts: '全 {{total}} 件 · 未翻訳 {{left}} 件 · 原文更新 {{stale}} 件',

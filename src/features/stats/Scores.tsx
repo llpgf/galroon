@@ -27,6 +27,7 @@ export function Scores({ data }: { data: Statistics }) {
   const { sites } = data;
   const site = view.site,
     theirs = sites?.[site];
+  const error = sites?.vndb_error;
   return (
     <Section
       id="stats-ratings"
@@ -70,6 +71,18 @@ export function Scores({ data }: { data: Statistics }) {
               </>
             )}
           </p>
+          {error && (
+            <p className="stats-note" role="status">
+              {t(
+                error === 401 || error === 403
+                  ? 'statsVndbRestricted'
+                  : error === 429
+                    ? 'statsVndbThrottled'
+                    : 'statsVndbFailed',
+                { status: error },
+              )}
+            </p>
+          )}
           <div className="stats-scores">
             <div>
               <h3>{t('statsSpread')}</h3>
@@ -304,7 +317,9 @@ function Taste({ sites, site }: { sites: Sites; site: ScoreSite }) {
         <p className="hint">
           {partial
             ? t('statsPointsPartial', { shown: 0, total: shared.count })
-            : t('statsNoTaste', { site: SITE_NAMES[site] })}
+            : site === 'vndb' && (sites.pending || sites.vndb_error)
+              ? t('statsNoKnownRows')
+              : t('statsNoTaste', { site: SITE_NAMES[site] })}
         </p>
       </div>
     );

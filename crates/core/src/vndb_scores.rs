@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::atomic::{AtomicI64, Ordering},
+    sync::atomic::{AtomicI64, AtomicU16, Ordering},
     time::Duration,
 };
 
@@ -20,10 +20,18 @@ const AGAIN: i64 = 30 * 86400;
 const SPACING: Duration = Duration::from_millis(1600);
 /// The statistics page reads itself again every few seconds as long as something is on its way.
 const LOOKING: i64 = 30;
-static LOOKED: AtomicI64 = AtomicI64::new(0);
-/// Someone has the statistics open. Until they leave, this does not step aside for other background work.
-pub(crate) fn looked_at() {
-    LOOKED.store(crate::db::now(), Ordering::Relaxed);
+#[derive(Default)]
+pub(crate) struct Activity {
+    looked: AtomicI64,
+    /// Only expose a status code, never the request or response body.
+    failed: AtomicU16,
+}
+impl Activity {
+    pub fn looked_at(&self) -> Option<u16> {
+        self.looked.store(crate::db::now(), Ordering::Relaxed);
+        let status = self.failed.load(Ordering::Relaxed);
+        (status != 0).then_some(status)
+    }
 }
 
 fn sql<T>(result: rusqlite::Result<T>) -> R<T> {
@@ -49,19 +57,22 @@ fn number(id: &Value) -> Option<u64> {
 }
 /// Where to ask. Tests ask a stand-in without waiting.
 struct Vndb<'a> {
+    activity: &'a Activity,
     client: &'a reqwest::Client,
     base: &'a str,
     spacing: Duration,
 }
 impl Vndb<'_> {
     async fn ask(&self, what: &str, body: Value) -> R<(Vec<Value>, bool)> {
-        let looking = || crate::db::now() - LOOKED.load(Ordering::Relaxed) < LOOKING;
+        let looking = || crate::db::now() - self.activity.looked.load(Ordering::Relaxed) < LOOKING;
         crate::vndb_rate::wait_aside(self.spacing, looking).await;
         let request = self.client.post(format!("{}/{what}", self.base)).json(&body);
         let response = request.send().await.map_err(|e| e.to_string())?;
         if !response.status().is_success() {
+            self.activity.failed.store(response.status().as_u16(), Ordering::Relaxed);
             return Err(format!("VNDB answered {}", response.status()));
         }
+        self.activity.failed.store(0, Ordering::Relaxed);
         let mut answer: Value = response.json().await.map_err(|e| e.to_string())?;
         let more = answer["more"] == true;
         match answer["results"].take() {
@@ -112,9 +123,19 @@ fn any(ids: &[String]) -> Value {
     }));
     any.into()
 }
-/// What gives nothing away and is not known to be wrong.
-fn plain(terms: &Value) -> impl Iterator<Item = &Value> {
-    terms.as_array().into_iter().flatten().filter(|t| t["spoiler"] == 0 && t["lie"] != true)
+/// Keep the original spoiler-free fields for older clients and retain the full membership from the same answer.
+fn memberships(terms: &Value, labels: &mut BTreeSet<String>) -> (BTreeSet<u64>, BTreeSet<u64>) {
+    let mut plain = BTreeSet::new();
+    let mut all = BTreeSet::new();
+    for term in terms.as_array().into_iter().flatten().filter(|t| t["lie"] != true) {
+        let (Some(id), Some(at)) = (term["id"].as_str(), number(&term["id"])) else { continue };
+        labels.insert(id.to_owned());
+        all.insert(at);
+        if term["spoiler"] == 0 {
+            plain.insert(at);
+        }
+    }
+    (plain, all)
 }
 fn save(a: &App, values: BTreeMap<String, Value>) -> R<()> {
     let mut c = a.db.lock().map_err(|e| e.to_string())?;
@@ -142,15 +163,16 @@ async fn works(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
     for id in ids {
         // One that VNDB no longer has is not asked for again and again either.
         let vn = found.iter().find(|v| v["id"] == *id).unwrap_or(&Value::Null);
-        let tags = plain(&vn["tags"]);
-        let tags = tags.filter_map(|t| t["id"].as_str()).collect::<Vec<_>>();
-        terms.extend(tags.iter().map(|id| (*id).to_owned()));
-        let tags = tags.into_iter().filter_map(|id| number(&json!(id))).collect::<Vec<_>>();
+        let (tags, all_tags) = memberships(&vn["tags"], &mut terms);
         let voices = vn["va"].as_array().into_iter().flatten();
         let voices =
             voices.filter_map(|va| Some([number(&va["staff"]["id"])?, number(&va["character"]["id"])?]));
         let voices = voices.collect::<BTreeSet<_>>();
-        values.insert(format!("vndb.score.{id}"), json!({"checked":crate::db::now(),"rating":vn["rating"].as_f64(),"votes":vn["votecount"].as_i64(),"minutes":vn["length_minutes"].as_i64(),"tags":tags,"voices":voices}));
+        values.insert(format!("vndb.score.{id}"), json!({
+            "checked":crate::db::now(), "unavailable":vn.is_null(),
+            "rating":vn["rating"].as_f64(), "votes":vn["votecount"].as_i64(), "minutes":vn["length_minutes"].as_i64(),
+            "tags":tags, "all_tags":all_tags, "voices":voices
+        }));
     }
     values.extend(vndb.terms(a, terms).await?);
     save(a, values)?;
@@ -162,7 +184,7 @@ async fn casts(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
     if ids.is_empty() {
         return Ok(false);
     }
-    let mut casts = ids.iter().map(|id| (id.clone(), Vec::new())).collect::<BTreeMap<_, _>>();
+    let mut casts = ids.iter().map(|id| (id.clone(), (Vec::new(), Vec::new()))).collect::<BTreeMap<_, _>>();
     let mut terms = BTreeSet::new();
     for page in 1u32.. {
         let fields = "age,traits.id,traits.spoiler,traits.lie,vns.id,vns.spoiler";
@@ -170,16 +192,21 @@ async fn casts(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
         let (found, more) = vndb.ask("character", body).await?;
         for character in found {
             let (Some(id), Some(at)) = (character["id"].as_str(), number(&character["id"])) else { continue };
-            let traits = plain(&character["traits"]).filter_map(|t| t["id"].as_str()).collect::<Vec<_>>();
-            terms.extend(traits.iter().map(|id| (*id).to_owned()));
-            let traits = traits.into_iter().filter_map(|id| number(&json!(id))).collect::<Vec<_>>();
-            let kept = json!([at, character["age"].as_i64(), traits]);
+            let (traits, all_traits) = memberships(&character["traits"], &mut terms);
+            let age = character["age"].as_i64();
             // That someone appears in a work can be a surprise as well.
-            let vns = character["vns"].as_array().into_iter().flatten().filter(|v| v["spoiler"] == 0);
-            let places = vns.filter_map(|v| v["id"].as_str()).chain([id]).collect::<BTreeSet<_>>();
-            for place in places {
-                if let Some(cast) = casts.get_mut(place) {
-                    cast.push(kept.clone());
+            let mut places = BTreeMap::from([(id, true)]);
+            for vn in character["vns"].as_array().into_iter().flatten() {
+                if let Some(place) = vn["id"].as_str() {
+                    *places.entry(place).or_default() |= vn["spoiler"] == 0;
+                }
+            }
+            for (place, visible) in places {
+                if let Some((plain, all)) = casts.get_mut(place) {
+                    all.push(json!([at, age, all_traits]));
+                    if visible {
+                        plain.push(json!([at, age, traits]));
+                    }
                 }
             }
         }
@@ -187,9 +214,14 @@ async fn casts(a: &App, vndb: &Vndb<'_>, part: usize) -> R<bool> {
             break;
         }
     }
-    let kept = casts
-        .into_iter()
-        .map(|(id, cast)| (format!("vndb.cast.{id}"), json!({"checked":crate::db::now(),"characters":cast})));
+    let kept = casts.into_iter().map(|(id, (plain, all))| {
+        (
+            format!("vndb.cast.{id}"),
+            json!({
+                "checked":crate::db::now(),"characters":plain,"all_characters":all
+            }),
+        )
+    });
     let mut values = kept.collect::<BTreeMap<_, _>>();
     values.extend(vndb.terms(a, terms).await?);
     save(a, values)?;
@@ -212,7 +244,8 @@ pub fn start(a: App) -> Worker {
         let (mut failures, mut part) = (0, 1);
         loop {
             let base = crate::matching::vndb_api();
-            let wait = match step(&a, &Vndb { client: &client, base: &base, spacing: SPACING }, part).await {
+            let vndb = Vndb { activity: &a.statistics, client: &client, base: &base, spacing: SPACING };
+            let wait = match step(&a, &vndb, part).await {
                 Ok(true) => {
                     failures = 0;
                     0
@@ -278,14 +311,14 @@ mod tests {
             .route(
                 "/tag",
                 post(move |Json(body): Json<Value>| async move {
-                    assert_eq!(body["filters"], json!(["or", ["id", "=", "g1"],["id","=","g3"]]));
+                    assert_eq!(body["filters"], json!(["or", ["id", "=", "g1"],["id","=","g2"],["id","=","g3"]]));
                     results(json!([{"id":"g1","name":"Drama","category":"cont"},{"id":"g3","name":"New","category":"ero"}]))
                 }),
             )
             .route(
                 "/trait",
                 post(move |Json(body): Json<Value>| async move {
-                    assert_eq!(body["filters"], json!(["or", ["id", "=", "i1"]]));
+                    assert_eq!(body["filters"], json!(["or", ["id", "=", "i1"],["id","=","i2"]]));
                     results(json!([{"id":"i1","name":"Black","group_name":"Hair","sexual":false}]))
                 }),
             )
@@ -299,9 +332,12 @@ mod tests {
         };
         let before = revisions();
         let down = format!("{base}/down");
-        assert!(step(&a, &Vndb { client: &client, base: &down, spacing: Duration::ZERO }, 1).await.is_err());
-        let vndb = Vndb { client: &client, base: &base, spacing: Duration::ZERO };
+        let denied = Vndb { activity: &a.statistics, client: &client, base: &down, spacing: Duration::ZERO };
+        assert!(step(&a, &denied, 1).await.is_err());
+        assert_eq!(a.statistics.looked_at(), Some(429));
+        let vndb = Vndb { base: &base, ..denied };
         assert!(step(&a, &vndb, 1).await.unwrap());
+        assert_eq!(a.statistics.looked_at(), None);
         assert!(step(&a, &vndb, 1).await.unwrap());
         assert!(!step(&a, &vndb, 1).await.unwrap());
         let kept = |key: &str| -> Value {
@@ -316,7 +352,10 @@ mod tests {
         // Keep low-rated tags too, excluding spoilers.
         assert_eq!((&score["tags"], &score["voices"]), (&json!([1, 3]), &json!([[5, 7]])));
         assert_eq!(kept("score.v2")["rating"], Value::Null);
+        assert_eq!(kept("score.v2")["unavailable"], true);
+        assert_eq!(score["all_tags"], json!([1, 2, 3]));
         assert_eq!(kept("cast.v7771")["characters"], json!([[7, 20, [1]]]));
+        assert_eq!(kept("cast.v7771")["all_characters"], json!([[7, 20, [1, 2]], [8, null, []]]));
         assert_eq!(kept("cast.c9")["characters"], json!([[9, null, [1]]]));
         let label = kept("term.i1");
         assert_eq!(

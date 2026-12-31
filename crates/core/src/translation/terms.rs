@@ -238,7 +238,7 @@ pub async fn get(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) 
 }
 pub async fn list(State(a): State<App>, h: HeaderMap, Query(q): Query<Language>) -> crate::Result<Value> {
     require_writable(&a, &h)?;
-    let pages = a.finder.page_terms(&a)?;
+    let pages = a.finder.page_terms(&a, false)?;
     let items = entries(&a.db.read(), &q.lang, &pages)?;
     let configured = is_configured(&a.device_dir, &load_settings(&a.device_dir));
     let missing = items.iter().filter(|entry| entry.text.is_none()).count();
@@ -304,7 +304,7 @@ pub async fn fill(State(a): State<App>, h: HeaderMap, Json(v): Json<Language>) -
     let stop = Arc::new(AtomicBool::new(false));
     let mut reservation = a.translation_batch.reserve("terms", &v.lang, &stop)?;
     let generation = reservation.generation;
-    let pages = a.finder.page_terms(&a)?;
+    let pages = a.finder.page_terms(&a, false)?;
     let mut missing = entries(&a.db.read(), &v.lang, &pages)?;
     missing.retain(|entry| entry.text.is_none());
     a.translation_batch.state.lock_or_recover().total = missing.len();

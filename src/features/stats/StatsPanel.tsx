@@ -38,7 +38,7 @@ type Actions = Omit<Board, 'view' | 'change' | 'pick' | 'countsOnly'> & {
 export function StatsPanel({ generation, ...actions }: Actions & { generation: number }) {
   const { t, i18n } = useTranslation();
   const { view, change } = useStatsView();
-  const { data, shown, waiting, error, reload } = useStatistics(view.scope, i18n.language, generation);
+  const { data, shown, waiting, error, reload } = useStatistics(view, i18n.language, generation);
   const failed = error && (
     <Notice
       tone="danger"
