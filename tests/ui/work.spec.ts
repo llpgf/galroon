@@ -331,11 +331,26 @@ test('a collection cover stays visible when the detail page receives a high sour
   const cover = page.locator(`.home-row [data-cover="${work.id}"] .cover-art`);
   await expect(cover).toBeVisible();
   const src = await cover.evaluate((img: HTMLImageElement) => img.src);
+  // Reloading creates a fresh blob URL even for the same saved picture.
+  const contents = async (img: HTMLImageElement) => {
+    const bytes = await (await fetch(img.src)).arrayBuffer();
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  };
+  const saved = await cover.evaluate(contents);
   await cover.click();
   await expect(page.locator('.cast-character').first()).toBeVisible();
   await expect(page.locator('.work-cover .cover-art')).toHaveAttribute('src', src);
   await expect(page.locator('.work-ambient img').last()).toHaveAttribute('src', src);
 
+  for (const width of [390, 700, 701]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.reload();
+    await expect(page.locator('.cast-character').first()).toBeVisible();
+    const picture = page.locator('.work-cover .cover-art');
+    await expect(picture).toBeVisible();
+    expect(await picture.evaluate(contents)).toEqual(saved);
+  }
+  await page.setViewportSize({ width: 1440, height: 860 });
   await page.evaluate(() => localStorage.setItem('galroon.safe', 'true'));
   await page.reload();
   await expect(page.locator('.cast-character').first()).toBeVisible();
