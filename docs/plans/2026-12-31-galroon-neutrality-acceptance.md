@@ -25,8 +25,8 @@
 | 項目 | 重現及結果 | 自動測試 |
 | --- | --- | --- |
 | N1　成員 | 固定關聯，改變年齡、未知年齡、名稱、分類和語言。作品及角色按 ID 去重，次數不變。 | [Core 統計](../../crates/core/src/collection_catalog/statistics_tests.rs) |
-| N2　翻譯 | 三種目標語言均核對缺譯及實際送出的 ID。只答兩筆後缺口由 3 減至 1，手動或重試補至 0。內建表逐行讀回，允許日後增減。 | [譯名](../../crates/core/src/translation/terms/tests.rs) |
-| N3　評分 | 兩站覆蓋不同時，舊版只回傳 2,000 筆，測試選集應有 2,003 筆。修正後各站點數等於共同評分數。正序、逆序與打散後的差距及排序一致。 | [Core](../../crates/core/src/collection_catalog/statistics_tests.rs) · [排序](../../src/features/stats/statistics.test.ts) · [介面](../../tests/ui/lists.spec.ts) |
+| N2　翻譯 | 三種目標語言均核對缺譯及實際送出的 ID。只答兩筆後缺口由 3 減至 1，手動或重試補至 0。內建表逐行讀回，允許日後增減。同名標籤的兩個自訂譯名可按不同 ID 讀取。 | [譯名](../../crates/core/src/translation/terms/tests.rs) |
+| N3　評分 | 兩站覆蓋不同時，舊版只回傳 2,000 筆，測試選集應有 2,003 筆。修正後各站點數等於共同評分數。正序、逆序與打散後的差距及排序一致。兩個方向剛好相差 0.5 分時都列入預覽，0.01 分可與同分區分。 | [Core](../../crates/core/src/collection_catalog/statistics_tests.rs) · [排序](../../src/features/stats/statistics.test.ts) · [介面](../../tests/ui/lists.spec.ts) |
 | N4　可見性 | 桌面和 390、700、701 像素重新開頁，已存封面的影像內容一致。核對舊偏好、新裝置及文字開關。 | [設定](../../tests/ui/settings.spec.ts) · [網頁](../../tests/ui/remote.spec.ts) · [封面](../../tests/ui/work.spec.ts) |
 | N5　完整分布 | 15 部未玩，13 部達 7 分，預覽 12 部。其餘包括低分及未評分作品。只出現一次及喜愛組為零的項目可查。 | [Core](../../crates/core/src/collection_catalog/statistics_tests.rs) · [四語明細](../../tests/ui/termnames.spec.ts) |
 | N6　來源 | 對照詳情頁、快取、缺分類、被標錯及含劇透的關聯，核對跨作品角色和聲優分母。模擬拒絕、限流及重試。 | [快取](../../crates/core/src/vndb_scores.rs) · [統計](../../crates/core/src/collection_catalog/statistics_tests.rs) · [提示](../../tests/ui/lists.spec.ts) |
