@@ -65,6 +65,7 @@ export function SettingsPage() {
     canWrite,
     context,
     identity,
+    jobPage,
     leave,
     outside,
     refresh,
@@ -112,7 +113,7 @@ export function SettingsPage() {
             />
           )}
           <SettingsGroup title={t('settingsPictures')} hint={canFile && t('offlineArtworkHint')}>
-            {canFile && <OfflineArtworkPanel />}
+            {canFile && <OfflineArtworkPanel jobs={jobPage.items} />}
             {owner && <ArtworkCachePanel />}
             <ClientCachePanel />
           </SettingsGroup>

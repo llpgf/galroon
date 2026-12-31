@@ -364,3 +364,43 @@ test('names the folders of the library, and one studio by hand', async () => {
   await first.getByRole('button', { name: 'Use its own name' }).click();
   await expect(name).toHaveValue(studio);
 });
+
+test('artwork progress survives navigation, a slow library read and completion', async () => {
+  const job = {
+    id: 'offline',
+    kind: 'artwork',
+    state: 'running',
+    processed: 17,
+    discovered: 39,
+    errors: 0,
+    message: '',
+  };
+  await page.route('**/api/jobs?paged=true', route => route.fulfill({ json: { items: [job], next: null } }));
+  let hold: Promise<void> | undefined;
+  await page.route('**/api/artwork/offline', async route => {
+    expect(route.request().method()).toBe('GET');
+    await hold;
+    await route.fulfill({ json: { images: 84, profiles: 42, bytes: 1234, job } });
+  });
+  await go('#/settings/collection');
+  const panel = page.locator('#setting-offline-artwork');
+  const progress = panel.getByRole('progressbar');
+  await expect(panel).toContainText('84 pictures');
+  await expect(progress).toHaveAttribute('value', '17');
+  await page.locator('.nav-item[data-view="home"]').first().click();
+  await expect(panel).toHaveCount(0);
+  let finish!: () => void;
+  hold = new Promise(resolve => (finish = resolve));
+  await page.goBack();
+  await expect(panel.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(progress).toHaveAttribute('value', '17');
+  job.processed = 23;
+  finish();
+  await expect(progress).toHaveAttribute('value', '23');
+  job.state = 'completed';
+  job.processed = job.discovered;
+  await page.reload();
+  await expect(panel).toContainText('39 / 39');
+  await expect(progress).toHaveAttribute('value', '39');
+  await expect(panel.getByRole('button', { name: 'Download missing' })).toBeEnabled();
+});

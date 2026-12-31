@@ -40,7 +40,7 @@ describe('OfflineArtworkPanel polling', () => {
         }),
     );
     resetHooks();
-    nodes(OfflineArtworkPanel());
+    nodes(OfflineArtworkPanel({ jobs: [] }));
     const cleanup = hooks.effects[0]() as () => void;
     expect(apiMock.api).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(6000);
@@ -61,7 +61,7 @@ describe('OfflineArtworkPanel progress', () => {
       profiles: 1,
       job: { id: 'j', state, processed: 312, discovered: 961, errors: 2, message },
     };
-    return textOf((OfflineArtworkPanel() as Element).props.below);
+    return textOf((OfflineArtworkPanel({ jobs: [] }) as Element).props.below);
   };
   it('says that a running download needs no open window', () => {
     expect(below('running')).toContain('312 / 961');
