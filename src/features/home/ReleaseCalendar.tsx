@@ -217,7 +217,7 @@ function ReleaseRow({
                     onClick={() => onOpen(release)}
                   >
                     <Cover
-                      id={release.vn_id}
+                      id={release.work_id || release.vn_id}
                       title={release.original_title || release.title}
                       studio={release.producers[0]}
                       artwork={release.image}

@@ -1,5 +1,6 @@
 // Movement between and inside pages, for someone who has not asked for less of it. The other tests run without.
 import { expect, test, type Page } from '@playwright/test';
+import type { Work } from '../../src/core/api.ts';
 import { ORIGIN, connect, setStage, type Stage } from './stage.ts';
 
 let stage: Stage, page: Page, errors: string[];
@@ -86,6 +87,37 @@ test('the way back ends at the cover that was opened, also when the work is on t
   await page.goBack();
   await expect(page.locator('.home-row [data-travels]')).toHaveCount(1, { timeout: 1000 });
   await still();
+});
+
+test('an owned release travels back to its calendar card in both views', async () => {
+  const work = (await stage.core.api<Work[]>('/works')).find(w => w.status === 'backlog' && w.vndb_id)!;
+  await page.route('**/api/release-calendar?*', route => {
+    const month = new URL(route.request().url()).searchParams.get('month');
+    const release = {
+      vn_id: work.vndb_id,
+      work_id: work.id,
+      status: work.status,
+      title: work.title,
+      image: { url: work.cover },
+      producers: [work.developer],
+      released: month + '-08',
+    };
+    return route.fulfill({ json: { month, current_month: month, window: 6, releases: [release] } });
+  });
+  await go('#/home');
+  const calendar = page.locator('.release-calendar');
+  await expect(page.locator('.home-row').first()).toBeVisible();
+  for (const expanded of [false, true]) {
+    if (expanded) await calendar.getByRole('button', { name: 'Show whole month' }).click();
+    const card = calendar.locator(expanded ? '.release-entry' : '.release');
+    await card.click();
+    await expect(page.locator('.work-info h1')).toBeVisible();
+    await still();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(travelling, { intervals: [10] }).toBe(true);
+    await expect(card.locator('[data-travels]')).toHaveCount(1, { timeout: 1000 });
+    await still();
+  }
 });
 
 test('going on at once is never held up by a movement', async () => {
