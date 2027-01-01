@@ -116,7 +116,7 @@ export function ReleaseMonth({
                         data-owned={!!release.work_id || undefined}
                       >
                         <Cover
-                          id={release.vn_id}
+                          id={release.work_id || release.vn_id}
                           title={release.original_title || release.title}
                           artwork={release.image}
                           hidden={safe}
@@ -171,7 +171,7 @@ export function ReleaseMonth({
                       onClick={() => onOpen(release)}
                     >
                       <Cover
-                        id={release.vn_id}
+                        id={release.work_id || release.vn_id}
                         title={release.original_title || release.title}
                         studio={release.producers[0]}
                         artwork={release.image}
